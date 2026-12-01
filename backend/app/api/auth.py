@@ -1,13 +1,17 @@
+import logging
+import secrets
+import smtplib
 import time
 from typing import Annotated
-from uuid import uuid4
+from urllib.parse import urlencode
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response
 from sqlalchemy import func, or_, select
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import DB, CurrentUser, validated_user
-from app.core.cache import INCREMENT, cache
+from app.core.cache import INCREMENT, cache, rate_limit
 from app.core.config import settings
 from app.core.security import (
     digest,
@@ -17,7 +21,17 @@ from app.core.security import (
     verify_password,
 )
 from app.models import User, UserProfilePhoto
-from app.schemas import Login, TokenOut, UserOut
+from app.schemas import (
+    ChangePasswordRequest,
+    Login,
+    PasswordRecoveryConfirm,
+    PasswordRecoveryRequest,
+    TokenOut,
+    UserOut,
+)
+from app.services import mail
+
+logger = logging.getLogger(__name__)
 
 
 async def build_user_out(db: DB, user: User) -> UserOut:
@@ -200,3 +214,112 @@ async def logout(request: Request, response: Response, db: DB, user: CurrentUser
 @router.get("/me", response_model=UserOut)
 async def me(user: CurrentUser, db: DB):
     return await build_user_out(db, user)
+
+
+@router.post("/change-password")
+async def change_password(
+    body: ChangePasswordRequest,
+    response: Response,
+    db: DB,
+    user: CurrentUser,
+):
+    valid = await run_in_threadpool(
+        verify_password, body.current_password, user.password_hash
+    )
+    if not valid:
+        raise HTTPException(401, "Current password is incorrect")
+    if body.new_password != body.confirm_password:
+        raise HTTPException(422, "New password and confirmation do not match")
+    if body.new_password == body.current_password:
+        raise HTTPException(422, "New password must differ from current password")
+
+    user.password_hash = await run_in_threadpool(hash_password, body.new_password)
+    user.token_version += 1
+    await db.commit()
+    response.delete_cookie(
+        "refresh_token",
+        path=COOKIE_PATH,
+        httponly=True,
+        samesite="strict",
+        secure=settings.ENVIRONMENT == "production",
+    )
+    return {"message": "Password changed; all active sessions invalidated"}
+
+
+@router.post("/password-recovery/request")
+async def request_password_recovery(
+    body: PasswordRecoveryRequest,
+    request: Request,
+    db: DB,
+):
+    ident = body.identifier.strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+    await rate_limit("pwrec_ip:" + digest(client_ip), 10, 900)
+    await rate_limit("pwrec_id:" + digest(ident), 5, 900)
+
+    user = await db.scalar(
+        select(User).where(
+            or_(
+                func.lower(User.username) == ident,
+                func.lower(User.email) == ident,
+            )
+        )
+    )
+    generic = {
+        "message": "If an active matching account exists, recovery instructions have been sent."
+    }
+    if not user or not user.is_active:
+        return generic
+
+    token = secrets.token_urlsafe(32)
+    await cache.set("pwrec:" + digest(token), str(user.id), ex=900)
+
+    try:
+        await mail.send_password_recovery(user.email, user.username, token)
+    except (OSError, smtplib.SMTPException):
+        if settings.ENVIRONMENT == "production":
+            await cache.delete("pwrec:" + digest(token))
+            raise HTTPException(
+                503, "Recovery delivery failed; please try again"
+            ) from None
+        logger.warning("Password recovery email delivery failed in non-production")
+
+    if settings.ENVIRONMENT != "production":
+        base = settings.PUBLIC_BASE_URL.rstrip("/")
+        generic["recovery_url"] = f"{base}/recover?{urlencode({'token': token})}"
+    return generic
+
+
+@router.post("/password-recovery/confirm")
+async def confirm_password_recovery(
+    body: PasswordRecoveryConfirm,
+    response: Response,
+    db: DB,
+):
+    if body.new_password != body.confirm_password:
+        raise HTTPException(422, "New password and confirmation do not match")
+
+    user_id_str = await cache.getdel("pwrec:" + digest(body.token))
+    if not user_id_str:
+        raise HTTPException(400, "Invalid or expired recovery token")
+
+    try:
+        uid = UUID(user_id_str)
+    except ValueError:
+        raise HTTPException(400, "Invalid or expired recovery token") from None
+
+    user = await db.get(User, uid, with_for_update=True)
+    if not user or not user.is_active:
+        raise HTTPException(400, "Account unavailable for password recovery")
+
+    user.password_hash = await run_in_threadpool(hash_password, body.new_password)
+    user.token_version += 1
+    await db.commit()
+    response.delete_cookie(
+        "refresh_token",
+        path=COOKIE_PATH,
+        httponly=True,
+        samesite="strict",
+        secure=settings.ENVIRONMENT == "production",
+    )
+    return {"message": "Password reset successful; all sessions invalidated"}

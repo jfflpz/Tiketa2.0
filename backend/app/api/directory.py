@@ -317,27 +317,10 @@ async def admin_reset_password(
     db: DB,
     acting_admin: Admin,
 ):
-    from app.core.security import verify_password
-
-    valid_admin = await run_in_threadpool(
-        verify_password, body.admin_current_password, acting_admin.password_hash
+    raise HTTPException(
+        403,
+        "Administrator-selected password resets are disabled. Users must change or recover their own password.",
     )
-    if not valid_admin:
-        raise HTTPException(401, "Invalid administrator password")
-
-    if body.new_password != body.confirm_password:
-        raise HTTPException(422, "New password and confirmation do not match")
-
-    target_user = await db.get(User, user_id)
-    if not target_user:
-        raise HTTPException(404, "Target user not found")
-
-    target_user.password_hash = await run_in_threadpool(
-        hash_password, body.new_password
-    )
-    target_user.token_version += 1
-    await db.commit()
-    return {"message": "Password successfully reset and target sessions invalidated"}
 
 
 @router.patch("/admin/users/{user_id}/username")

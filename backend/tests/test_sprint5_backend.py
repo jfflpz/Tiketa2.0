@@ -1,6 +1,6 @@
 import io
 from datetime import timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import openpyxl
 import pytest
@@ -94,38 +94,12 @@ async def test_sprint5_b01_assigned_ticket_ownership(client, accounts):
 
 @pytest.mark.asyncio
 async def test_sprint5_b03_admin_password_reset(client, accounts):
-    """S5-12: Admin reset requires acting admin password; invalid credentials or mismatch rejected."""
+    """B-B3: Direct Admin-selected password resets are forbidden (403)."""
     async with AsyncSessionLocal() as db:
         target = await db.scalar(select(User).where(User.username == "tech"))
         target_id = str(target.id)
-        original_version = target.token_version
 
-    # Wrong acting admin password -> 401
-    res_bad_pw = await client.post(
-        f"/api/v1/admin/users/{target_id}/reset-password",
-        json={
-            "admin_current_password": "wrong-admin-password",
-            "new_password": "new-secure-password-123",
-            "confirm_password": "new-secure-password-123",
-        },
-        headers=accounts["admin"],
-    )
-    assert res_bad_pw.status_code == 401
-
-    # Mismatched confirmation -> 422
-    res_mismatch = await client.post(
-        f"/api/v1/admin/users/{target_id}/reset-password",
-        json={
-            "admin_current_password": "correct-horse-battery",
-            "new_password": "new-secure-password-123",
-            "confirm_password": "different-password-123",
-        },
-        headers=accounts["admin"],
-    )
-    assert res_mismatch.status_code == 422
-
-    # Valid reset -> 200 and token_version bumped
-    res_valid = await client.post(
+    res = await client.post(
         f"/api/v1/admin/users/{target_id}/reset-password",
         json={
             "admin_current_password": "correct-horse-battery",
@@ -134,11 +108,7 @@ async def test_sprint5_b03_admin_password_reset(client, accounts):
         },
         headers=accounts["admin"],
     )
-    assert res_valid.status_code == 200
-
-    async with AsyncSessionLocal() as db:
-        updated = await db.get(User, UUID(target_id))
-        assert updated.token_version == original_version + 1
+    assert res.status_code == 403
 
 
 @pytest.mark.asyncio
