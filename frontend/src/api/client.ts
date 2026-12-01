@@ -305,6 +305,7 @@ export interface AdminUserItem {
   role: StaffRole;
   status?: string;
   custom_permissions?: string[];
+  effective_permissions?: string[];
   is_active: boolean;
 }
 
