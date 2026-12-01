@@ -264,6 +264,11 @@ async def report(
         data = build_report(report_name, rows, now())
 
     if format in ("csv", "xlsx"):
+        if report_name == "hardware-vulnerability":
+            raise HTTPException(
+                400,
+                "Hardware Hotspots export has been removed; JSON data remains available.",
+            )
         columns = REPORT_COLUMNS[report_name]
         if format == "xlsx":
             import io

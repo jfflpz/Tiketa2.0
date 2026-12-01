@@ -31,7 +31,6 @@ local now = tonumber(time[1])
 
 local cooldown_key = 'kiosk:session:' .. session_id .. ':cooldown_until'
 local mismatch_key = 'kiosk:session:' .. session_id .. ':mismatches'
-local level_key = 'kiosk:session:' .. session_id .. ':level'
 
 local cooldown_until = tonumber(redis.call('GET', cooldown_key) or 0)
 if now < cooldown_until then
@@ -49,17 +48,13 @@ end
 
 local count = redis.call('INCR', mismatch_key)
 if count == 1 then
-    redis.call('EXPIRE', mismatch_key, 600)
+    redis.call('EXPIRE', mismatch_key, 900)
 end
 
-local level = tonumber(redis.call('GET', level_key) or 0)
-if count >= 5 then
-    local duration = (level == 0) and 120 or 600
+if count >= 3 then
+    local duration = 900
     redis.call('SETEX', cooldown_key, duration, now + duration)
     redis.call('DEL', mismatch_key)
-    if level == 0 then
-        redis.call('SETEX', level_key, 1800, 1)
-    end
     return {1, duration}
 end
 
@@ -99,7 +94,7 @@ async def check_session_cooldown(session_id: str):
 async def record_matching_attempt(session_id: str, is_mismatch: bool):
     """
     Records matching result for session:
-    is_mismatch=True increments mismatch count and enforces 2m/10m cooldown on 5th failure.
+    is_mismatch=True increments mismatch count and enforces 15m (900s) cooldown on 3rd failure.
     is_mismatch=False clears the mismatch count.
     """
     try:
