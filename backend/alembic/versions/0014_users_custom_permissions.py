@@ -22,7 +22,9 @@ def upgrade() -> None:
         "users",
         sa.Column(
             "custom_permissions",
-            sa.JSON().with_variant(postgresql.JSONB(astext_type=sa.Text()), "postgresql"),
+            sa.JSON().with_variant(
+                postgresql.JSONB(astext_type=sa.Text()), "postgresql"
+            ),
             nullable=False,
             server_default="[]",
         ),
