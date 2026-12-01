@@ -60,6 +60,7 @@ class AccountRequest(Base, TimestampMixin):
     email: Mapped[str] = mapped_column(String(150), nullable=False, index=True)
     full_name: Mapped[str] = mapped_column(String(150), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False)
+    staff_title: Mapped[str | None] = mapped_column(String(80), nullable=True)
     department: Mapped[str | None] = mapped_column(String(100), nullable=True)
     location_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

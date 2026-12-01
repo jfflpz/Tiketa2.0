@@ -65,6 +65,7 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             email=clean_email,
             full_name=body.full_name.strip(),  # type: ignore
             role=body.role,  # type: ignore
+            staff_title=body.staff_title.strip() if body.staff_title else None,
             location_id=body.location_id,
             department=body.department,
             requested_by_id=admin.id,
@@ -82,6 +83,7 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             email=req.email,
             full_name=req.full_name,
             role=req.role,
+            staff_title=req.staff_title,
             department=req.department,
             location_id=req.location_id,
             location_name=loc.name if loc else None,
@@ -214,6 +216,7 @@ async def list_account_requests(
             email=r.email,
             full_name=r.full_name,
             role=r.role,
+            staff_title=r.staff_title,
             department=r.department,
             location_id=r.location_id,
             location_name=locs_map.get(r.location_id),
@@ -253,6 +256,7 @@ async def approve_account_request(request_id: UUID, db: DB, user: CurrentUser):
             email=req.email,
             full_name=req.full_name,
             role=req.role,
+            staff_title=req.staff_title,
             location_id=req.location_id,
             password_hash=pwd_hash,
             is_active=True,
@@ -273,7 +277,10 @@ async def approve_account_request(request_id: UUID, db: DB, user: CurrentUser):
                 email=new_user.email,
                 full_name=new_user.full_name,
                 role=new_user.role,  # type: ignore
+                staff_title=new_user.staff_title,
                 is_active=new_user.is_active,
+                custom_permissions=list(new_user.custom_permissions or []),
+                effective_permissions=new_user.effective_permissions,
             ),
             temporary_password=temp_password,
         )

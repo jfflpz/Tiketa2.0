@@ -31,6 +31,7 @@ class UserUpdate(Input):
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
     email: EmailStr | None = Field(default=None, max_length=150)
     role: StaffRole | None = None
+    staff_title: str | None = Field(default=None, min_length=2, max_length=80)
     location_id: UUID | None = None
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=12, max_length=128)
@@ -54,6 +55,7 @@ class UserOut(BaseModel):
     email: str
     full_name: str
     role: StaffRole
+    staff_title: str | None = None
     is_active: bool
     closed_repairs: int = 0
     active_bench: int = 0
@@ -61,6 +63,14 @@ class UserOut(BaseModel):
     avatar_updated_at: datetime | None = None
     custom_permissions: list[str] = Field(default_factory=list)
     effective_permissions: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def fill_default_staff_title(self):
+        if not self.staff_title:
+            from app.core.permissions import DEFAULT_STAFF_TITLES
+
+            self.staff_title = DEFAULT_STAFF_TITLES.get(self.role, "IT Staff")
+        return self
 
 
 class TokenOut(BaseModel):
@@ -422,6 +432,7 @@ class AccountRequestCreate(Input):
     email: EmailStr | None = Field(default=None, max_length=150)
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
     role: RequestableRole | None = None
+    staff_title: str | None = Field(default=None, min_length=2, max_length=80)
     location_id: UUID | None = None
     department: str | None = Field(default=None, max_length=100)
 
@@ -455,6 +466,7 @@ class AccountRequestOut(BaseModel):
     email: str
     full_name: str
     role: str
+    staff_title: str | None = None
     department: str | None = None
     location_id: UUID | None = None
     location_name: str | None = None
@@ -543,6 +555,25 @@ class DepartmentOut(BaseModel):
 class LocationDepartmentUpdate(Input):
     is_active: bool | None = None
     is_default: bool | None = None
+
+
+class TicketActivityOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    ticket_id: UUID
+    actor_id: UUID | None = None
+    actor_name: str
+    actor_role: str
+    event_type: str
+    changes: dict = Field(default_factory=dict)
+    created_at: datetime
+
+
+class TicketActivityPage(BaseModel):
+    total: int
+    offset: int
+    limit: int
+    items: list[TicketActivityOut]
 
 
 class LocationDepartmentOut(BaseModel):
