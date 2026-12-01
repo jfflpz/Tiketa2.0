@@ -297,12 +297,35 @@ export interface ServerDictionaries {
   location_departments: Array<{ location_id: string; department_id: string }>;
 }
 
+export interface TicketActivityEntry {
+  id: string;
+  ticket_id?: string;
+  actor_id?: string | null;
+  actor_name: string;
+  actor_role?: string;
+  event_type?: string;
+  action?: string;
+  changes?: Record<string, unknown> | Array<{ field: string; from?: string | null; to?: string | null }>;
+  created_at: string;
+}
+
+export interface TicketActivityPage {
+  total: number;
+  offset?: number;
+  limit?: number;
+  page?: number;
+  page_size?: number;
+  has_more?: boolean;
+  items: TicketActivityEntry[];
+}
+
 export interface AdminUserItem {
   id: string;
   username: string;
   email: string;
   full_name: string;
   role: StaffRole;
+  staff_title?: string | null;
   status?: string;
   custom_permissions?: string[];
   effective_permissions?: string[];
@@ -498,6 +521,13 @@ export const ticketsApi = {
     const res = await apiClient.get<TicketCommentItem[]>(`/tickets/${ticketId}/comments`);
     return res.data;
     },
+    getTicketActivity: async (
+    ticketId: string,
+    params?: { offset?: number; limit?: number }
+    ): Promise<TicketActivityPage> => {
+    const res = await apiClient.get<TicketActivityPage>(`/tickets/${ticketId}/activity`, { params });
+    return res.data;
+    },
     addComment: async (
     ticketId: string,
     payload: { body: string; is_internal?: boolean }
@@ -676,6 +706,7 @@ export interface UserUpdateInput {
     username?: string | null;
     email?: string | null;
     role?: StaffRole | null;
+    staff_title?: string | null;
     status?: string | null;
     custom_permissions?: string[] | null;
     location_id?: string | null;

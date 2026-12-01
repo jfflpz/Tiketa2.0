@@ -14,6 +14,7 @@ import { ticketsApi } from '../../api/client';
 import { JobLogDrawerHeader } from './drawer/JobLogDrawerHeader';
 import { JobLogDrawerChat } from './drawer/JobLogDrawerChat';
 import { JobLogDrawerRecordForm } from './drawer/JobLogDrawerRecordForm';
+import { JobLogDrawerTimeline } from './drawer/JobLogDrawerTimeline';
 
 export const JobLogDrawer: React.FC = () => {
   const tickets = useAppStore((state) => state.tickets);
@@ -40,7 +41,7 @@ export const JobLogDrawer: React.FC = () => {
 
   const ticket = tickets.find((t) => t.id === selectedTicketId) ?? inspectedTicket;
   const [notesDraft, setNotesDraft] = useState('');
-  const [drawerTab, setDrawerTab] = useState<'CHAT' | 'JOB_LOG'>('JOB_LOG');
+  const [drawerTab, setDrawerTab] = useState<'CHAT' | 'JOB_LOG' | 'HISTORY'>('JOB_LOG');
   const [, setIsSavingNotes] = useState(false);
 
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -313,6 +314,8 @@ export const JobLogDrawer: React.FC = () => {
                 return sendTicketMessageApi(ticket.id, msg, isInternal);
               }}
             />
+          ) : drawerTab === 'HISTORY' ? (
+            <JobLogDrawerTimeline ticketId={ticket.id} />
           ) : (
             /* TAB 2: 15-COLUMN JOB LOG & WORK CONTROLS */
             <JobLogDrawerRecordForm
