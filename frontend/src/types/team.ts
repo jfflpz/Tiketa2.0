@@ -22,6 +22,7 @@ export interface TeamMember {
   email: string;
   role?: TeamRole | string;
   systemRole?: StaffRole;
+  staffTitle?: string;
   avatar: string;
   department: string;
   status: TeamMemberStatus;

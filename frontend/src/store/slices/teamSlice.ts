@@ -128,6 +128,7 @@ const mapBackendUserToTeamMember = (
     email: u.email,
     role: roleTitle,
     systemRole: u.role,
+    staffTitle: (u as { staff_title?: string | null }).staff_title ?? undefined,
     avatar:
     u.avatar_url ||
     `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(

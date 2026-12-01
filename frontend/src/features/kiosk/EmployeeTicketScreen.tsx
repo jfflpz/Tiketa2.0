@@ -350,7 +350,7 @@ export const EmployeeTicketScreen: React.FC = () => {
 
       {/* 3. Footer */}
       <footer className="border-t border-line/60 bg-surface/50 py-4 text-center text-xs text-ink-subtle">
-        <p>© 2026 Pangasinan Five Star Bus Co., Inc. • Central IT Operations System</p>
+        <p>© 2026 Central IT Operations System</p>
       </footer>
     </div>
   );
