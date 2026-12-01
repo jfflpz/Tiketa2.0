@@ -2,11 +2,11 @@ from datetime import timedelta
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, or_, select
 from starlette.concurrency import run_in_threadpool
 
-from app.api.deps import DB, Admin, CurrentUser, SupervisorOrAdmin
+from app.api.deps import DB, Admin, CurrentUser, require_permission
 from app.core.cache import (
     check_session_cooldown,
     rate_limit,
@@ -173,7 +173,7 @@ async def dictionaries(
 @router.get("/admin/users", response_model=list[UserOut])
 async def users(
     db: DB,
-    user: SupervisorOrAdmin,
+    user: Annotated[User, Depends(require_permission("team:manage"))],
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
     q: str | None = None,
@@ -289,8 +289,17 @@ async def update_user(user_id: UUID, body: UserUpdate, db: DB, admin: Admin):
             "Direct deactivation is disabled. Submit a deactivation request via /account-requests.",
         )
 
+    if body.custom_permissions is not None:
+        from app.core.permissions import ALL_PERMISSIONS
+
+        invalid = set(body.custom_permissions) - set(ALL_PERMISSIONS)
+        if invalid:
+            raise HTTPException(422, f"Invalid permissions: {sorted(invalid)}")
+        user.custom_permissions = sorted(set(body.custom_permissions))
+
     for key, value in body.model_dump(
-        exclude_none=True, exclude={"password", "role", "is_active"}
+        exclude_none=True,
+        exclude={"password", "role", "is_active", "custom_permissions"},
     ).items():
         setattr(user, key, value)
     user.token_version += 1
@@ -371,7 +380,7 @@ async def admin_update_username(
 @router.get("/admin/employees")
 async def employees(
     db: DB,
-    user: SupervisorOrAdmin,
+    user: Annotated[User, Depends(require_permission("team:manage"))],
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
     q: str | None = None,

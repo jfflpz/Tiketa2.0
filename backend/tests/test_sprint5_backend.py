@@ -52,13 +52,13 @@ async def test_sprint5_b01_assigned_ticket_ownership(client, accounts):
     )
     assert res_tech2.status_code == 403
 
-    # 3. Admin (non-owner Admin) cannot edit service record without reassigning -> 403
+    # 3. Admin has fleet override on service record updates (continuation)
     res_admin = await client.patch(
         f"/api/v1/tickets/{ticket_id}/service-record",
-        json={"diagnosis": "Admin should be denied without explicit reassignment"},
+        json={"diagnosis": "Admin fleet override update"},
         headers=accounts["admin"],
     )
-    assert res_admin.status_code == 403
+    assert res_admin.status_code == 200
 
     # 4. Assigned owner (tech) can update service record -> 200
     res_owner = await client.patch(
@@ -68,7 +68,14 @@ async def test_sprint5_b01_assigned_ticket_ownership(client, accounts):
     )
     assert res_owner.status_code == 200
 
-    # 5. Non-owner cannot post staff comments -> 403
+    # 5. Non-owner IT tech cannot post staff comments -> 403; Admin override -> 201
+    res_comment_tech2 = await client.post(
+        f"/api/v1/tickets/{ticket_id}/comments",
+        json={"body": "Tech2 comment attempt", "is_internal": True},
+        headers=accounts["tech2"],
+    )
+    assert res_comment_tech2.status_code == 403
+
     res_comment_admin = await client.post(
         f"/api/v1/tickets/{ticket_id}/comments",
         json={"body": "Admin comment attempt", "is_internal": True},
