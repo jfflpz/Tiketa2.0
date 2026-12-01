@@ -172,10 +172,22 @@ def groups(rows, fields):
     )
 
 
+def _period_sort_key(items) -> tuple[int, int]:
+    dates = [r.date_started for r in items if getattr(r, "date_started", None)]
+    if not dates:
+        return (0, 0)
+    latest = max(dates)
+    return (latest.year, latest.month)
+
+
 def build_report(name, rows, now):
     result = []
     if name == "monthly-sla":
-        for (month,), items in groups(rows, ["month"]):
+        for (month,), items in sorted(
+            groups(rows, ["month"]),
+            key=lambda pair: _period_sort_key(pair[1]),
+            reverse=True,
+        ):
             summary = metrics(items, now)
             modes = Counter(row.mode or "unknown" for row in items)
             result.append(
