@@ -28,6 +28,7 @@ export interface AuthenticatedUser {
   username?: string;
   status?: string;
   custom_permissions?: string[];
+  effectivePermissions?: string[];
 }
 
 export interface ToastItem {
