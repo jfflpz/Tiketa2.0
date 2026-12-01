@@ -44,6 +44,22 @@ class AdminResetPasswordRequest(Input):
     confirm_password: str = Field(min_length=12, max_length=128)
 
 
+class ChangePasswordRequest(Input):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+    confirm_password: str = Field(min_length=12, max_length=128)
+
+
+class PasswordRecoveryRequest(Input):
+    identifier: str = Field(min_length=1, max_length=150)
+
+
+class PasswordRecoveryConfirm(Input):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=12, max_length=128)
+    confirm_password: str = Field(min_length=12, max_length=128)
+
+
 class AdminUsernameUpdateRequest(Input):
     username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
 
