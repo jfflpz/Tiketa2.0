@@ -34,6 +34,7 @@ class UserUpdate(Input):
     location_id: UUID | None = None
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=12, max_length=128)
+    custom_permissions: list[str] | None = Field(default=None)
 
 
 class AdminResetPasswordRequest(Input):
@@ -58,6 +59,8 @@ class UserOut(BaseModel):
     active_bench: int = 0
     avatar_url: str | None = None
     avatar_updated_at: datetime | None = None
+    custom_permissions: list[str] = Field(default_factory=list)
+    effective_permissions: list[str] = Field(default_factory=list)
 
 
 class TokenOut(BaseModel):

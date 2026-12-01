@@ -2866,6 +2866,20 @@
             "title": "Closed Repairs",
             "type": "integer"
           },
+          "custom_permissions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Custom Permissions",
+            "type": "array"
+          },
+          "effective_permissions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Effective Permissions",
+            "type": "array"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -2912,6 +2926,20 @@
       "UserUpdate": {
         "additionalProperties": false,
         "properties": {
+          "custom_permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Permissions"
+          },
           "email": {
             "anyOf": [
               {
