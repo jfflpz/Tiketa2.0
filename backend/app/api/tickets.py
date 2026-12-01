@@ -36,6 +36,7 @@ from app.models import (
     Ticket,
     TicketAttachment,
     TicketComment,
+    TicketEvent,
     TicketTechnician,
     User,
 )
@@ -49,13 +50,22 @@ from app.schemas import (
     ReopenInput,
     ServiceRecordUpdate,
     StatusInput,
+    TicketActivityPage,
     TicketInput,
     TicketOut,
     TicketVerifyAccessInput,
     TicketVerifyAccessOut,
 )
 from app.services import mail
-from app.services.tickets import claim, get_ticket, local, now, submit, ticket_view
+from app.services.tickets import (
+    claim,
+    get_ticket,
+    local,
+    now,
+    record_ticket_event,
+    submit,
+    ticket_view,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -852,6 +862,42 @@ async def detail(ticket_id: UUID, db: DB, user: CurrentUser):
     return v
 
 
+@router.get("/{ticket_id}/activity", response_model=TicketActivityPage)
+async def get_ticket_activity(
+    ticket_id: UUID,
+    db: DB,
+    user: CurrentUser,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+):
+    row = await get_ticket(db, ticket_id)
+    enforce_ticket_read_scope(row, user)
+
+    total = (
+        await db.scalar(
+            select(func.count())
+            .select_from(TicketEvent)
+            .where(TicketEvent.ticket_id == ticket_id)
+        )
+        or 0
+    )
+    items = (
+        await db.scalars(
+            select(TicketEvent)
+            .where(TicketEvent.ticket_id == ticket_id)
+            .order_by(TicketEvent.created_at.desc(), TicketEvent.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    return TicketActivityPage(
+        total=total,
+        offset=offset,
+        limit=limit,
+        items=items,
+    )
+
+
 @router.patch("/{ticket_id}/claim", response_model=TicketOut)
 async def claim_ticket(ticket_id: UUID, db: DB, user: CurrentUser):
 
@@ -908,38 +954,59 @@ async def update_service_record(
             "Only the assigned technician, supervisor, or administrator may update the service record",
         )
 
+    changes: dict = {}
+
     if "task_code" in body.model_fields_set:
         cat = await db.get(TaskCategory, body.task_code)
 
         if not cat:
             raise HTTPException(422, "Invalid task category code")
 
+        if row.task_code != body.task_code:
+            changes["task_code"] = {"from": row.task_code, "to": body.task_code}
         row.task_code = body.task_code
 
     if "diagnosis" in body.model_fields_set:
         row.diagnosis_enc = encrypt(body.diagnosis) if body.diagnosis else None
+        changes["diagnosis"] = {"updated": True}
 
     if "resolution_notes" in body.model_fields_set:
         row.resolution_notes_enc = (
             encrypt(body.resolution_notes) if body.resolution_notes else None
         )
+        changes["resolution_notes"] = {"updated": True}
 
     if "company_id" in body.model_fields_set and body.company_id:
         comp = await db.get(Company, body.company_id)
         if not comp:
             raise HTTPException(422, "Invalid company ID")
+        if row.company_id != body.company_id:
+            changes["company_id"] = {
+                "from": str(row.company_id),
+                "to": str(body.company_id),
+            }
         row.company_id = body.company_id
 
     if "location_id" in body.model_fields_set and body.location_id:
         loc = await db.get(Location, body.location_id)
         if not loc:
             raise HTTPException(422, "Invalid location ID")
+        if row.location_id != body.location_id:
+            changes["location_id"] = {
+                "from": str(row.location_id),
+                "to": str(body.location_id),
+            }
         row.location_id = body.location_id
 
     if "department_id" in body.model_fields_set and body.department_id:
         dept = await db.get(Department, body.department_id)
         if not dept:
             raise HTTPException(422, "Invalid department ID")
+        if row.department_id != body.department_id:
+            changes["department_id"] = {
+                "from": str(row.department_id),
+                "to": str(body.department_id),
+            }
         row.department_id = body.department_id
 
     if (
@@ -961,9 +1028,24 @@ async def update_service_record(
             )
 
     if "requester_name" in body.model_fields_set and body.requester_name is not None:
-        row.requester_name = body.requester_name.strip() or "Unspecified"
+        new_req_name = body.requester_name.strip() or "Unspecified"
+        if row.requester_name != new_req_name:
+            changes["requester_name"] = {"from": row.requester_name, "to": new_req_name}
+        row.requester_name = new_req_name
 
-    row.updated_at = now()
+    event_time = now()
+    row.updated_at = event_time
+    if changes:
+        record_ticket_event(
+            db,
+            ticket_id=row.id,
+            event_type="service_record_updated",
+            actor_id=user.id,
+            actor_name=user.full_name,
+            actor_role=user.role,
+            changes=changes,
+            at=event_time,
+        )
 
     await db.commit()
 
@@ -1041,6 +1123,8 @@ async def assign_ticket(
             )
         )
 
+    prev_status = row.status
+    prev_tech = row.assigned_tech_id
     if row.status == "OPEN":
         row.status = "PROG"
 
@@ -1049,6 +1133,26 @@ async def assign_ticket(
     row.assigned_tech_id = target_tech.id
 
     row.updated_at = current_time
+
+    assign_changes: dict = {
+        "assigned_tech_id": {
+            "from": str(prev_tech) if prev_tech else None,
+            "to": str(target_tech.id),
+        }
+    }
+    if prev_status != row.status:
+        assign_changes["status"] = {"from": prev_status, "to": row.status}
+
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="assigned",
+        actor_id=user.id,
+        actor_name=user.full_name,
+        actor_role=user.role,
+        changes=assign_changes,
+        at=current_time,
+    )
 
     await db.commit()
 
@@ -1065,6 +1169,9 @@ async def assign_ticket(
 async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: CurrentUser):
 
     row = await get_ticket(db, ticket_id, lock=True)
+    prev_status = row.status
+    prev_mode = row.mode
+    prev_task = row.task_code
 
     closure_url: str | None = None
 
@@ -1196,6 +1303,25 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
             raise HTTPException(422, "Invalid task category code")
 
         row.task_code = body.task_code
+
+    if not (prev_status == "OPEN" and row.status == "PROG"):
+        status_changes: dict = {}
+        if prev_status != row.status:
+            status_changes["status"] = {"from": prev_status, "to": row.status}
+        if prev_mode != row.mode:
+            status_changes["mode"] = {"from": prev_mode, "to": row.mode}
+        if prev_task != row.task_code:
+            status_changes["task_code"] = {"from": prev_task, "to": row.task_code}
+        if status_changes:
+            record_ticket_event(
+                db,
+                ticket_id=row.id,
+                event_type="status_changed",
+                actor_id=user.id,
+                actor_name=user.full_name,
+                actor_role=user.role,
+                changes=status_changes,
+            )
 
     await db.commit()
 
@@ -1345,15 +1471,28 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
     if not token_valid:
         raise HTTPException(400, "Invalid or consumed closure token")
 
+    prev_status = row.status
+    confirm_time = now()
     row.status = "CLSD"
 
     row.closure_token_hash = None
 
     row.closure_token_expires_at = None
 
-    row.user_confirmed_at = now()
+    row.user_confirmed_at = confirm_time
 
-    row.updated_at = now()
+    row.updated_at = confirm_time
+
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="closure_confirmed",
+        actor_id=None,
+        actor_name=row.requester_name,
+        actor_role="employee",
+        changes={"status": {"from": prev_status, "to": "CLSD"}},
+        at=confirm_time,
+    )
 
     if body.remarks and body.remarks.strip():
         sender_name = row.requester_name
@@ -1520,6 +1659,8 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
 
     db.add(comment_item)
 
+    prev_status = row.status
+    reopen_time = now()
     row.status = "PROG"
 
     row.closure_token_hash = None
@@ -1530,7 +1671,18 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
 
     row.date_finished = None
 
-    row.updated_at = now()
+    row.updated_at = reopen_time
+
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="reopened",
+        actor_id=staff_user.id if staff_user else None,
+        actor_name=sender_name,
+        actor_role=staff_user.role if staff_user else "employee",
+        changes={"status": {"from": prev_status, "to": "PROG"}},
+        at=reopen_time,
+    )
 
     await db.commit()
 

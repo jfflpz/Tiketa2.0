@@ -37,11 +37,22 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, set[str]] = {
     "admin": set(ALL_PERMISSIONS),
 }
 
+DEFAULT_STAFF_TITLES: dict[str, str] = {
+    "intern": "Intern",
+    "it": "Junior IT Analyst",
+    "supervisor": "Supervisor",
+    "admin": "Admin",
+}
+
 
 def get_effective_permissions(user: User) -> list[str]:
     base = DEFAULT_ROLE_PERMISSIONS.get(user.role, set())
     custom = set(user.custom_permissions or [])
     return sorted(base | custom)
+
+
+def get_staff_title(user: User) -> str:
+    return DEFAULT_STAFF_TITLES.get(user.role, "Unknown")
 
 
 def user_has_permission(user: User, perm: str) -> bool:

@@ -13,7 +13,9 @@ from app.models import (
     TaskCategory,
     Ticket,
     TicketCounter,
+    TicketEvent,
     TicketTechnician,
+    User,
 )
 from app.services.directory import find_employee
 
@@ -33,6 +35,30 @@ def now():
 
 def local(value):
     return value.astimezone(ZoneInfo(settings.BUSINESS_TIMEZONE))
+
+
+def record_ticket_event(
+    db,
+    *,
+    ticket_id,
+    event_type: str,
+    actor_name: str,
+    actor_role: str,
+    actor_id=None,
+    changes: dict | None = None,
+    at: datetime | None = None,
+) -> None:
+    db.add(
+        TicketEvent(
+            ticket_id=ticket_id,
+            actor_id=actor_id,
+            actor_name=actor_name,
+            actor_role=actor_role,
+            event_type=event_type,
+            changes=changes or {},
+            created_at=at or now(),
+        )
+    )
 
 
 async def synchronize_ticket_counter(db, month):
@@ -131,6 +157,20 @@ async def submit(db, body, creator_id=None, session_id=None):
         obs = await db.get(LocationObservation, body.observation_id)
         if obs and obs.ticket_id is None:
             obs.ticket_id = row.id
+    actor = await db.get(User, creator_id) if creator_id else None
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="created",
+        actor_id=creator_id,
+        actor_name=actor.full_name if actor else employee.full_name,
+        actor_role=actor.role if actor else "employee",
+        changes={
+            "status": {"from": None, "to": "OPEN"},
+            "task_code": {"from": None, "to": row.task_code},
+        },
+        at=row.created_at or now(),
+    )
     await db.commit()
     await invalidate_queue_version()
     return row
@@ -159,6 +199,19 @@ async def claim(db, row, user):
             assigned_at=row.started_at,
             is_primary=True,
         )
+    )
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="claimed",
+        actor_id=user.id,
+        actor_name=user.full_name,
+        actor_role=user.role,
+        changes={
+            "status": {"from": "OPEN", "to": "PROG"},
+            "assigned_tech_id": {"from": None, "to": str(user.id)},
+        },
+        at=row.started_at,
     )
 
 

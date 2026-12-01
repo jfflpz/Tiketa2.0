@@ -19,6 +19,7 @@ from app.models.ticket import (
     TicketAttachment,
     TicketComment,
     TicketCounter,
+    TicketEvent,
     TicketTechnician,
 )
 from app.models.user import User, UserProfilePhoto
@@ -42,6 +43,7 @@ __all__ = [
     "TicketChecklistStep",
     "TicketComment",
     "TicketCounter",
+    "TicketEvent",
     "TicketTechnician",
     "User",
     "UserProfilePhoto",
