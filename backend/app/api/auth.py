@@ -40,6 +40,8 @@ async def build_user_out(db: DB, user: User) -> UserOut:
         is_active=user.is_active,
         avatar_url=avatar_url,
         avatar_updated_at=photo,
+        custom_permissions=list(user.custom_permissions or []),
+        effective_permissions=user.effective_permissions,
     )
 
 

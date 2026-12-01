@@ -13,7 +13,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.api.deps import DB, Admin, CurrentUser, SupervisorOrAdmin, validated_user
+from app.api.deps import DB, CurrentUser, SupervisorOrAdmin, validated_user
 from app.core.cache import cache, invalidate_queue_version, rate_limit
 from app.core.config import settings
 from app.core.security import (
@@ -887,12 +887,22 @@ async def update_service_record(
 
     is_lead = user.role in ("admin", "supervisor")
 
-    if row.status == "PROG" and row.assigned_tech_id and row.assigned_tech_id != user.id and not is_lead:
+    if (
+        row.status == "PROG"
+        and row.assigned_tech_id
+        and row.assigned_tech_id != user.id
+        and not is_lead
+    ):
         raise HTTPException(
             403,
             "Only the assigned technician, supervisor, or administrator may update the service record",
         )
-    if row.status != "PROG" and row.assigned_tech_id and row.assigned_tech_id != user.id and not is_lead:
+    if (
+        row.status != "PROG"
+        and row.assigned_tech_id
+        and row.assigned_tech_id != user.id
+        and not is_lead
+    ):
         raise HTTPException(
             403,
             "Only the assigned technician, supervisor, or administrator may update the service record",
@@ -985,7 +995,8 @@ async def assign_ticket(
         or not target_tech.is_active
     ):
         raise HTTPException(
-            422, "Target technician must be an active technician with IT, intern, or admin role"
+            422,
+            "Target technician must be an active technician with IT, intern, or admin role",
         )
 
     # Idempotent no-op if already assigned to this technician

@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -12,7 +13,7 @@ from sqlalchemy import (
     Text,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
@@ -49,6 +50,19 @@ class User(Base, TimestampMixin):
     last_username_changed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+    custom_permissions: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+        default=list,
+        server_default="[]",
+    )
+
+    @property
+    def effective_permissions(self) -> list[str]:
+        from app.core.permissions import get_effective_permissions
+
+        return get_effective_permissions(self)
 
 
 class UserProfilePhoto(Base):

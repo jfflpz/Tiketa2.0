@@ -1,14 +1,14 @@
 from datetime import UTC, date, timedelta
 from types import SimpleNamespace
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, func, select
 
-from app.api.deps import DB, CurrentUser, SupervisorOrAdmin
+from app.api.deps import DB, CurrentUser, require_permission
 from app.core.config import settings
 from app.models import Company, Department, Location, MaintenancePlan, Ticket, User
 from app.services.reports import (
@@ -172,7 +172,7 @@ async def kpis(
 @router.get("/hourly-demand")
 async def hourly_demand(
     db: DB,
-    user: SupervisorOrAdmin,
+    user: Annotated[User, Depends(require_permission("analytics:view"))],
     date_from: date | None = None,
     date_to: date | None = None,
     company_id: UUID | None = None,
@@ -218,7 +218,7 @@ async def hourly_demand(
 async def report(
     report_name: REPORTS,
     db: DB,
-    user: SupervisorOrAdmin,
+    user: Annotated[User, Depends(require_permission("reports:export"))],
     date_from: date | None = None,
     date_to: date | None = None,
     all_time: bool = False,

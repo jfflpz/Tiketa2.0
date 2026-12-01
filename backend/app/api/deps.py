@@ -74,5 +74,15 @@ def require_roles(*allowed_roles: str):
     return role_checker
 
 
+def require_permission(perm: str):
+    async def perm_checker(user: CurrentUser):
+        from app.core.permissions import user_has_permission
+
+        if not user_has_permission(user, perm):
+            raise HTTPException(403, f"Missing required permission: {perm}")
+        return user
+
+    return perm_checker
+
+
 SupervisorOrAdmin = Annotated[User, Depends(require_roles("admin", "supervisor"))]
-OperationsStaff = Annotated[User, Depends(require_roles("it", "admin"))]
