@@ -180,7 +180,7 @@ export const Sidebar: React.FC = () => {
             )}
             {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-400', isDrawer, activeTicketsCount)}
             {renderNavButton('workbench', 'My Active Workbench', Wrench, 'text-orange-400', isDrawer)}
-            {renderNavButton('terminals', 'Terminal Hubs', Building2, 'text-teal-400', isDrawer)}
+            {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
           </div>
 
           <div className="space-y-1.5">
@@ -212,7 +212,7 @@ export const Sidebar: React.FC = () => {
                 GOVERNANCE &amp; AUDIT
               </div>
             )}
-            {renderNavButton('terminals', 'Terminal Hubs', Building2, 'text-teal-400', isDrawer)}
+            {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
             {renderNavButton('team', 'IT Team & Accounts', Users, 'text-emerald-400', isDrawer)}
             {renderNavButton('joblogs', 'Job Logs', FileSpreadsheet, 'text-emerald-400', isDrawer)}
           </div>
@@ -249,7 +249,7 @@ export const Sidebar: React.FC = () => {
             )}
             {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-400', isDrawer, activeTicketsCount)}
             {renderNavButton('workbench', 'My Active Workbench', Wrench, 'text-orange-400', isDrawer)}
-            {renderNavButton('terminals', 'Terminal Hubs', Building2, 'text-teal-400', isDrawer)}
+            {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
           </div>
 
           <div className="space-y-1.5">
