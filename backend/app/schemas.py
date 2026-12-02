@@ -455,14 +455,9 @@ class AccountRequestCreate(Input):
     @model_validator(mode="after")
     def validate_type_fields(self):
         if self.request_type == "create":
-            if (
-                not self.username
-                or not self.email
-                or not self.full_name
-                or not self.role
-            ):
+            if not self.email or not self.full_name or not self.role:
                 raise ValueError(
-                    "username, email, full_name, and role are required for create requests"
+                    "email, full_name, and role are required for create requests"
                 )
         elif self.request_type == "deactivate":
             if not self.target_user_id:

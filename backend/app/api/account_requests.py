@@ -1,9 +1,12 @@
+import re
 import secrets
+import unicodedata
 from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import DB, Admin, CurrentUser
@@ -21,12 +24,62 @@ from app.schemas import (
 router = APIRouter(prefix="/account-requests", tags=["Account Requests"])
 
 
+def normalize_username_base(full_name: str) -> str:
+    ascii_name = (
+        unicodedata.normalize("NFKD", full_name)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .lower()
+    )
+    base = re.sub(r"[^a-z0-9]+", ".", ascii_name).strip(".")[:40].strip(".")
+    if not base:
+        base = "user"
+    while len(base) < 3:
+        base += "0"
+    return base
+
+
+async def generate_unique_username(db: DB, full_name: str) -> str:
+    base = normalize_username_base(full_name)
+    taken_users = set(
+        (
+            await db.scalars(
+                select(func.lower(User.username)).where(
+                    func.lower(User.username).like(f"{base}%")
+                )
+            )
+        ).all()
+    )
+    taken_pending = set(
+        (
+            await db.scalars(
+                select(func.lower(AccountRequest.username)).where(
+                    AccountRequest.status == "pending",
+                    AccountRequest.request_type == "create",
+                    func.lower(AccountRequest.username).like(f"{base}%"),
+                )
+            )
+        ).all()
+    )
+    taken = taken_users | taken_pending
+    if base not in taken:
+        return base
+    suffix = 2
+    while f"{base}{suffix}" in taken:
+        suffix += 1
+    return f"{base}{suffix}"
+
+
 @router.post("", status_code=201, response_model=AccountRequestOut)
 async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admin):
     """Admin proposes account creation or deactivation. Decisions reserved for Supervisor."""
     if body.request_type == "create":
-        clean_username = body.username.strip().lower()  # type: ignore
         clean_email = str(body.email).strip().lower()
+        clean_username = (
+            body.username.strip().lower()
+            if body.username
+            else await generate_unique_username(db, body.full_name or "")
+        )
 
         # Check existing user
         existing_user = await db.scalar(
@@ -251,23 +304,39 @@ async def approve_account_request(request_id: UUID, db: DB, user: CurrentUser):
         temp_password = secrets.token_urlsafe(12)
         pwd_hash = await run_in_threadpool(hash_password, temp_password)
 
-        new_user = User(
-            username=req.username,
-            email=req.email,
-            full_name=req.full_name,
-            role=req.role,
-            staff_title=req.staff_title,
-            location_id=req.location_id,
-            password_hash=pwd_hash,
-            is_active=True,
-        )
-        db.add(new_user)
-        req.status = "approved"
-        req.reviewed_by_id = user.id
-        req.reviewed_at = datetime.now(UTC)
-
-        await db.commit()
-        await db.refresh(new_user)
+        candidate_username = req.username
+        for attempt in range(5):
+            new_user = User(
+                username=candidate_username,
+                email=req.email,
+                full_name=req.full_name,
+                role=req.role,
+                staff_title=req.staff_title,
+                location_id=req.location_id,
+                password_hash=pwd_hash,
+                is_active=True,
+            )
+            db.add(new_user)
+            req.username = candidate_username
+            req.status = "approved"
+            req.reviewed_by_id = user.id
+            req.reviewed_at = datetime.now(UTC)
+            try:
+                await db.commit()
+                await db.refresh(new_user)
+                break
+            except IntegrityError:
+                await db.rollback()
+                req = await db.scalar(
+                    select(AccountRequest)
+                    .where(AccountRequest.id == request_id)
+                    .with_for_update()
+                )
+                if attempt == 4 or not req:
+                    raise HTTPException(
+                        409, "Username or email collision during approval"
+                    )
+                candidate_username = await generate_unique_username(db, req.full_name)
 
         return AccountRequestApprovalOut(
             request_type="create",
