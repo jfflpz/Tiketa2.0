@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -116,6 +117,14 @@ class Ticket(Base, TimestampMixin):
     )
     user_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     historical_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    is_paused: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    paused_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    active_labor_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    elapsed_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class TicketTechnician(Base):
@@ -210,3 +219,31 @@ class TicketEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+
+
+class TicketWorkInterval(Base):
+    __tablename__ = "ticket_work_intervals"
+    __table_args__ = (
+        Index("ix_ticket_work_intervals_ticket", "ticket_id", "started_at"),
+        Index(
+            "uq_ticket_open_interval",
+            "ticket_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    technician_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    pause_reason: Mapped[str | None] = mapped_column(String(250), nullable=True)

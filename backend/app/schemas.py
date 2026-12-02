@@ -299,6 +299,14 @@ class TicketOut(PublicTicket):
     user_confirmed_at: datetime | None
     transit_lag_days: float | None
     closure_url: str | None = None
+    is_paused: bool = False
+    paused_at: datetime | None = None
+    active_labor_minutes: float | None = None
+    elapsed_minutes: float | None = None
+
+
+class PauseInput(Input):
+    reason: str | None = Field(default=None, max_length=250)
 
 
 class TicketVerifyAccessOut(BaseModel):

@@ -45,6 +45,7 @@ from app.schemas import (
     ClosureInput,
     CommentInput,
     CommentOut,
+    PauseInput,
     PublicTicket,
     QuickIntakeInput,
     ReopenInput,
@@ -59,9 +60,12 @@ from app.schemas import (
 from app.services import mail
 from app.services.tickets import (
     claim,
+    close_open_work_interval,
+    compute_active_labor_seconds,
     get_ticket,
     local,
     now,
+    open_work_interval,
     record_ticket_event,
     submit,
     ticket_view,
@@ -921,6 +925,81 @@ async def claim_ticket(ticket_id: UUID, db: DB, user: CurrentUser):
     return res
 
 
+@router.post("/{ticket_id}/pause", response_model=TicketOut)
+async def pause_ticket(
+    ticket_id: UUID,
+    db: DB,
+    user: CurrentUser,
+    body: PauseInput | None = None,
+):
+    row = await get_ticket(db, ticket_id, lock=True)
+    enforce_ticket_mutation_scope(row, user)
+    if row.status != "PROG":
+        raise HTTPException(409, "Only in-progress (PROG) tickets can be paused")
+
+    if row.is_paused:
+        return ticket_view(row)
+
+    pause_time = now()
+    reason = body.reason.strip() if body and body.reason else None
+    await close_open_work_interval(db, row.id, pause_time, reason=reason)
+    row.is_paused = True
+    row.paused_at = pause_time
+    row.active_labor_seconds = await compute_active_labor_seconds(db, row)
+    row.updated_at = pause_time
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="paused",
+        actor_id=user.id,
+        actor_name=user.full_name,
+        actor_role=user.role,
+        changes={"is_paused": {"from": False, "to": True}},
+        at=pause_time,
+    )
+    await db.commit()
+    await invalidate_queue_version()
+    return ticket_view(row)
+
+
+@router.post("/{ticket_id}/resume", response_model=TicketOut)
+async def resume_ticket(
+    ticket_id: UUID,
+    db: DB,
+    user: CurrentUser,
+):
+    row = await get_ticket(db, ticket_id, lock=True)
+    enforce_ticket_mutation_scope(row, user)
+    if row.status != "PROG":
+        raise HTTPException(409, "Only in-progress (PROG) tickets can be resumed")
+
+    if not row.is_paused:
+        await open_work_interval(
+            db, row.id, row.assigned_tech_id, row.started_at or now()
+        )
+        await db.commit()
+        return ticket_view(row)
+
+    resume_time = now()
+    await open_work_interval(db, row.id, row.assigned_tech_id or user.id, resume_time)
+    row.is_paused = False
+    row.paused_at = None
+    row.updated_at = resume_time
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="resumed",
+        actor_id=user.id,
+        actor_name=user.full_name,
+        actor_role=user.role,
+        changes={"is_paused": {"from": True, "to": False}},
+        at=resume_time,
+    )
+    await db.commit()
+    await invalidate_queue_version()
+    return ticket_view(row)
+
+
 @router.patch("/{ticket_id}/service-record", response_model=TicketOut)
 async def update_service_record(
     ticket_id: UUID,
@@ -1131,6 +1210,11 @@ async def assign_ticket(
         row.started_at = current_time
 
     row.assigned_tech_id = target_tech.id
+    if prev_status == "OPEN":
+        await open_work_interval(db, row.id, target_tech.id, current_time)
+    elif not row.is_paused:
+        await close_open_work_interval(db, row.id, current_time)
+        await open_work_interval(db, row.id, target_tech.id, current_time)
 
     row.updated_at = current_time
 
@@ -1205,12 +1289,18 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 
         if row.status == "PROG":
             row.resolved_at = now()
-
             row.date_finished = local(row.resolved_at).date()
-
-            row.duration = Decimal(
-                str((row.resolved_at - row.started_at).total_seconds() / 3600)
-            ).quantize(Decimal("0.0001"))
+            if not row.is_paused:
+                await close_open_work_interval(db, row.id, row.resolved_at)
+            elapsed_sec = max(
+                0, int(round((row.resolved_at - row.started_at).total_seconds()))
+            )
+            active_sec = await compute_active_labor_seconds(db, row)
+            row.is_paused = False
+            row.paused_at = None
+            row.elapsed_seconds = elapsed_sec
+            row.active_labor_seconds = active_sec
+            row.duration = Decimal(str(active_sec / 3600)).quantize(Decimal("0.0001"))
 
         if not row.requester_contact_enc:
             raise HTTPException(
@@ -1287,6 +1377,11 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 
         row.date_finished = None
 
+        row.is_paused = False
+
+        row.paused_at = None
+
+        await open_work_interval(db, row.id, row.assigned_tech_id, now())
     else:
         raise HTTPException(409, "Invalid status transition")
 
@@ -1671,7 +1766,13 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
 
     row.date_finished = None
 
+    row.is_paused = False
+
+    row.paused_at = None
+
     row.updated_at = reopen_time
+
+    await open_work_interval(db, row.id, row.assigned_tech_id, reopen_time)
 
     record_ticket_event(
         db,

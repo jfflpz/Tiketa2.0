@@ -21,6 +21,7 @@ from app.models.ticket import (
     TicketCounter,
     TicketEvent,
     TicketTechnician,
+    TicketWorkInterval,
 )
 from app.models.user import User, UserProfilePhoto
 
@@ -45,6 +46,7 @@ __all__ = [
     "TicketCounter",
     "TicketEvent",
     "TicketTechnician",
+    "TicketWorkInterval",
     "User",
     "UserProfilePhoto",
 ]

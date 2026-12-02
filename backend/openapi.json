@@ -1382,6 +1382,25 @@
         "title": "PasswordRecoveryRequest",
         "type": "object"
       },
+      "PauseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 250,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "PauseInput",
+        "type": "object"
+      },
       "PlanInput": {
         "additionalProperties": false,
         "properties": {
@@ -2549,6 +2568,17 @@
       },
       "TicketOut": {
         "properties": {
+          "active_labor_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Labor Minutes"
+          },
           "assigned_tech_id": {
             "anyOf": [
               {
@@ -2642,6 +2672,17 @@
             ],
             "title": "Duration"
           },
+          "elapsed_minutes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Minutes"
+          },
           "employee_id": {
             "anyOf": [
               {
@@ -2670,6 +2711,11 @@
             "title": "Id",
             "type": "string"
           },
+          "is_paused": {
+            "default": false,
+            "title": "Is Paused",
+            "type": "boolean"
+          },
           "location_id": {
             "format": "uuid",
             "title": "Location Id",
@@ -2693,6 +2739,18 @@
           "month": {
             "title": "Month",
             "type": "string"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
           },
           "reported_issue_code": {
             "anyOf": [
@@ -7404,6 +7462,71 @@
         ]
       }
     },
+    "/api/v1/tickets/{ticket_id}/pause": {
+      "post": {
+        "operationId": "pause_ticket_api_v1_tickets__ticket_id__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PauseInput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Pause Ticket",
+        "tags": [
+          "Tickets"
+        ]
+      }
+    },
     "/api/v1/tickets/{ticket_id}/reissue-verification": {
       "post": {
         "operationId": "reissue_verification_api_v1_tickets__ticket_id__reissue_verification_post",
@@ -7498,6 +7621,54 @@
           }
         },
         "summary": "Reopen",
+        "tags": [
+          "Tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{ticket_id}/resume": {
+      "post": {
+        "operationId": "resume_ticket_api_v1_tickets__ticket_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resume Ticket",
         "tags": [
           "Tickets"
         ]
