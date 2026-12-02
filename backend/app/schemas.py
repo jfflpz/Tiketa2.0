@@ -303,6 +303,8 @@ class TicketOut(PublicTicket):
     paused_at: datetime | None = None
     active_labor_minutes: float | None = None
     elapsed_minutes: float | None = None
+    auto_close_at: datetime | None = None
+    closure_reason: str | None = None
 
 
 class PauseInput(Input):

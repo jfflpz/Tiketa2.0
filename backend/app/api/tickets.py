@@ -1290,6 +1290,8 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
         if row.status == "PROG":
             row.resolved_at = now()
             row.date_finished = local(row.resolved_at).date()
+            row.auto_close_at = row.resolved_at + timedelta(hours=1)
+            row.closure_reason = None
             if not row.is_paused:
                 await close_open_work_interval(db, row.id, row.resolved_at)
             elapsed_sec = max(
@@ -1356,6 +1358,10 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 
         row.closure_token_expires_at = None
 
+        row.auto_close_at = None
+
+        row.closure_reason = "admin_override"
+
         row.user_confirmed_at = now()
 
         row.updated_at = now()
@@ -1376,6 +1382,10 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
         row.resolved_at = None
 
         row.date_finished = None
+
+        row.auto_close_at = None
+
+        row.closure_reason = None
 
         row.is_paused = False
 
@@ -1574,6 +1584,10 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
 
     row.closure_token_expires_at = None
 
+    row.auto_close_at = None
+
+    row.closure_reason = "requester_confirmed"
+
     row.user_confirmed_at = confirm_time
 
     row.updated_at = confirm_time
@@ -1765,6 +1779,10 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
     row.resolved_at = None
 
     row.date_finished = None
+
+    row.auto_close_at = None
+
+    row.closure_reason = None
 
     row.is_paused = False
 
