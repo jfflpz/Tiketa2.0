@@ -399,21 +399,27 @@ export const TeamAdministrationView: React.FC = () => {
         onClose={() => setAddITModalOpen(false)}
         onSubmit={async (data) => {
           try {
-            await accountRequestsApi.create({
-              username: data.username,
+            const created = await accountRequestsApi.create({
+              username: data.username || undefined,
               email: data.email,
               full_name: data.name,
               role: data.systemRole === 'admin' ? 'it' : (data.systemRole as 'intern' | 'it'),
               department: data.department || undefined,
               location_id: data.locationId,
             });
+            const assignedUsername = created?.username || data.username;
+            const hasCollision =
+              Boolean((created as { collision?: boolean })?.collision) ||
+              (!data.username && Boolean(assignedUsername && /\d+$/.test(assignedUsername)));
             addToast(
               'Proposal Submitted',
-              `Account proposal for @${data.username} submitted. Awaiting supervisor approval.`,
+              assignedUsername
+                ? `Account proposal for @${assignedUsername} submitted. Awaiting supervisor approval.`
+                : 'Account proposal submitted. Awaiting supervisor approval.',
               'success'
             );
             setActiveTab('APPROVALS');
-            return true;
+            return assignedUsername ? { username: assignedUsername, collision: hasCollision } : true;
           } catch (err: any) {
             if (err?.response?.status === 409) {
               const conflictMsg = 'A staff member or pending proposal with this username or email already exists.';
