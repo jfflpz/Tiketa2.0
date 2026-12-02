@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Edit2, Check } from 'lucide-react';
+import { Edit2, Check, Pause, Play, Clock } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
 import { ticketsApi } from '../../../api/client';
 import { canEditTicket } from '../../../store/slices/ticketOperationsSlice';
@@ -35,9 +35,43 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
   const addToast = useAppStore((state) => state.addToast);
   const updateTicketStatusApi = useAppStore((state) => state.updateTicketStatusApi);
+  const pauseTicketWorkApi = useAppStore((state) => state.pauseTicketWorkApi);
+  const resumeTicketWorkApi = useAppStore((state) => state.resumeTicketWorkApi);
   const updateTicketMode = useAppStore((state) => state.updateTicketMode);
   const reopenTicket = useAppStore((state) => state.reopenTicket);
   const confirmClosure = useAppStore((state) => state.confirmClosure);
+
+  const [isTogglingPause, setIsTogglingPause] = useState(false);
+  const [pauseError, setPauseError] = useState<string | null>(null);
+
+  const formatMinutes = (mins?: number) => {
+    if (mins == null || Number.isNaN(mins)) return '—';
+    const rounded = Math.round(mins);
+    if (rounded < 60) return `${rounded} min`;
+    const hrs = Math.floor(rounded / 60);
+    const rem = rounded % 60;
+    return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+  };
+
+  const handleTogglePause = async () => {
+    if (isTogglingPause) return;
+    setIsTogglingPause(true);
+    setPauseError(null);
+    try {
+      const ok = ticket.isPaused
+        ? await resumeTicketWorkApi(ticket.id)
+        : await pauseTicketWorkApi(ticket.id);
+      if (!ok) {
+        setPauseError(
+          ticket.isPaused
+            ? 'Unable to resume labor timer. Please retry.'
+            : 'Unable to pause labor timer. Please retry.'
+        );
+      }
+    } finally {
+      setIsTogglingPause(false);
+    }
+  };
 
   React.useEffect(() => {
     if (!serverDictionaries) {
@@ -485,8 +519,72 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
         </div>
         {/* Group 3: Timestamps & Duration */}
         <div className="bg-canvas border border-line rounded-2xl divide-y divide-line overflow-hidden">
-          <div className="px-3.5 py-2 bg-zinc-100/70 text-[11px] font-bold text-ink-subtle uppercase tracking-wider">
-            3. Timestamps &amp; Active Labor Duration
+          <div className="px-3.5 py-2 bg-zinc-100/70 text-[11px] font-bold text-ink-subtle uppercase tracking-wider flex items-center justify-between gap-2">
+            <span>3. Timestamps &amp; Active Labor Duration</span>
+            {ticket.status === 'PROG' && (
+              <div className="flex items-center gap-2">
+                <span
+                  data-testid="labor-state-badge"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    ticket.isPaused
+                      ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                      : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                  }`}
+                >
+                  <Clock className="w-3 h-3" />
+                  <span>{ticket.isPaused ? 'Paused' : 'Active'}</span>
+                </span>
+                {isOwner && (
+                  <button
+                    type="button"
+                    disabled={isTogglingPause}
+                    onClick={handleTogglePause}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold normal-case tracking-normal transition-colors press-fx disabled:opacity-50 ${
+                      ticket.isPaused
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                        : 'bg-amber-600 hover:bg-amber-700 text-white'
+                    }`}
+                  >
+                    {ticket.isPaused ? (
+                      <>
+                        <Play className="w-3 h-3" />
+                        <span>{isTogglingPause ? 'Resuming...' : 'Resume Work'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="w-3 h-3" />
+                        <span>{isTogglingPause ? 'Pausing...' : 'Pause Work'}</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {pauseError && (
+            <div role="alert" className="px-3.5 py-2 bg-rose-50 text-rose-700 text-[11px] font-semibold">
+              {pauseError}
+            </div>
+          )}
+          {ticket.isPaused && ticket.pausedAt && (
+            <div className="px-3.5 py-2 bg-amber-50/70 flex items-center justify-between gap-4 text-xs">
+              <span className="text-amber-800 font-semibold">Paused Since</span>
+              <span className="font-mono font-semibold text-amber-900 text-right">
+                {new Date(ticket.pausedAt).toLocaleString()}
+              </span>
+            </div>
+          )}
+          <div className="px-3.5 py-2 flex items-center justify-between gap-4 text-xs">
+            <span className="text-ink-subtle font-medium">Active Labor Time</span>
+            <span data-testid="active-labor-time" className="font-mono font-semibold text-ink text-right">
+              {formatMinutes(ticket.activeMinutes)}
+            </span>
+          </div>
+          <div className="px-3.5 py-2 flex items-center justify-between gap-4 text-xs">
+            <span className="text-ink-subtle font-medium">Total Elapsed Time</span>
+            <span data-testid="elapsed-labor-time" className="font-mono font-semibold text-ink text-right">
+              {formatMinutes(ticket.elapsedMinutes)}
+            </span>
           </div>
           {timeFields.map((f) => (
             <div
