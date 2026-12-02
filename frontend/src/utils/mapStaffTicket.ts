@@ -150,6 +150,10 @@ export const mapStaffTicket = (
     priority: task?.defaultPriority ?? 'Medium',
     createdAt: row.created_at,
     userConfirmedAt: row.user_confirmed_at ?? undefined,
+    closureDeadlineAt: row.auto_close_at ?? row.closure_deadline_at ?? undefined,
+    closureReason: row.closure_reason ?? undefined,
+    autoClosedAt: row.auto_closed_at ?? undefined,
+    confirmedBy: row.confirmed_by ?? undefined,
     isPaused: Boolean(row.is_paused),
     pausedAt: row.paused_at ?? undefined,
     activeMinutes:

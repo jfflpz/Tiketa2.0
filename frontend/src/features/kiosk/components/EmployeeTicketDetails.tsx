@@ -76,6 +76,13 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
               <p className="text-xs text-emerald-800 leading-relaxed">
                 Please verify your equipment (test printing, connection, etc.). If working normally, click below to review and confirm closure.
               </p>
+              {ticket.closureDeadlineAt ? (
+                <p className="text-[11px] font-medium text-emerald-900">
+                  Auto-closes if unconfirmed at: <strong className="font-mono">{new Date(ticket.closureDeadlineAt).toLocaleString()}</strong>
+                </p>
+              ) : (
+                <p className="text-[11px] text-emerald-800">Legacy verification policy (no automatic 1-hour closure deadline).</p>
+              )}
             </div>
           </div>
 
@@ -88,6 +95,35 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
               <span>Review &amp; Verify Closure</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Closure Outcome Banner when status === CLSD */}
+      {ticket.status === 'CLSD' && (
+        <div
+          data-testid="kiosk-closure-outcome"
+          className={`rounded-2xl p-4 border shadow-card text-xs space-y-1 ${
+            ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
+              ? 'bg-zinc-50 border-zinc-200 text-zinc-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <div className="font-bold">
+            {ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
+              ? 'Auto-Closed (Deadline Elapsed)'
+              : ticket.closureReason === 'delegate_confirmed'
+              ? 'Closed via Delegate Confirmation'
+              : ticket.closureReason === 'admin_override'
+              ? 'Closed via Admin Override'
+              : ticket.userConfirmedAt || ticket.closureReason === 'requester_confirmed'
+              ? 'Confirmed by Requester'
+              : 'Closed'}
+          </div>
+          {ticket.confirmedBy && (
+            <div className="text-[11px]">
+              Confirmed by: <strong>{ticket.confirmedBy}</strong>
+            </div>
+          )}
         </div>
       )}
 
