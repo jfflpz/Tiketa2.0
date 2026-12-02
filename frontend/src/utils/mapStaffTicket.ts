@@ -150,6 +150,13 @@ export const mapStaffTicket = (
     priority: task?.defaultPriority ?? 'Medium',
     createdAt: row.created_at,
     userConfirmedAt: row.user_confirmed_at ?? undefined,
+    isPaused: Boolean(row.is_paused),
+    pausedAt: row.paused_at ?? undefined,
+    activeMinutes:
+      (row.active_labor_minutes ?? row.active_minutes) == null
+        ? undefined
+        : Number(row.active_labor_minutes ?? row.active_minutes),
+    elapsedMinutes: row.elapsed_minutes == null ? undefined : Number(row.elapsed_minutes),
     messages: [],
   };
 };

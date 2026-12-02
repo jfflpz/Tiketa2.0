@@ -232,6 +232,11 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     assigned_tech_id: string | null;
     technician_name?: string | null;
     user_confirmed_at: string | null;
+    is_paused?: boolean;
+    paused_at?: string | null;
+    active_labor_minutes?: number | null;
+    active_minutes?: number | null;
+    elapsed_minutes?: number | null;
 }
 
 export interface TicketCommentItem {
@@ -546,6 +551,17 @@ export const ticketsApi = {
     params?: { offset?: number; limit?: number }
     ): Promise<TicketActivityPage> => {
     const res = await apiClient.get<TicketActivityPage>(`/tickets/${ticketId}/activity`, { params });
+    return res.data;
+    },
+    pauseTicketWork: async (
+    ticketId: string,
+    reason?: string
+    ): Promise<StaffTicketResponse> => {
+    const res = await apiClient.post<StaffTicketResponse>(`/tickets/${ticketId}/pause`, reason ? { reason } : {});
+    return res.data;
+    },
+    resumeTicketWork: async (ticketId: string): Promise<StaffTicketResponse> => {
+    const res = await apiClient.post<StaffTicketResponse>(`/tickets/${ticketId}/resume`, {});
     return res.data;
     },
     addComment: async (

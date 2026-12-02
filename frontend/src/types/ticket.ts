@@ -130,6 +130,10 @@ export interface Ticket {
   userConfirmedAt?: string;
   validationRequested?: boolean;
   validationRequestedAt?: string;
+  isPaused?: boolean;
+  pausedAt?: string;
+  activeMinutes?: number;
+  elapsedMinutes?: number;
   createdAt: string;
   messages?: TicketChatMessage[];
   checklist?: ChecklistStep[];
