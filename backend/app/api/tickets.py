@@ -150,11 +150,13 @@ async def get_requester_identity(
 
 
 def enforce_ticket_read_scope(ticket: Ticket, user: User) -> None:
-    """Enforce read scope: Admin/Supervisor/IT have fleet/cross
+    """Enforce read scope: tickets:view grants fleet reads; Intern without it is assigned-only."""
+    from app.core.permissions import user_has_permission
 
-    access; Intern is assigned-only."""
-
-    if user.role == "intern" and ticket.assigned_tech_id != user.id:
+    if (
+        not user_has_permission(user, "tickets:view")
+        and ticket.assigned_tech_id != user.id
+    ):
         raise HTTPException(403, "Interns may only access their assigned tickets")
 
 
@@ -482,7 +484,9 @@ async def queue(
     limit: int = Query(50, ge=1, le=2500),
 ):
 
-    if user.role == "intern":
+    from app.core.permissions import user_has_permission
+
+    if not user_has_permission(user, "tickets:view"):
         technician_id = user.id
 
     # Every reader is authenticated before accessing this shared, encrypted cache.
@@ -1945,14 +1949,8 @@ async def comments(
     if not staff_user and not emp_claims:
         raise HTTPException(401, "Authentication required to view comments")
 
-    if (
-        staff_user
-        and staff_user.role == "intern"
-        and ticket.assigned_tech_id != staff_user.id
-    ):
-        raise HTTPException(
-            403, "Interns may only view comments on their assigned tickets"
-        )
+    if staff_user:
+        enforce_ticket_read_scope(ticket, staff_user)
 
     # Base filters
 
