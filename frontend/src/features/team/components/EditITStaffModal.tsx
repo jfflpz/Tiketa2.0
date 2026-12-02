@@ -122,14 +122,6 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
   const [selectedStatus, setSelectedStatus] = useState<'active' | 'on_leave' | 'inactive'>('active');
   const [customPermissions, setCustomPermissions] = useState<string[]>([]);
 
-  // Administrative Password Reset (S5-12)
-  const [actingAdminPassword, setActingAdminPassword] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showActingPassword, setShowActingPassword] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-
   // Separate Admin Password Authorization Modal State
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authPassword, setAuthPassword] = useState('');
@@ -171,12 +163,9 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
           : 'active'
       );
       setCustomPermissions(member.custom_permissions || []);
-      setActingAdminPassword('');
       setAuthPassword('');
       setIsAuthModalOpen(false);
       setAuthModalError(null);
-      setPassword('');
-      setConfirmPassword('');
       setFormError(null);
     }
   }, [member, isOpen]);
@@ -203,10 +192,6 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
   const isDeactivated = selectedStatus === 'inactive' && member.is_active !== false;
   const isGovernedAction = isRoleChanged || isDeactivated;
 
-  const wantsPasswordReset = Boolean(
-    password.trim() || confirmPassword.trim() || (actingAdminPassword.trim() && (password || confirmPassword))
-  );
-
   const roleDefaultKeys = DEFAULT_ROLE_PERMISSIONS[systemRole] || [];
   const defaultPermissions = AVAILABLE_PERMISSIONS.filter((p) => roleDefaultKeys.includes(p.key));
   const additionalPermissions = AVAILABLE_PERMISSIONS.filter((p) => !roleDefaultKeys.includes(p.key));
@@ -229,15 +214,11 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
         primaryLocation: member.primaryLocation || 'Pasay (PSY)',
         locationId: null,
         is_active: selectedStatus !== 'inactive',
-        password: wantsPasswordReset ? password.trim() : undefined,
-        acting_admin_password: adminPasswordToUse?.trim() || (wantsPasswordReset ? actingAdminPassword.trim() : undefined),
+        acting_admin_password: adminPasswordToUse?.trim() || undefined,
       });
 
       if (success) {
-        setActingAdminPassword('');
         setAuthPassword('');
-        setPassword('');
-        setConfirmPassword('');
         setIsAuthModalOpen(false);
         onClose();
         return true;
@@ -282,24 +263,6 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
         setFormError('Username can only contain lowercase letters, numbers, underscores, dots, and hyphens.');
         return;
       }
-    }
-
-    // Password reset validation (S5-12)
-    if (wantsPasswordReset) {
-      if (!actingAdminPassword.trim()) {
-        setFormError('Your current Admin password is required to reset target credentials.');
-        return;
-      }
-      if (password.trim().length < 12) {
-        setFormError('Target new password must be at least 12 characters long.');
-        return;
-      }
-      if (password !== confirmPassword) {
-        setFormError('Target new password and confirmation do not match.');
-        return;
-      }
-      await executeSave(actingAdminPassword);
-      return;
     }
 
     // Governed action (B-03): Submit proposal directly for Supervisor review
@@ -651,87 +614,15 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
               </div>
             </div>
 
-            {/* Administrative Password Reset (S5-12) */}
-            <div className="p-3.5 rounded-2xl bg-orange-50/50 border border-orange-200/60 space-y-3">
+            {/* F-B3: Owner-Controlled Passwords */}
+            <div className="p-3.5 rounded-2xl bg-zinc-50 border border-line space-y-1.5">
               <div className="flex items-center gap-2 text-xs font-bold text-ink">
                 <Lock className="w-4 h-4 text-orange-600" />
-                <span>Administrative Password Reset</span>
+                <span>Owner-Controlled Passwords</span>
               </div>
-              <p className="text-[11px] text-zinc-500 leading-relaxed">
-                To reset this account's password, enter your active administrator credential followed by the target new password confirmed twice. Leave blank to retain current password.
+              <p className="text-[11px] text-zinc-600 leading-relaxed">
+                Administrators cannot choose replacement passwords for other users. Staff members change their own passwords in My Profile or recover access via verified email on the sign-in screen.
               </p>
-
-              {/* 1. Acting Admin Current Password */}
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
-                  Acting Admin Current Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showActingPassword ? 'text' : 'password'}
-                    value={actingAdminPassword}
-                    onChange={(e) => setActingAdminPassword(e.target.value)}
-                    placeholder="Enter your current admin password"
-                    disabled={isSubmitting}
-                    className="w-full pl-3 pr-9 py-2 bg-white border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowActingPassword(!showActingPassword)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
-                  >
-                    {showActingPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* 2. Target New Password */}
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
-                  Target New Password (min. 12 characters)
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter new 12+ character password"
-                    disabled={isSubmitting}
-                    className="w-full pl-3 pr-9 py-2 bg-white border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* 3. Confirm Target New Password */}
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-700 mb-1">
-                  Confirm Target New Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter target new password"
-                    disabled={isSubmitting}
-                    className="w-full pl-3 pr-9 py-2 bg-white border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
-                  >
-                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
             </div>
           </div>
 
