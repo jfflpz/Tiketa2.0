@@ -140,7 +140,7 @@ export const StaffLoginModal: React.FC = () => {
                 Staff Workspace Sign In
               </h3>
               <p className="text-[11px] text-ink-subtle">
-                Authenticated Access (Dual-Token HttpOnly + RAM Bearer)
+                Authenticated Access 
               </p>
             </div>
           </div>
