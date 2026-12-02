@@ -15,6 +15,7 @@ from app.models import (
     TicketCounter,
     TicketEvent,
     TicketTechnician,
+    TicketWorkInterval,
     User,
 )
 from app.services.directory import find_employee
@@ -213,6 +214,62 @@ async def claim(db, row, user):
         },
         at=row.started_at,
     )
+    await open_work_interval(db, row.id, user.id, row.started_at)
+
+
+async def open_work_interval(db, ticket_id, technician_id, at: datetime):
+    existing = await db.scalar(
+        select(TicketWorkInterval).where(
+            TicketWorkInterval.ticket_id == ticket_id,
+            TicketWorkInterval.ended_at.is_(None),
+        )
+    )
+    if existing:
+        return existing
+    iv = TicketWorkInterval(
+        ticket_id=ticket_id,
+        technician_id=technician_id,
+        started_at=at,
+    )
+    db.add(iv)
+    return iv
+
+
+async def close_open_work_interval(
+    db, ticket_id, at: datetime, reason: str | None = None
+) -> None:
+    iv = await db.scalar(
+        select(TicketWorkInterval).where(
+            TicketWorkInterval.ticket_id == ticket_id,
+            TicketWorkInterval.ended_at.is_(None),
+        )
+    )
+    if iv:
+        iv.ended_at = at if at >= iv.started_at else iv.started_at
+        if reason is not None:
+            iv.pause_reason = reason
+
+
+async def compute_active_labor_seconds(db, row: Ticket) -> int:
+    intervals = (
+        await db.scalars(
+            select(TicketWorkInterval).where(TicketWorkInterval.ticket_id == row.id)
+        )
+    ).all()
+    if not intervals or (
+        len(intervals) == 1 and not row.is_paused and intervals[0].pause_reason is None
+    ):
+        if row.started_at and row.resolved_at:
+            return max(
+                0, int(round((row.resolved_at - row.started_at).total_seconds()))
+            )
+        if not intervals:
+            return 0
+    total = 0
+    for iv in intervals:
+        if iv.ended_at:
+            total += max(0, int(round((iv.ended_at - iv.started_at).total_seconds())))
+    return total
 
 
 def ticket_view(row, employee_id_number: str | None = None):
@@ -239,6 +296,8 @@ def ticket_view(row, employee_id_number: str | None = None):
         "created_at",
         "updated_at",
         "user_confirmed_at",
+        "is_paused",
+        "paused_at",
     )
     result = {key: getattr(row, key, None) for key in fields}
     result["employee_id_number"] = employee_id_number
@@ -257,5 +316,21 @@ def ticket_view(row, employee_id_number: str | None = None):
         (row.date_finished - row.date_started).days + 1 - float(row.duration) / 8
         if row.date_finished is not None and row.duration is not None
         else None
+    )
+    active_sec = getattr(row, "active_labor_seconds", None)
+    elapsed_sec = getattr(row, "elapsed_seconds", None)
+    result["active_labor_minutes"] = (
+        round(active_sec / 60, 2)
+        if active_sec is not None
+        else (round(float(row.duration) * 60, 2) if row.duration is not None else None)
+    )
+    result["elapsed_minutes"] = (
+        round(elapsed_sec / 60, 2)
+        if elapsed_sec is not None
+        else (
+            round((row.resolved_at - row.started_at).total_seconds() / 60, 2)
+            if row.resolved_at and row.started_at
+            else None
+        )
     )
     return result
