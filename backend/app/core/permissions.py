@@ -29,6 +29,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, set[str]] = {
     },
     "supervisor": {
         "notes:view",
+        "tickets:view",
         "terminals:view",
         "analytics:view",
         "reports:export",
