@@ -127,6 +127,10 @@ export interface Ticket {
   resolutionNotes?: string;
   closureTokenHash?: string;
   closureUrl?: string; // Viber / direct verification link returned by backend
+  closureDeadlineAt?: string;
+  closureReason?: string;
+  autoClosedAt?: string;
+  confirmedBy?: string;
   userConfirmedAt?: string;
   validationRequested?: boolean;
   validationRequestedAt?: string;

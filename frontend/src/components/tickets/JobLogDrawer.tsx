@@ -129,6 +129,22 @@ export const JobLogDrawer: React.FC = () => {
     }
   }, [ticket?.id]);
 
+  // @spec F-C3: Refresh ticket status after server auto-closure deadline elapses
+  useEffect(() => {
+    if (!ticket || ticket.status !== 'RESL' || !ticket.closureDeadlineAt) return;
+    const deadlineMs = new Date(ticket.closureDeadlineAt).getTime();
+    if (Number.isNaN(deadlineMs)) return;
+    const delayMs = Math.max(0, deadlineMs - Date.now() + 1000);
+    if (delayMs > 3600000) return;
+    const timer = window.setTimeout(() => {
+      const state = useAppStore.getState();
+      if (state.fetchQueueApi) {
+        state.fetchQueueApi();
+      }
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [ticket?.id, ticket?.status, ticket?.closureDeadlineAt]);
+
   if (!selectedTicketId) return null;
 
   if (isInspectingTicket && !ticket) {
@@ -198,6 +214,10 @@ export const JobLogDrawer: React.FC = () => {
   const isSupervisorOrAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
   const isOwner = canEditTicket(currentUser, ticket);
 
+  const deadlineDate = ticket.closureDeadlineAt ? new Date(ticket.closureDeadlineAt) : null;
+  const isDeadlineValid = Boolean(deadlineDate && !Number.isNaN(deadlineDate.getTime()));
+  const isDeadlinePast = isDeadlineValid && deadlineDate!.getTime() <= Date.now();
+
   const handleOpenWorkbench = () => {
     // Preserve explicit claiming: opening a ticket or workbench must not claim it automatically
     setActiveWorkbenchTicketId(ticket.id);
@@ -265,6 +285,20 @@ export const JobLogDrawer: React.FC = () => {
               <p className="text-xs text-zinc-600 leading-relaxed">
                 Technician <strong>{ticket.workedBy}</strong> marked this repair resolved. Requester validation is pending.
               </p>
+              <div
+                data-testid="closure-deadline-banner"
+                className="text-[11px] font-medium text-amber-800 bg-amber-100/70 border border-amber-200 rounded-xl px-3 py-1.5"
+              >
+                {isDeadlineValid ? (
+                  isDeadlinePast ? (
+                    <span>Auto-close deadline passed ({deadlineDate!.toLocaleString()}). Refreshing status from server…</span>
+                  ) : (
+                    <span>Auto-closes if unconfirmed at: <strong className="font-mono">{deadlineDate!.toLocaleString()}</strong></span>
+                  )
+                ) : (
+                  <span>Legacy verification policy (no automatic closure deadline).</span>
+                )}
+              </div>
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 <button
                   type="button"
@@ -297,6 +331,52 @@ export const JobLogDrawer: React.FC = () => {
                   <span>Reopen Ticket</span>
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Closure Outcome Banner (When status is CLSD) */}
+          {ticket.status === 'CLSD' && (
+            <div
+              data-testid="closure-outcome-banner"
+              className={`border rounded-2xl p-3.5 space-y-1.5 animate-fade-in ${
+                ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
+                  ? 'bg-zinc-50 border-zinc-200'
+                  : 'bg-emerald-50/80 border-emerald-200'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                    ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
+                      ? 'bg-zinc-200 text-zinc-800'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  {ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
+                    ? 'Auto-Closed (Deadline Elapsed)'
+                    : ticket.closureReason === 'delegate_confirmed'
+                    ? 'Closed via Delegate Confirmation'
+                    : ticket.closureReason === 'admin_override'
+                    ? 'Closed via Admin Override'
+                    : ticket.userConfirmedAt || ticket.closureReason === 'requester_confirmed'
+                    ? 'Confirmed by Requester'
+                    : 'Closed (Legacy Record)'}
+                </span>
+                {ticket.autoClosedAt && (ticket.closureReason === 'auto_closed' || !ticket.userConfirmedAt) ? (
+                  <span className="text-[11px] font-mono text-zinc-500">
+                    Auto-closed: {new Date(ticket.autoClosedAt).toLocaleString()}
+                  </span>
+                ) : ticket.userConfirmedAt ? (
+                  <span className="text-[11px] font-mono text-emerald-700">
+                    Confirmed: {new Date(ticket.userConfirmedAt).toLocaleString()}
+                  </span>
+                ) : null}
+              </div>
+              {ticket.confirmedBy && (
+                <p className="text-[11px] text-zinc-600">
+                  Confirmed by: <strong>{ticket.confirmedBy}</strong>
+                </p>
+              )}
             </div>
           )}
 

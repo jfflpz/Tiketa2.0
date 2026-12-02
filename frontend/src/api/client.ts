@@ -237,6 +237,11 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     active_labor_minutes?: number | null;
     active_minutes?: number | null;
     elapsed_minutes?: number | null;
+    auto_close_at?: string | null;
+    closure_deadline_at?: string | null;
+    closure_reason?: string | null;
+    auto_closed_at?: string | null;
+    confirmed_by?: string | null;
 }
 
 export interface TicketCommentItem {
