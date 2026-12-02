@@ -279,6 +279,26 @@ export const authApi = {
     const res = await apiClient.get('/auth/me');
     return res.data;
     },
+    changePassword: async (payload: {
+    current_password: string;
+    new_password: string;
+    confirm_password: string;
+    }) => {
+    const res = await apiClient.post('/auth/change-password', payload);
+    return res.data;
+    },
+    requestPasswordRecovery: async (payload: { identifier: string }) => {
+    const res = await apiClient.post('/auth/password-recovery/request', payload);
+    return res.data;
+    },
+    confirmPasswordRecovery: async (payload: {
+    token: string;
+    new_password: string;
+    confirm_password: string;
+    }) => {
+    const res = await apiClient.post('/auth/password-recovery/confirm', payload);
+    return res.data;
+    },
 };
 
 export interface ServerDictionaryItem {
