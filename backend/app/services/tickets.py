@@ -272,6 +272,48 @@ async def compute_active_labor_seconds(db, row: Ticket) -> int:
     return total
 
 
+async def close_expired_resolved_tickets(
+    db, current_time: datetime | None = None
+) -> int:
+    cutoff = current_time or now()
+    rows = (
+        await db.scalars(
+            select(Ticket)
+            .where(
+                Ticket.status == "RESL",
+                Ticket.auto_close_at.is_not(None),
+                Ticket.auto_close_at <= cutoff,
+            )
+            .with_for_update(skip_locked=True)
+        )
+    ).all()
+    if not rows:
+        return 0
+    for row in rows:
+        row.status = "CLSD"
+        row.closure_token_hash = None
+        row.closure_token_expires_at = None
+        row.auto_close_at = None
+        row.closure_reason = "auto_closed_1h"
+        row.updated_at = cutoff
+        record_ticket_event(
+            db,
+            ticket_id=row.id,
+            event_type="auto_closed",
+            actor_id=None,
+            actor_name="System",
+            actor_role="system",
+            changes={
+                "status": {"from": "RESL", "to": "CLSD"},
+                "closure_reason": {"from": None, "to": "auto_closed_1h"},
+            },
+            at=cutoff,
+        )
+    await db.commit()
+    await invalidate_queue_version()
+    return len(rows)
+
+
 def ticket_view(row, employee_id_number: str | None = None):
     fields = (
         "id",
@@ -298,6 +340,8 @@ def ticket_view(row, employee_id_number: str | None = None):
         "user_confirmed_at",
         "is_paused",
         "paused_at",
+        "auto_close_at",
+        "closure_reason",
     )
     result = {key: getattr(row, key, None) for key in fields}
     result["employee_id_number"] = employee_id_number

@@ -85,6 +85,11 @@ class Ticket(Base, TimestampMixin):
         Index("ix_tickets_status_created", "status", "created_at"),
         Index("ix_tickets_date_scope", "date_started", "company_id", "location_id"),
         Index("ix_tickets_task_finished", "task_code", "date_finished"),
+        Index(
+            "ix_tickets_auto_close_pending",
+            "auto_close_at",
+            postgresql_where=text("status = 'RESL' AND auto_close_at IS NOT NULL"),
+        ),
     )
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     ticket_code: Mapped[str] = mapped_column(String(30), unique=True)
@@ -125,6 +130,10 @@ class Ticket(Base, TimestampMixin):
     )
     active_labor_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     elapsed_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    auto_close_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    closure_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
 
 class TicketTechnician(Base):

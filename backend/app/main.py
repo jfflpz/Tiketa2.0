@@ -1,4 +1,6 @@
-from contextlib import asynccontextmanager
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from alembic.config import Config
@@ -25,12 +27,38 @@ from app.core.cache import cache
 from app.core.config import settings
 from app.db.session import engine
 
+logger = logging.getLogger(__name__)
+
+
+async def auto_close_worker():
+    from app.db.session import AsyncSessionLocal
+    from app.services.tickets import close_expired_resolved_tickets
+
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                await close_expired_resolved_tickets(db)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Auto-closure sweep failed")
+        await asyncio.sleep(60)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield
-    await cache.aclose()
-    await engine.dispose()
+    task = None
+    if settings.ENVIRONMENT != "test":
+        task = asyncio.create_task(auto_close_worker())
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+        await cache.aclose()
+        await engine.dispose()
 
 
 app = FastAPI(title=settings.PROJECT_NAME, version=settings.VERSION, lifespan=lifespan)
