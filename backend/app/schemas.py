@@ -202,6 +202,7 @@ class TicketInput(Input):
     reported_issue_code: str | None = Field(default=None, max_length=50)
     description: str = Field(min_length=10, max_length=20000)
     observation_id: UUID | None = Field(default=None)
+    asset_id: UUID | None = Field(default=None)
 
 
 class QuickIntakeInput(TicketInput):
@@ -220,6 +221,10 @@ class ServiceRecordUpdate(BaseModel):
     location_id: UUID | None = Field(default=None)
     department_id: UUID | None = Field(default=None)
     requester_name: str | None = Field(default=None, max_length=150)
+    asset_id: UUID | None = Field(default=None)
+    service_cost: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
 
     @model_validator(mode="after")
     def check_at_least_one_field_present(self):
@@ -344,6 +349,8 @@ class TicketOut(PublicTicket):
     confirmed_by_employee_id: UUID | None = None
     confirmed_by_name: str | None = None
     confirmed_via_delegation_id: UUID | None = None
+    asset_id: UUID | None = None
+    service_cost: Decimal | None = None
 
 
 class PauseInput(Input):
@@ -835,3 +842,137 @@ class ChronicRequesterTicketPage(BaseModel):
     offset: int
     limit: int
     items: list[ChronicRequesterTicketItem]
+
+
+AssetStatus = Literal["active", "maintenance", "retired"]
+
+
+class AssetCreate(Input):
+    asset_tag: str = Field(min_length=2, max_length=64)
+    serial_number: str | None = Field(default=None, max_length=100)
+    name: str = Field(min_length=2, max_length=150)
+    asset_type: str = Field(min_length=2, max_length=50)
+    manufacturer: str | None = Field(default=None, max_length=100)
+    model: str | None = Field(default=None, max_length=120)
+    company_id: UUID
+    location_id: UUID
+    department_id: UUID
+    assigned_requester_id: UUID | None = None
+    acquired_at: date | None = None
+    acquisition_cost: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
+    warranty_expires_at: date | None = None
+    status: AssetStatus = "active"
+
+    @model_validator(mode="after")
+    def normalize_and_validate(self):
+        self.asset_tag = self.asset_tag.upper()
+        self.asset_type = self.asset_type.lower()
+        if self.serial_number is not None:
+            self.serial_number = self.serial_number.upper() or None
+        if (
+            self.acquired_at is not None
+            and self.warranty_expires_at is not None
+            and self.warranty_expires_at < self.acquired_at
+        ):
+            raise ValueError("warranty_expires_at cannot precede acquired_at")
+        return self
+
+
+class AssetUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    asset_tag: str | None = Field(default=None, min_length=2, max_length=64)
+    serial_number: str | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, min_length=2, max_length=150)
+    asset_type: str | None = Field(default=None, min_length=2, max_length=50)
+    manufacturer: str | None = Field(default=None, max_length=100)
+    model: str | None = Field(default=None, max_length=120)
+    company_id: UUID | None = None
+    location_id: UUID | None = None
+    department_id: UUID | None = None
+    assigned_requester_id: UUID | None = None
+    acquired_at: date | None = None
+    acquisition_cost: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
+    warranty_expires_at: date | None = None
+    status: AssetStatus | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_fields(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one asset field must be provided")
+        for req_field in (
+            "asset_tag",
+            "name",
+            "asset_type",
+            "company_id",
+            "location_id",
+            "department_id",
+            "status",
+            "is_active",
+        ):
+            if req_field in self.model_fields_set and getattr(self, req_field) is None:
+                raise ValueError(f"{req_field} cannot be null")
+        if self.asset_tag is not None:
+            self.asset_tag = self.asset_tag.upper()
+        if self.asset_type is not None:
+            self.asset_type = self.asset_type.lower()
+        if "serial_number" in self.model_fields_set and self.serial_number is not None:
+            self.serial_number = self.serial_number.upper() or None
+        return self
+
+
+class AssetOut(BaseModel):
+    id: UUID
+    asset_tag: str
+    serial_number: str | None = None
+    name: str
+    asset_type: str
+    manufacturer: str | None = None
+    model: str | None = None
+    company_id: UUID
+    company_name: str | None = None
+    location_id: UUID
+    location_name: str | None = None
+    department_id: UUID
+    department_name: str | None = None
+    assigned_requester_id: UUID | None = None
+    assigned_requester_name: str | None = None
+    acquired_at: date | None = None
+    acquisition_cost: Decimal | None = None
+    warranty_expires_at: date | None = None
+    status: AssetStatus
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class AssetServiceRecordOut(BaseModel):
+    ticket_id: UUID
+    ticket_code: str
+    task_code: str
+    reported_issue_code: str | None = None
+    status: str
+    mode: str | None = None
+    date_started: date
+    date_finished: date | None = None
+    duration: Decimal | None = None
+    service_cost: Decimal | None = None
+    requester_name: str
+    technician_name: str | None = None
+    created_at: datetime
+
+
+class AssetServiceHistoryOut(BaseModel):
+    asset: AssetOut
+    total_tickets: int
+    completed_tickets: int
+    known_cost_ticket_count: int
+    total_known_service_cost: Decimal | None = None
+    total_labor_hours: Decimal | None = None
+    offset: int
+    limit: int
+    items: list[AssetServiceRecordOut]

@@ -78,6 +78,10 @@ class Ticket(Base, TimestampMixin):
             "status NOT IN ('RESL','CLSD') OR (resolved_at IS NOT NULL AND duration IS NOT NULL AND mode IS NOT NULL AND date_finished IS NOT NULL)",
             name="ck_tickets_resolved",
         ),
+        CheckConstraint(
+            "service_cost IS NULL OR service_cost >= 0",
+            name="ck_tickets_service_cost",
+        ),
         ForeignKeyConstraint(
             ["location_id", "department_id"],
             ["location_departments.location_id", "location_departments.department_id"],
@@ -86,6 +90,7 @@ class Ticket(Base, TimestampMixin):
         Index("ix_tickets_date_scope", "date_started", "company_id", "location_id"),
         Index("ix_tickets_task_finished", "task_code", "date_finished"),
         Index("ix_tickets_requester_id", "requester_id"),
+        Index("ix_tickets_asset_id", "asset_id"),
         Index(
             "ix_tickets_auto_close_pending",
             "auto_close_at",
@@ -157,6 +162,10 @@ class Ticket(Base, TimestampMixin):
         ),
         nullable=True,
     )
+    asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("assets.id", ondelete="SET NULL"), nullable=True
+    )
+    service_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
 
 
 class TicketTechnician(Base):

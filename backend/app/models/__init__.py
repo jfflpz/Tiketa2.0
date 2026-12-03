@@ -1,4 +1,5 @@
 from app.models.account_request import AccountRequest
+from app.models.asset import Asset
 from app.models.base import Base
 from app.models.company import Company
 from app.models.department import Department
@@ -29,6 +30,7 @@ from app.models.user import User, UserProfilePhoto
 
 __all__ = [
     "AccountRequest",
+    "Asset",
     "Base",
     "Company",
     "Department",

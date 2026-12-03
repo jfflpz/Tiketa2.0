@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api import (
     account_requests,
+    assets,
     auth,
     calendar,
     checklists,
@@ -85,6 +86,7 @@ for router in (
     checklists.router,
     directory.router,
     locations.router,
+    assets.router,
     repair_notes.router,
     tickets.router,
     reports.router,
