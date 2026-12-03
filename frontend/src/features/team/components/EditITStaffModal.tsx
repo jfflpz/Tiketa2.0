@@ -16,10 +16,11 @@ import {
   Check,
   Loader2,
 } from 'lucide-react';
-import type { TeamMember, TeamMemberStatus, TeamRole } from '../../../types/team';
+import type { TeamMember, TeamMemberStatus, TeamRole, AvailabilityStatus } from '../../../types/team';
 import type { StaffRole } from '../../../types';
 import { useAppStore } from '../../../store/useAppStore';
 import { DEFAULT_ROLE_PERMISSIONS } from '../../../utils/permissions';
+import { AVAILABILITY_OPTIONS, getAvailabilityMeta } from '../../../utils/availability';
 
 export { DEFAULT_ROLE_PERMISSIONS };
 
@@ -106,7 +107,11 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
   const [email, setEmail] = useState('');
   const [systemRole, setSystemRole] = useState<StaffRole>('it');
   const [selectedStatus, setSelectedStatus] = useState<'active' | 'on_leave' | 'inactive'>('active');
+  const [availabilityStatus, setAvailabilityStatus] = useState<AvailabilityStatus>('available');
+  const [availabilityNote, setAvailabilityNote] = useState('');
+  const [isUpdatingAvailability, setIsUpdatingAvailability] = useState(false);
   const [customPermissions, setCustomPermissions] = useState<string[]>([]);
+  const updateStaffAvailabilityApi = useAppStore((state) => state.updateStaffAvailabilityApi);
 
   // Separate Admin Password Authorization Modal State
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -149,6 +154,9 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
           : 'active'
       );
       setCustomPermissions(member.custom_permissions || []);
+      setAvailabilityStatus(member.availabilityStatus || 'available');
+      setAvailabilityNote(member.availabilityNote || '');
+      setIsUpdatingAvailability(false);
       setAuthPassword('');
       setIsAuthModalOpen(false);
       setAuthModalError(null);
@@ -483,6 +491,91 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                     <strong>Governed Action (B-03):</strong> Direct deactivation requires an account proposal submitted to the <strong>Pending Approvals Queue</strong> for Supervisor confirmation.
                   </span>
                 </div>
+              )}
+            </div>
+
+            {/* Manual Availability Status (B-D2 / F-D2) */}
+            <div className="p-3.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-2xl space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-ink">
+                    Manual Availability Status
+                  </label>
+                  <p className="text-[11px] text-zinc-500">
+                    Set live operational availability without affecting account login.
+                  </p>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${getAvailabilityMeta(availabilityStatus).badgeClass}`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${getAvailabilityMeta(availabilityStatus).dotClass}`} />
+                  {getAvailabilityMeta(availabilityStatus).label}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {AVAILABILITY_OPTIONS.map((opt) => {
+                  const isSelected = availabilityStatus === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={isUpdatingAvailability || member.is_active === false}
+                      onClick={() => setAvailabilityStatus(opt.value)}
+                      className={`py-1.5 px-2.5 rounded-xl text-[11px] font-bold border transition-all flex items-center justify-center gap-1.5 press-fx disabled:opacity-50 ${
+                        isSelected
+                          ? opt.activeChipClass
+                          : 'bg-white text-zinc-600 border-[#ECEEF2] hover:bg-zinc-50'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isSelected ? 'bg-white' : opt.dotClass
+                        }`}
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  maxLength={250}
+                  value={availabilityNote}
+                  onChange={(e) => setAvailabilityNote(e.target.value)}
+                  disabled={isUpdatingAvailability || member.is_active === false}
+                  placeholder="Optional availability note (e.g., On terminal dispatch)..."
+                  className="flex-1 px-3 py-1.5 bg-white border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500 disabled:opacity-50"
+                />
+                <button
+                  type="button"
+                  disabled={isUpdatingAvailability || member.is_active === false}
+                  onClick={async () => {
+                    setIsUpdatingAvailability(true);
+                    await updateStaffAvailabilityApi(member.id, {
+                      availability_status: availabilityStatus,
+                      availability_note: availabilityNote.trim() ? availabilityNote.trim() : null,
+                      expected_updated_at: member.availabilityUpdatedAt ?? null,
+                    });
+                    setIsUpdatingAvailability(false);
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white text-xs font-bold transition-colors press-fx inline-flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  {isUpdatingAvailability ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  <span>Update Availability</span>
+                </button>
+              </div>
+
+              {member.availabilityUpdatedByName && (
+                <p className="text-[10px] text-zinc-400">
+                  Last updated by <strong className="text-zinc-600">{member.availabilityUpdatedByName}</strong>
+                </p>
               )}
             </div>
 

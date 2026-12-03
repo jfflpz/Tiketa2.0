@@ -1,9 +1,10 @@
 // @spec BF-08: IT accounts, employee directory profiles & server dictionaries
 import type { AppSliceCreator } from '../types';
-import type { TeamMember, TeamRole, TeamMemberStatus } from '../../types/team';
+import type { TeamMember, TeamRole, TeamMemberStatus, AvailabilityStatus, StaffAvailabilityItem } from '../../types/team';
 import type { EmployeeProfile, StaffRole } from '../../types';
 import {
   adminApi,
+  usersApi,
   accountRequestsApi,
   extractApiErrorMessage,
   setAccessToken,
@@ -16,12 +17,22 @@ import {
 
 export interface TeamSlice {
   itTeamMembers: TeamMember[];
+  staffAvailability: StaffAvailabilityItem[];
   verifiedEmployeesList: EmployeeProfile[];
   serverDictionaries: DictionariesResponse | null;
   isLoadingTeam: boolean;
   teamError: string | null;
 
   fetchITMembers: () => Promise<void>;
+  fetchStaffAvailability: () => Promise<void>;
+  updateStaffAvailabilityApi: (
+    userId: string,
+    payload: {
+      availability_status: AvailabilityStatus;
+      availability_note?: string | null;
+      expected_updated_at?: string | null;
+    }
+  ) => Promise<boolean>;
   createITMemberApi: (payload: UserCreateInput) => Promise<boolean>;
   updateITMemberApi: (
     id: string,
@@ -146,11 +157,17 @@ const mapBackendUserToTeamMember = (
     flameScore: 0,
     is_active: u.is_active,
     custom_permissions: u.custom_permissions || [],
+    availabilityStatus: u.availability_status || 'available',
+    availabilityNote: u.availability_note ?? null,
+    availabilityUpdatedAt: u.availability_updated_at ?? null,
+    availabilityUpdatedById: u.availability_updated_by_id ?? null,
+    availabilityUpdatedByName: u.availability_updated_by_name ?? null,
   };
 };
 
 export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
   itTeamMembers: [],
+  staffAvailability: [],
   verifiedEmployeesList: [],
   serverDictionaries: null,
   isLoadingTeam: false,
@@ -191,6 +208,78 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       const msg = extractApiErrorMessage(err, 'Failed to load IT team accounts from server');
       set({ teamError: msg, isLoadingTeam: false });
       get().addToast('Directory Sync Error', msg, 'warning');
+    }
+  },
+
+  fetchStaffAvailability: async () => {
+    try {
+      const list = await usersApi.getStaffAvailability();
+      set({ staffAvailability: list });
+    } catch (err: unknown) {
+      console.warn('Could not load staff availability:', err);
+    }
+  },
+
+  updateStaffAvailabilityApi: async (userId, payload) => {
+    try {
+      const updated = await usersApi.updateStaffAvailability(userId, payload);
+      const nextStatus = updated.availability_status || payload.availability_status;
+      const nextNote = updated.availability_note ?? null;
+      const nextUpdatedAt = updated.availability_updated_at ?? null;
+      const nextUpdatedById = updated.availability_updated_by_id ?? null;
+      const nextUpdatedByName = updated.availability_updated_by_name ?? null;
+
+      set((state) => ({
+        itTeamMembers: state.itTeamMembers.map((m: TeamMember) =>
+          m.id === userId
+            ? {
+                ...m,
+                availabilityStatus: nextStatus,
+                availabilityNote: nextNote,
+                availabilityUpdatedAt: nextUpdatedAt,
+                availabilityUpdatedById: nextUpdatedById,
+                availabilityUpdatedByName: nextUpdatedByName,
+              }
+            : m
+        ),
+        staffAvailability: state.staffAvailability.map((s: StaffAvailabilityItem) =>
+          s.id === userId
+            ? {
+                ...s,
+                availability_status: nextStatus,
+                availability_note: nextNote,
+                availability_updated_at: nextUpdatedAt,
+                availability_updated_by_id: nextUpdatedById,
+                availability_updated_by_name: nextUpdatedByName,
+              }
+            : s
+        ),
+        currentUser:
+          state.currentUser && state.currentUser.id === userId
+            ? {
+                ...state.currentUser,
+                availabilityStatus: nextStatus,
+                availabilityNote: nextNote,
+                availabilityUpdatedAt: nextUpdatedAt,
+                availabilityUpdatedByName: nextUpdatedByName,
+              }
+            : state.currentUser,
+      }));
+
+      get().addToast(
+        'Availability Updated',
+        `${updated.full_name} is now marked ${nextStatus.replace('_', ' ')}.`,
+        'success'
+      );
+      return true;
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 409) {
+        await Promise.all([get().fetchStaffAvailability(), get().fetchITMembers()]);
+      }
+      const msg = extractApiErrorMessage(err, 'Failed to update staff availability');
+      get().addToast('Availability Update Failed', msg, 'warning');
+      return false;
     }
   },
 

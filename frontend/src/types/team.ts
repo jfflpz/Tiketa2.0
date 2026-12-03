@@ -3,6 +3,8 @@ export type SystemRole = 'intern' | 'it' | 'admin' | 'supervisor';
 
 export type StaffRole = 'intern' | 'it' | 'supervisor' | 'admin';
 
+export type AvailabilityStatus = 'available' | 'busy' | 'on_leave' | 'off_duty';
+
 export type TeamMemberStatus = 'active' | 'on_leave' | 'away' | 'offline' | 'pending' | 'inactive';
 
 export type TeamRole =
@@ -34,6 +36,24 @@ export interface TeamMember {
   custom_permissions?: string[];
   last_username_change_at?: string;
   username_cooldown_until?: string;
+  availabilityStatus?: AvailabilityStatus;
+  availabilityNote?: string | null;
+  availabilityUpdatedAt?: string | null;
+  availabilityUpdatedById?: string | null;
+  availabilityUpdatedByName?: string | null;
+}
+
+export interface StaffAvailabilityItem {
+  id: string;
+  full_name: string;
+  role: StaffRole;
+  staff_title?: string | null;
+  location_id?: string | null;
+  availability_status: AvailabilityStatus;
+  availability_note?: string | null;
+  availability_updated_at?: string | null;
+  availability_updated_by_id?: string | null;
+  availability_updated_by_name?: string | null;
 }
 
 export interface WorkflowActivityItem {

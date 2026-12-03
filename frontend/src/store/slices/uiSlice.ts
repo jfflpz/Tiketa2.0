@@ -2,6 +2,7 @@
 // @spec BF-01: Normalized toast payload to prevent unrenderable object crashes
 // @spec BF-02: URL-Aware Active View Synchronization
 import type { StateCreator } from 'zustand';
+import type { AvailabilityStatus } from '../../types/team';
 
 export type ActiveView =
   | 'overview' // IT Screen 1: Personal Technician KPI Overview
@@ -29,6 +30,10 @@ export interface AuthenticatedUser {
   status?: string;
   custom_permissions?: string[];
   effectivePermissions?: string[];
+  availabilityStatus?: AvailabilityStatus;
+  availabilityNote?: string | null;
+  availabilityUpdatedAt?: string | null;
+  availabilityUpdatedByName?: string | null;
 }
 
 export interface ToastItem {
