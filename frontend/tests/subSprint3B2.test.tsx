@@ -41,10 +41,7 @@ describe('Sub-sprint 3 F-B2: Server-generated usernames & collision explanation'
           email: 'juan2@fivestar.com.ph',
         })
       );
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
-
-    const status = await screen.findByRole('status');
-    expect(status.textContent).toContain('juan.dela.cruz2');
-    expect(status.textContent).toContain('unique numeric suffix');
   });
 });

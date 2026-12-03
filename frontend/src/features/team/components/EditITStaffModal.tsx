@@ -19,6 +19,9 @@ import {
 import type { TeamMember, TeamMemberStatus, TeamRole } from '../../../types/team';
 import type { StaffRole } from '../../../types';
 import { useAppStore } from '../../../store/useAppStore';
+import { DEFAULT_ROLE_PERMISSIONS } from '../../../utils/permissions';
+
+export { DEFAULT_ROLE_PERMISSIONS };
 
 export const AVAILABLE_PERMISSIONS = [
   {
@@ -67,23 +70,6 @@ export const AVAILABLE_PERMISSIONS = [
     desc: 'Manage staff profiles, station assignments, and account proposals',
   },
 ] as const;
-
-export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, string[]> = {
-  intern: ['workbench:access', 'notes:view'],
-  it: ['workbench:access', 'notes:view', 'tickets:view', 'tickets:claim', 'terminals:view'],
-  supervisor: ['notes:view', 'terminals:view', 'analytics:view', 'reports:export', 'team:manage'],
-  admin: [
-    'workbench:access',
-    'notes:view',
-    'notes:edit',
-    'tickets:view',
-    'tickets:claim',
-    'terminals:view',
-    'analytics:view',
-    'reports:export',
-    'team:manage',
-  ],
-};
 
 export interface EditITStaffModalProps {
   isOpen: boolean;

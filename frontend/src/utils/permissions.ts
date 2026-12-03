@@ -14,7 +14,7 @@ export type StaffTitle = (typeof STAFF_TITLES)[number];
 export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, string[]> = {
   intern: ['workbench:access', 'notes:view'],
   it: ['workbench:access', 'notes:view', 'tickets:view', 'tickets:claim', 'terminals:view'],
-  supervisor: ['notes:view', 'terminals:view', 'analytics:view', 'reports:export', 'team:manage'],
+  supervisor: ['notes:view', 'tickets:view', 'terminals:view', 'analytics:view', 'reports:export', 'team:manage'],
   admin: [
     'workbench:access',
     'notes:view',
@@ -31,7 +31,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, string[]> = {
 export const ROLE_ALLOWED_VIEWS: Record<StaffRole, ActiveView[]> = {
   intern: ['overview', 'workbench', 'notes', 'joblogs'],
   it: ['overview', 'tickets', 'workbench', 'notes', 'joblogs', 'terminals'],
-  supervisor: ['analytics', 'reports', 'team', 'joblogs', 'terminals'],
+  supervisor: ['tickets', 'analytics', 'reports', 'team', 'joblogs', 'terminals'],
   admin: [
     'overview',
     'tickets',

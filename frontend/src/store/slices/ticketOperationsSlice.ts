@@ -819,8 +819,8 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     const target = findTargetTicket(get(), ticketId);
     if (!target) return false;
 
-    if (target.status === 'RESL' || target.status === 'CLSD') {
-      get().addToast('Assignment Blocked', 'Cannot reassign a resolved or closed ticket.', 'warning');
+    if (target.status !== 'OPEN' || target.assigned_tech_id || target.workedById || target.workedBy) {
+      get().addToast('Assignment Blocked', 'Tickets can only be assigned before they are claimed.', 'warning');
       return false;
     }
 

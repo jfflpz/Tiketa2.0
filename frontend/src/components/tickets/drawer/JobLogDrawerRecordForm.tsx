@@ -30,7 +30,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
 }) => {
   const currentUser = useAppStore((state) => state.currentUser);
   const isOwner = canEditTicket(currentUser, ticket);
-  const isSupervisorOrAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
+  const isSupervisorOrAdmin = currentUser?.role === 'admin';
   const serverDictionaries = useAppStore((state) => state.serverDictionaries);
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
   const addToast = useAppStore((state) => state.addToast);
