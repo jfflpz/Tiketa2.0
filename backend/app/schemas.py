@@ -757,3 +757,81 @@ class DelegationOut(BaseModel):
     granted_by_user_id: UUID | None = None
     granted_by_employee_id: UUID | None = None
     created_at: datetime
+
+
+class ChronicLocationDepartmentGroup(BaseModel):
+    company_id: UUID
+    company: str
+    location_id: UUID
+    location: str
+    department_id: UUID
+    department: str
+    total_tickets: int
+    repeat_incidents: int
+    completed_tickets: int
+    dominant_task: str
+    remote_resolution_pct: float | None = None
+
+
+class ChronicRequesterPersonOut(BaseModel):
+    identity_key: str
+    identity_kind: Literal["employee", "nonemployee", "legacy_unverified"]
+    is_verified_identity: bool
+    requester_id: UUID | None = None
+    employee_id: UUID | None = None
+    requester_name: str
+    total_tickets: int
+    repeat_incidents: int
+    dominant_task: str
+    remote_resolution_pct: float | None = None
+    training_suggestion: str
+    location_departments: list[ChronicLocationDepartmentGroup]
+
+
+class ChronicRequesterDrilldownResponse(BaseModel):
+    date_from: date
+    date_to: date
+    all_time: bool
+    threshold: int
+    total: int
+    offset: int
+    limit: int
+    reconciled_total_tickets: int
+    items: list[ChronicRequesterPersonOut]
+
+
+class ChronicRequesterTicketItem(BaseModel):
+    id: UUID
+    ticket_code: str
+    task_code: str
+    status: str
+    mode: str | None = None
+    date_started: date
+    date_finished: date | None = None
+    duration: Decimal | None = None
+    company_id: UUID
+    company: str
+    location_id: UUID
+    location: str
+    department_id: UUID
+    department: str
+    requester_id: UUID | None = None
+    employee_id: UUID | None = None
+    requester_name: str
+    reporter_name: str | None = None
+    technician: str | None = None
+    confirmed_by_name: str | None = None
+    closure_reason: str | None = None
+    created_at: datetime
+
+
+class ChronicRequesterTicketPage(BaseModel):
+    identity_key: str
+    date_from: date
+    date_to: date
+    all_time: bool
+    threshold: int
+    total: int
+    offset: int
+    limit: int
+    items: list[ChronicRequesterTicketItem]

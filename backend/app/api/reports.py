@@ -10,9 +10,24 @@ from sqlalchemy import and_, func, select
 
 from app.api.deps import DB, CurrentUser, require_permission
 from app.core.config import settings
-from app.models import Company, Department, Location, MaintenancePlan, Ticket, User
+from app.core.permissions import user_has_permission
+from app.models import (
+    Company,
+    Department,
+    Location,
+    MaintenancePlan,
+    Requester,
+    Ticket,
+    User,
+)
+from app.schemas import (
+    ChronicRequesterDrilldownResponse,
+    ChronicRequesterTicketPage,
+)
 from app.services.reports import (
     REPORT_COLUMNS,
+    build_chronic_requester_drilldown,
+    build_chronic_requester_tickets,
     build_report,
     csv_chunks,
     percentage,
@@ -81,11 +96,14 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
             Location.name.label("location"),
             Department.name.label("department"),
             User.full_name.label("technician"),
+            Requester.employee_record_id.label("requester_employee_record_id"),
+            Requester.requester_type.label("requester_type"),
         )
         .join(Company, Ticket.company_id == Company.id)
         .join(Location, Ticket.location_id == Location.id)
         .join(Department, Ticket.department_id == Department.id)
         .outerjoin(User, Ticket.assigned_tech_id == User.id)
+        .outerjoin(Requester, Ticket.requester_id == Requester.id)
     )
     field = Ticket.date_finished if pms else Ticket.date_started
     query = query.where(field.between(start, end))
@@ -109,6 +127,8 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
             location=row.location,
             department=row.department,
             technician=row.technician,
+            requester_employee_record_id=row.requester_employee_record_id,
+            requester_type=row.requester_type,
         )
         for row in records
     ]
@@ -211,6 +231,90 @@ async def hourly_demand(
         "timezone": settings.BUSINESS_TIMEZONE,
         "source_field": "started_at",
         "rows": [{"hour": f"{h:02d}:00", "tickets": hour_counts[h]} for h in range(24)],
+    }
+
+
+@router.get(
+    "/chronic-requestors/drilldown",
+    response_model=ChronicRequesterDrilldownResponse,
+)
+async def chronic_requestors_drilldown(
+    db: DB,
+    user: Annotated[User, Depends(require_permission("reports:export"))],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    all_time: bool = False,
+    company_id: UUID | None = None,
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+    min_tickets: int = Query(3, ge=3, le=1000),
+    include_legacy: bool = True,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    start, end = await report_window(db, date_from, date_to, all_time)
+    rows = await load_rows(db, start, end, company_id, location_id, department_id)
+    persons = build_chronic_requester_drilldown(
+        rows, min_tickets=min_tickets, include_legacy=include_legacy
+    )
+    return {
+        "date_from": start,
+        "date_to": end,
+        "all_time": all_time,
+        "threshold": min_tickets,
+        "total": len(persons),
+        "offset": offset,
+        "limit": limit,
+        "reconciled_total_tickets": sum(p["total_tickets"] for p in persons),
+        "items": persons[offset : offset + limit],
+    }
+
+
+@router.get(
+    "/chronic-requestors/tickets",
+    response_model=ChronicRequesterTicketPage,
+)
+async def chronic_requestors_tickets(
+    db: DB,
+    user: Annotated[User, Depends(require_permission("reports:export"))],
+    identity_key: str = Query(min_length=1, max_length=300),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    all_time: bool = False,
+    company_id: UUID | None = None,
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+    group_company_id: UUID | None = None,
+    group_location_id: UUID | None = None,
+    group_department_id: UUID | None = None,
+    min_tickets: int = Query(3, ge=3, le=1000),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=200),
+):
+    if not user_has_permission(user, "tickets:view"):
+        raise HTTPException(
+            403, "Ticket view permission required for requester drilldown"
+        )
+    start, end = await report_window(db, date_from, date_to, all_time)
+    rows = await load_rows(db, start, end, company_id, location_id, department_id)
+    items = build_chronic_requester_tickets(
+        rows,
+        identity_key=identity_key,
+        min_tickets=min_tickets,
+        group_company_id=group_company_id,
+        group_location_id=group_location_id,
+        group_department_id=group_department_id,
+    )
+    return {
+        "identity_key": identity_key,
+        "date_from": start,
+        "date_to": end,
+        "all_time": all_time,
+        "threshold": min_tickets,
+        "total": len(items),
+        "offset": offset,
+        "limit": limit,
+        "items": items[offset : offset + limit],
     }
 
 
