@@ -295,7 +295,12 @@ def build_report(name, rows, now):
             )
     elif name == "hardware-vulnerability":
         for (location, company, task), items in groups(
-            [row for row in rows if row.task_code in HARDWARE],
+            [
+                row
+                for row in rows
+                if row.task_code in HARDWARE
+                or getattr(row, "parent_category_code", None) in HARDWARE
+            ],
             ["location", "company", "task_code"],
         ):
             labor = sum(hours(row) for row in completed(items))
@@ -645,3 +650,92 @@ def csv_chunks(rows, columns):
         }
         writer.writerow(safe)
         yield stream.getvalue()
+
+
+def build_classification_risk_report(
+    rows,
+    category_names: dict[str, str],
+    *,
+    risk_filter: str | None = None,
+    category_code_filter: str | None = None,
+) -> dict:
+    """Aggregate tickets by resolved risk and parent -> subcategory without double-counting."""
+    clean_cat = category_code_filter.strip().upper() if category_code_filter else None
+    filtered = []
+    for row in rows:
+        parent_code = getattr(row, "parent_category_code", None)
+        if clean_cat and row.task_code != clean_cat and parent_code != clean_cat:
+            continue
+        ticket_risk = getattr(row, "resolved_risk", None) or "unknown"
+        if risk_filter and ticket_risk != risk_filter:
+            continue
+        filtered.append(row)
+
+    risk_keys = ("Low", "Medium", "High", "Critical", "unknown")
+
+    def empty_risk_map() -> dict[str, int]:
+        return {k: 0 for k in risk_keys}
+
+    risk_totals = empty_risk_map()
+    by_parent: dict[str, list] = defaultdict(list)
+    overridden = 0
+
+    for row in filtered:
+        bucket = getattr(row, "resolved_risk", None)
+        risk_totals[bucket if bucket in risk_totals else "unknown"] += 1
+        if getattr(row, "risk_source", None) == "override":
+            overridden += 1
+        top_code = getattr(row, "parent_category_code", None) or row.task_code
+        by_parent[top_code].append(row)
+
+    categories = []
+    for top_code, items in sorted(
+        by_parent.items(), key=lambda pair: (-len(pair[1]), pair[0])
+    ):
+        cat_risks = empty_risk_map()
+        direct_count = 0
+        sub_buckets: dict[str, list] = defaultdict(list)
+
+        for item in items:
+            r_val = getattr(item, "resolved_risk", None)
+            cat_risks[r_val if r_val in cat_risks else "unknown"] += 1
+            if item.task_code == top_code:
+                direct_count += 1
+            else:
+                sub_buckets[item.task_code].append(item)
+
+        sub_rows = []
+        for sub_code, sub_items in sorted(
+            sub_buckets.items(), key=lambda pair: (-len(pair[1]), pair[0])
+        ):
+            sub_risks = empty_risk_map()
+            for item in sub_items:
+                r_val = getattr(item, "resolved_risk", None)
+                sub_risks[r_val if r_val in sub_risks else "unknown"] += 1
+            sub_rows.append(
+                {
+                    "code": sub_code,
+                    "name": category_names.get(sub_code, sub_code),
+                    "total_tickets": len(sub_items),
+                    "risk_breakdown": sub_risks,
+                }
+            )
+
+        categories.append(
+            {
+                "code": top_code,
+                "name": category_names.get(top_code, top_code),
+                "total_tickets": len(items),
+                "direct_parent_tickets": direct_count,
+                "subcategory_tickets": len(items) - direct_count,
+                "risk_breakdown": cat_risks,
+                "subcategories": sub_rows,
+            }
+        )
+
+    return {
+        "total_tickets": len(filtered),
+        "overridden_tickets": overridden,
+        "risk_totals": risk_totals,
+        "categories": categories,
+    }

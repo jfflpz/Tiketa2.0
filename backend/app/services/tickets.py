@@ -26,6 +26,10 @@ from app.models import (
     User,
 )
 from app.services.assets import validate_ticket_asset
+from app.services.categories import (
+    resolve_category_risk,
+    validate_ticket_classification,
+)
 from app.services.directory import find_employee
 
 PUBLIC_KIOSK_ISSUES = {
@@ -187,26 +191,41 @@ async def submit(db, body, creator_id=None, session_id=None):
             reporter_emp_id = rep.id
             reporter_name = rep.full_name
 
-    if not await db.get(TaskCategory, body.task_code):
-        raise HTTPException(422, "Unknown task code")
+    selected_cat, parent_cat = await validate_ticket_classification(
+        db,
+        task_code=body.task_code,
+        subcategory_code=getattr(body, "subcategory_code", None),
+        is_public=is_public,
+        allowed_public_codes=PUBLIC_KIOSK_ISSUES,
+    )
+    effective_task_code = selected_cat.code
+    resolved_risk, risk_source = resolve_category_risk(selected_cat, parent_cat)
 
     if is_public:
-        reported_issue = body.reported_issue_code or body.task_code
-        if reported_issue not in PUBLIC_KIOSK_ISSUES:
-            raise HTTPException(
-                422, f"Invalid public reported issue code: {reported_issue}"
-            )
-        if body.reported_issue_code and body.reported_issue_code != body.task_code:
-            raise HTTPException(
-                422,
-                "Mismatch between reported_issue_code and task_code for public intake",
-            )
-    else:
-        reported_issue = body.reported_issue_code
-        if reported_issue:
-            if not await db.get(TaskCategory, reported_issue):
+        if body.reported_issue_code:
+            clean_rep = body.reported_issue_code.strip().upper()
+            allowed_match = {effective_task_code}
+            if parent_cat:
+                allowed_match.add(parent_cat.code)
+            if clean_rep not in allowed_match:
                 raise HTTPException(
-                    422, f"Invalid reported issue code: {reported_issue}"
+                    422,
+                    "Mismatch between reported_issue_code and task_code for public intake",
+                )
+            reported_issue = clean_rep
+        else:
+            reported_issue = effective_task_code
+    else:
+        reported_issue = (
+            body.reported_issue_code.strip().upper()
+            if body.reported_issue_code
+            else None
+        )
+        if reported_issue:
+            rep_cat = await db.get(TaskCategory, reported_issue)
+            if not rep_cat or not rep_cat.is_active:
+                raise HTTPException(
+                    422, f"Invalid or inactive reported issue code: {reported_issue}"
                 )
 
     linked_asset = None
@@ -234,7 +253,9 @@ async def submit(db, body, creator_id=None, session_id=None):
         requester_name=target_requester.full_name,
         requester_contact_enc=encrypt(contact_email) if contact_email else None,
         reported_issue_code=reported_issue,
-        task_code=body.task_code,
+        task_code=effective_task_code,
+        resolved_risk=resolved_risk,
+        risk_source=risk_source,
         description_enc=encrypt(body.description),
         asset_id=linked_asset.id if linked_asset else None,
         mode=getattr(body, "mode", None) if creator_id else None,
@@ -252,6 +273,8 @@ async def submit(db, body, creator_id=None, session_id=None):
     created_changes: dict = {
         "status": {"from": None, "to": "OPEN"},
         "task_code": {"from": None, "to": row.task_code},
+        "resolved_risk": {"from": None, "to": resolved_risk},
+        "risk_source": {"from": None, "to": risk_source},
     }
     if linked_asset:
         created_changes["asset_id"] = {"from": None, "to": str(linked_asset.id)}
@@ -446,6 +469,10 @@ def ticket_view(row, employee_id_number: str | None = None):
         "confirmed_via_delegation_id",
         "asset_id",
         "service_cost",
+        "resolved_risk",
+        "risk_source",
+        "risk_overridden_by_id",
+        "risk_overridden_at",
     )
     result = {key: getattr(row, key, None) for key in fields}
     result["employee_id_number"] = employee_id_number

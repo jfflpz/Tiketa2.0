@@ -1,11 +1,14 @@
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import TaskCategory, TaskCategoryEvent, User
-from app.services.tickets import now
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 def resolve_category_risk(
@@ -104,6 +107,91 @@ def record_category_event(
             actor_role=actor.role,
             event_type=event_type,
             changes=changes,
-            created_at=at or now(),
+            created_at=at or _utc_now(),
         )
     )
+
+
+async def validate_ticket_classification(
+    db: AsyncSession,
+    *,
+    task_code: str,
+    subcategory_code: str | None = None,
+    is_public: bool = False,
+    allowed_public_codes: set[str] | None = None,
+) -> tuple[TaskCategory, TaskCategory | None]:
+    """Validate parent/child category hierarchy and return (selected_category, parent)."""
+    clean_task = task_code.strip().upper()
+    primary = await db.get(TaskCategory, clean_task)
+    if not primary:
+        raise HTTPException(422, "Unknown task code")
+    if not primary.is_active:
+        raise HTTPException(422, f"Category {clean_task} is inactive")
+
+    selected: TaskCategory
+    parent: TaskCategory | None = None
+    if subcategory_code is not None and subcategory_code.strip():
+        clean_sub = subcategory_code.strip().upper()
+        if primary.parent_code is not None:
+            raise HTTPException(
+                422,
+                f"{clean_task} is a subcategory and cannot contain another subcategory",
+            )
+        child = await db.get(TaskCategory, clean_sub)
+        if not child:
+            raise HTTPException(422, f"Unknown subcategory code: {clean_sub}")
+        if not child.is_active:
+            raise HTTPException(422, f"Subcategory {clean_sub} is inactive")
+        if child.parent_code != primary.code:
+            raise HTTPException(
+                422,
+                f"Subcategory {clean_sub} does not belong to category {primary.code}",
+            )
+        selected, parent = child, primary
+    elif primary.parent_code:
+        parent = await db.get(TaskCategory, primary.parent_code)
+        if not parent or not parent.is_active:
+            raise HTTPException(
+                422, f"Parent category {primary.parent_code} is inactive"
+            )
+        selected = primary
+    else:
+        selected, parent = primary, None
+
+    if is_public and allowed_public_codes is not None:
+        root_code = parent.code if parent else selected.code
+        if root_code not in allowed_public_codes:
+            raise HTTPException(
+                422, f"Invalid public reported issue code: {selected.code}"
+            )
+
+    return selected, parent
+
+
+async def expand_category_filter_codes(
+    db: AsyncSession, category_code: str
+) -> list[str]:
+    clean = category_code.strip().upper()
+    child_codes = (
+        await db.scalars(
+            select(TaskCategory.code).where(TaskCategory.parent_code == clean)
+        )
+    ).all()
+    return [clean, *child_codes]
+
+
+async def enrich_ticket_views(db: AsyncSession, views: list[dict]) -> list[dict]:
+    codes = {v.get("task_code") for v in views if v.get("task_code")}
+    if not codes:
+        return views
+    cats = (
+        await db.execute(
+            select(TaskCategory.code, TaskCategory.parent_code).where(
+                TaskCategory.code.in_(codes)
+            )
+        )
+    ).all()
+    parent_map = {code: parent_code for code, parent_code in cats}
+    for v in views:
+        v["parent_category_code"] = parent_map.get(v.get("task_code"))
+    return views

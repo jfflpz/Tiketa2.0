@@ -199,6 +199,7 @@ class TicketInput(Input):
     )
     match_token: str | None = Field(default=None, max_length=1000)
     task_code: str = Field(min_length=1, max_length=50)
+    subcategory_code: str | None = Field(default=None, max_length=50)
     reported_issue_code: str | None = Field(default=None, max_length=50)
     description: str = Field(min_length=10, max_length=20000)
     observation_id: UUID | None = Field(default=None)
@@ -215,6 +216,8 @@ class QuickIntakeInput(TicketInput):
 class ServiceRecordUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     task_code: str | None = Field(default=None, max_length=50)
+    subcategory_code: str | None = Field(default=None, max_length=50)
+    resolved_risk: Literal["Low", "Medium", "High", "Critical"] | None = None
     diagnosis: str | None = Field(default=None, max_length=20000)
     resolution_notes: str | None = Field(default=None, max_length=20000)
     company_id: UUID | None = Field(default=None)
@@ -233,7 +236,13 @@ class ServiceRecordUpdate(BaseModel):
         if "task_code" in self.model_fields_set:
             if self.task_code is None or not self.task_code.strip():
                 raise ValueError("task_code cannot be null or empty")
-            self.task_code = self.task_code.strip()
+            self.task_code = self.task_code.strip().upper()
+        if (
+            "subcategory_code" in self.model_fields_set
+            and self.subcategory_code is not None
+        ):
+            cleaned_sub = self.subcategory_code.strip().upper()
+            self.subcategory_code = cleaned_sub if cleaned_sub else None
         if "diagnosis" in self.model_fields_set:
             if self.diagnosis is not None:
                 cleaned = self.diagnosis.strip()
@@ -265,6 +274,7 @@ class StatusInput(Input):
     status: Literal["PROG", "RESL", "CLSD"]
     mode: Literal["REM", "SITE"] | None = None
     task_code: str | None = None
+    subcategory_code: str | None = None
 
 
 class ClosureInput(Input):
@@ -351,6 +361,11 @@ class TicketOut(PublicTicket):
     confirmed_via_delegation_id: UUID | None = None
     asset_id: UUID | None = None
     service_cost: Decimal | None = None
+    parent_category_code: str | None = None
+    resolved_risk: Literal["Low", "Medium", "High", "Critical"] | None = None
+    risk_source: Literal["explicit", "inherited", "missing", "override"] | None = None
+    risk_overridden_by_id: UUID | None = None
+    risk_overridden_at: datetime | None = None
 
 
 class PauseInput(Input):
@@ -1104,3 +1119,30 @@ class CategoryEventOut(BaseModel):
     event_type: str
     changes: dict
     created_at: datetime
+
+
+class ClassificationSubcategoryRow(BaseModel):
+    code: str
+    name: str
+    total_tickets: int
+    risk_breakdown: dict[str, int]
+
+
+class ClassificationCategoryRow(BaseModel):
+    code: str
+    name: str
+    total_tickets: int
+    direct_parent_tickets: int
+    subcategory_tickets: int
+    risk_breakdown: dict[str, int]
+    subcategories: list[ClassificationSubcategoryRow]
+
+
+class ClassificationRiskReportResponse(BaseModel):
+    date_from: date
+    date_to: date
+    all_time: bool
+    total_tickets: int
+    overridden_tickets: int
+    risk_totals: dict[str, int]
+    categories: list[ClassificationCategoryRow]
