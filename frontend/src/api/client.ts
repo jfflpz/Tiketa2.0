@@ -4,7 +4,7 @@ export type { StaffRole };
 import { readableError } from '../utils/errorMessages';
 import type { SupportMode, TicketStatus } from '../types/ticket';
 import { getOrCreateKioskSessionId } from '../utils/session';
-import { AccountRequest } from '@/types/team';
+import { AccountRequest, AvailabilityStatus, StaffAvailabilityItem } from '../types/team';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
@@ -730,6 +730,11 @@ export interface BackendUser {
     avatar_url?: string | null;
     avatar_updated_at?: string | null;
     token_version?: number;
+    availability_status?: AvailabilityStatus;
+    availability_note?: string | null;
+    availability_updated_at?: string | null;
+    availability_updated_by_id?: string | null;
+    availability_updated_by_name?: string | null;
     created_at?: string;
     updated_at?: string;
 }
@@ -976,5 +981,20 @@ export const usersApi = {
     },
     removeSelfPhoto: async (): Promise<void> => {
         await apiClient.delete('/users/me/photo');
+    },
+    getStaffAvailability: async (): Promise<StaffAvailabilityItem[]> => {
+        const res = await apiClient.get<StaffAvailabilityItem[]>('/users/availability');
+        return res.data;
+    },
+    updateStaffAvailability: async (
+        userId: string,
+        payload: {
+            availability_status: AvailabilityStatus;
+            availability_note?: string | null;
+            expected_updated_at?: string | null;
+        }
+    ): Promise<BackendUser> => {
+        const res = await apiClient.patch<BackendUser>(`/users/${userId}/availability`, payload);
+        return res.data;
     },
 };

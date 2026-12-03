@@ -13,8 +13,10 @@ function getCleanRoleTitle(role?: string): string {
 }
 // @spec F-02: Header Profile Popover with Deterministic Initials & Self-Photo Profile Modal
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, LogOut, User } from 'lucide-react';
-import type { AuthenticatedUser } from '../../../store/useAppStore';
+import { ChevronDown, LogOut, User, Check, Loader2 } from 'lucide-react';
+import { useAppStore, type AuthenticatedUser } from '../../../store/useAppStore';
+import type { AvailabilityStatus } from '../../../types/team';
+import { AVAILABILITY_OPTIONS, getAvailabilityMeta } from '../../../utils/availability';
 import { StaffAvatar } from '../../common/StaffAvatar';
 import { MyProfileModal } from '../../../features/profile/MyProfileModal';
 
@@ -30,6 +32,19 @@ export const HeaderProfilePopover: React.FC<HeaderProfilePopoverProps> = ({
   const [profileOpen, setProfileOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+  const updateStaffAvailabilityApi = useAppStore((state) => state.updateStaffAvailabilityApi);
+
+  const currentAvail = currentUser?.availabilityStatus || 'available';
+  const [availStatus, setAvailStatus] = useState<AvailabilityStatus>(currentAvail);
+  const [availNote, setAvailNote] = useState<string>(currentUser?.availabilityNote || '');
+  const [isSavingAvail, setIsSavingAvail] = useState(false);
+
+  useEffect(() => {
+    setAvailStatus(currentUser?.availabilityStatus || 'available');
+    setAvailNote(currentUser?.availabilityNote || '');
+  }, [currentUser?.availabilityStatus, currentUser?.availabilityNote, profileOpen]);
+
+  const availMeta = getAvailabilityMeta(currentAvail);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -73,8 +88,12 @@ export const HeaderProfilePopover: React.FC<HeaderProfilePopoverProps> = ({
             <p className="text-xs font-bold text-ink">
               {currentUser?.name || 'Staff User'}
             </p>
-            <p className="text-[11px] text-zinc-500">
-              {getCleanRoleTitle(currentUser?.role)}
+            <p className="text-[11px] text-zinc-500 flex items-center gap-1.5">
+              <span>{getCleanRoleTitle(currentUser?.role)}</span>
+              <span className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-bold border ${availMeta.badgeClass}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${availMeta.dotClass}`} />
+                {availMeta.label}
+              </span>
             </p>
           </div>
           <ChevronDown className="w-3.5 h-3.5 text-zinc-400 hidden sm:block" />
@@ -102,6 +121,73 @@ export const HeaderProfilePopover: React.FC<HeaderProfilePopoverProps> = ({
                 </span>
               </div>
             </div>
+
+            {currentUser && (
+              <div className="py-2.5 border-b border-zinc-100 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                    My Availability
+                  </span>
+                  <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${availMeta.badgeClass}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${availMeta.dotClass}`} />
+                    {availMeta.label}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {AVAILABILITY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={isSavingAvail}
+                      onClick={() => setAvailStatus(opt.value)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all text-left flex items-center gap-1.5 press-fx ${
+                        availStatus === opt.value
+                          ? opt.activeChipClass
+                          : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          availStatus === opt.value ? 'bg-white' : opt.dotClass
+                        }`}
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  maxLength={250}
+                  value={availNote}
+                  onChange={(e) => setAvailNote(e.target.value)}
+                  placeholder="Optional status note..."
+                  disabled={isSavingAvail}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#F8F9FA] border border-zinc-200 text-[11px] text-ink focus:outline-none focus:border-orange-400"
+                />
+                <button
+                  type="button"
+                  disabled={isSavingAvail}
+                  onClick={async () => {
+                    if (!currentUser?.id) return;
+                    setIsSavingAvail(true);
+                    await updateStaffAvailabilityApi(currentUser.id, {
+                      availability_status: availStatus,
+                      availability_note: availNote.trim() ? availNote.trim() : null,
+                      expected_updated_at: currentUser.availabilityUpdatedAt ?? null,
+                    });
+                    setIsSavingAvail(false);
+                  }}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-[11px] font-bold transition-colors press-fx"
+                >
+                  {isSavingAvail ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Check className="w-3 h-3" />
+                  )}
+                  <span>Save Availability</span>
+                </button>
+              </div>
+            )}
 
             <div className="py-2 space-y-1">
               {canManagePhoto && (

@@ -98,6 +98,10 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
                 .slice(0, 2)
                 .toUpperCase(),
               avatarUrl: data.user.avatar_url || null,
+              availabilityStatus: data.user.availability_status || 'available',
+              availabilityNote: data.user.availability_note ?? null,
+              availabilityUpdatedAt: data.user.availability_updated_at ?? null,
+              availabilityUpdatedByName: data.user.availability_updated_by_name ?? null,
             },
             authSessionId: get().authSessionId + 1,
             loginModalRole: null,
@@ -168,6 +172,10 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
             .slice(0, 2)
             .toUpperCase(),
           avatarUrl: data.user.avatar_url || null,
+          availabilityStatus: data.user.availability_status || 'available',
+          availabilityNote: data.user.availability_note ?? null,
+          availabilityUpdatedAt: data.user.availability_updated_at ?? null,
+          availabilityUpdatedByName: data.user.availability_updated_by_name ?? null,
         },
         authSessionId: get().authSessionId + 1,
         loginModalRole: null,
