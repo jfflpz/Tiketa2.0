@@ -85,6 +85,7 @@ class Ticket(Base, TimestampMixin):
         Index("ix_tickets_status_created", "status", "created_at"),
         Index("ix_tickets_date_scope", "date_started", "company_id", "location_id"),
         Index("ix_tickets_task_finished", "task_code", "date_finished"),
+        Index("ix_tickets_requester_id", "requester_id"),
         Index(
             "ix_tickets_auto_close_pending",
             "auto_close_at",
@@ -95,6 +96,13 @@ class Ticket(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     ticket_code: Mapped[str] = mapped_column(String(30), unique=True)
     employee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("employees.id"))
+    requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requesters.id"), nullable=True
+    )
+    reporter_employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id"), nullable=True
+    )
+    reporter_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     creator_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id"))
     location_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("locations.id"))

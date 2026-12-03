@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
@@ -9,7 +10,9 @@ from app.core.cache import invalidate_queue_version
 from app.core.config import settings
 from app.core.security import decrypt, encrypt, verify_match_token
 from app.models import (
+    Employee,
     LocationObservation,
+    Requester,
     TaskCategory,
     Ticket,
     TicketCounter,
@@ -91,8 +94,41 @@ async def next_code(db, day):
     return f"T-{month}-{counter.value:04d}"
 
 
+async def ensure_employee_requester(db, employee: Employee) -> Requester:
+    req = await db.scalar(
+        select(Requester).where(Requester.employee_record_id == employee.id)
+    )
+    if req:
+        return req
+    await db.execute(
+        insert(Requester)
+        .values(
+            id=uuid.uuid4(),
+            requester_type="employee",
+            employee_record_id=employee.id,
+            full_name=employee.full_name,
+            email=employee.email.lower(),
+            company_id=employee.company_id,
+            location_id=employee.location_id,
+            department_id=employee.department_id,
+            is_active=employee.is_active,
+        )
+        .on_conflict_do_nothing(index_elements=[Requester.employee_record_id])
+    )
+    req = await db.scalar(
+        select(Requester).where(Requester.employee_record_id == employee.id)
+    )
+    assert req is not None
+    return req
+
+
 async def submit(db, body, creator_id=None, session_id=None):
     is_public = creator_id is None
+    target_employee: Employee | None = None
+    target_requester: Requester | None = None
+    reporter_emp_id = None
+    reporter_name = None
+
     if is_public:
         if not session_id or not body.match_token:
             raise HTTPException(
@@ -105,16 +141,50 @@ async def submit(db, body, creator_id=None, session_id=None):
             raise HTTPException(
                 403, "Invalid or expired match_token, or session mismatch"
             )
-        employee = await find_employee(db, verified_emp_id)
+        matched_emp = await find_employee(db, verified_emp_id)
+        if getattr(body, "actual_requester_employee_id", None):
+            target_employee = await find_employee(db, body.actual_requester_employee_id)
+            target_requester = await ensure_employee_requester(db, target_employee)
+            if target_employee.id != matched_emp.id:
+                reporter_emp_id = matched_emp.id
+                reporter_name = matched_emp.full_name
+        elif getattr(body, "requester_id", None):
+            target_requester = await db.get(Requester, body.requester_id)
+            if not target_requester or not target_requester.is_active:
+                raise HTTPException(422, "Invalid or inactive requester_id")
+            if target_requester.employee_record_id:
+                target_employee = await db.get(
+                    Employee, target_requester.employee_record_id
+                )
+            if target_requester.employee_record_id != matched_emp.id:
+                reporter_emp_id = matched_emp.id
+                reporter_name = matched_emp.full_name
+        else:
+            target_employee = matched_emp
+            target_requester = await ensure_employee_requester(db, matched_emp)
     else:
-        if not body.employee_id:
-            raise HTTPException(422, "employee_id is required")
-        employee = await find_employee(db, body.employee_id)
+        if getattr(body, "requester_id", None):
+            target_requester = await db.get(Requester, body.requester_id)
+            if not target_requester or not target_requester.is_active:
+                raise HTTPException(422, "Invalid or inactive requester_id")
+            if target_requester.employee_record_id:
+                target_employee = await db.get(
+                    Employee, target_requester.employee_record_id
+                )
+        elif body.employee_id:
+            target_employee = await find_employee(db, body.employee_id)
+            target_requester = await ensure_employee_requester(db, target_employee)
+        else:
+            raise HTTPException(422, "employee_id or requester_id is required")
+
+        if getattr(body, "reporter_employee_id", None):
+            rep = await find_employee(db, body.reporter_employee_id)
+            reporter_emp_id = rep.id
+            reporter_name = rep.full_name
 
     if not await db.get(TaskCategory, body.task_code):
         raise HTTPException(422, "Unknown task code")
 
-    is_public = creator_id is None
     if is_public:
         reported_issue = body.reported_issue_code or body.task_code
         if reported_issue not in PUBLIC_KIOSK_ISSUES:
@@ -134,16 +204,24 @@ async def submit(db, body, creator_id=None, session_id=None):
                     422, f"Invalid reported issue code: {reported_issue}"
                 )
 
+    contact_email = (
+        target_employee.email
+        if target_employee
+        else (target_requester.email if target_requester else None)
+    )
     day = local(now()).date()
     row = Ticket(
         ticket_code=await next_code(db, day),
-        employee_id=employee.id,
+        employee_id=target_employee.id if target_employee else None,
+        requester_id=target_requester.id if target_requester else None,
+        reporter_employee_id=reporter_emp_id,
+        reporter_name=reporter_name,
         creator_id=creator_id,
-        company_id=employee.company_id,
-        location_id=employee.location_id,
-        department_id=employee.department_id,
-        requester_name=employee.full_name,
-        requester_contact_enc=encrypt(employee.email),
+        company_id=target_requester.company_id,
+        location_id=target_requester.location_id,
+        department_id=target_requester.department_id,
+        requester_name=target_requester.full_name,
+        requester_contact_enc=encrypt(contact_email) if contact_email else None,
         reported_issue_code=reported_issue,
         task_code=body.task_code,
         description_enc=encrypt(body.description),
@@ -164,7 +242,7 @@ async def submit(db, body, creator_id=None, session_id=None):
         ticket_id=row.id,
         event_type="created",
         actor_id=creator_id,
-        actor_name=actor.full_name if actor else employee.full_name,
+        actor_name=actor.full_name if actor else (reporter_name or row.requester_name),
         actor_role=actor.role if actor else "employee",
         changes={
             "status": {"from": None, "to": "OPEN"},
@@ -321,6 +399,9 @@ def ticket_view(row, employee_id_number: str | None = None):
         "id",
         "ticket_code",
         "employee_id",
+        "requester_id",
+        "reporter_employee_id",
+        "reporter_name",
         "creator_id",
         "company_id",
         "location_id",

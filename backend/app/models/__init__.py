@@ -2,7 +2,7 @@ from app.models.account_request import AccountRequest
 from app.models.base import Base
 from app.models.company import Company
 from app.models.department import Department
-from app.models.employee import Employee
+from app.models.employee import Employee, Requester
 from app.models.location import Location
 from app.models.location_observation import LocationObservation
 from app.models.repair_note import (
@@ -38,6 +38,7 @@ __all__ = [
     "MaintenancePlan",
     "RepairNote",
     "RepairNoteStep",
+    "Requester",
     "RescheduleRequest",
     "TaskCategory",
     "Ticket",
