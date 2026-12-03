@@ -13,6 +13,7 @@ import { useAppStore } from '../../../store/useAppStore';
 export interface JobLogDrawerChatProps {
   ticket: Ticket;
   techSenderName: string;
+  readOnly?: boolean;
   onSendMessage: (msg: string, isInternal: boolean) => Promise<unknown> | unknown;
 }
 
@@ -26,6 +27,7 @@ const IT_QUICK_REPLIES = [
 export const JobLogDrawerChat: React.FC<JobLogDrawerChatProps> = ({
   ticket,
   techSenderName,
+  readOnly = false,
   onSendMessage,
 }) => {
   const fetchTicketCommentsApi = useAppStore((state) => state.fetchTicketCommentsApi);
@@ -125,7 +127,7 @@ export const JobLogDrawerChat: React.FC<JobLogDrawerChatProps> = ({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatDraft.trim() || isSending) return;
+    if (readOnly || !chatDraft.trim() || isSending) return;
     const msg = chatDraft.trim();
     setIsSending(true);
     setSendError(null);
@@ -147,6 +149,7 @@ export const JobLogDrawerChat: React.FC<JobLogDrawerChatProps> = ({
   };
 
   const handleQuickReply = (replyText: string) => {
+    if (readOnly) return;
     onSendMessage(replyText, false);
     scrollToBottom();
   };
@@ -255,111 +258,125 @@ export const JobLogDrawerChat: React.FC<JobLogDrawerChatProps> = ({
         </button>
       )}
 
-      {/* Quick Replies */}
-      {!isInternalMode && (
-        <div className="space-y-1">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-            One-Click Quick Replies
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {IT_QUICK_REPLIES.map((reply) => (
-              <button
-                key={reply}
-                type="button"
-                onClick={() => handleQuickReply(reply)}
-                className="text-left text-[11px] px-2.5 py-1 rounded-xl bg-canvas hover:bg-zinc-100 text-ink border border-line transition-colors press-fx"
-              >
-                + {reply}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Composer Mode Selector: Send to Employee vs Internal Note */}
-      <div className="flex items-center gap-2 pt-1 border-t border-line/60">
-        <button
-          type="button"
-          onClick={() => setIsInternalMode(false)}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-            !isInternalMode
-              ? 'bg-zinc-900 text-white shadow-xs'
-              : 'bg-canvas text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
-          }`}
-        >
-          <Users className="w-3.5 h-3.5" />
-          <span>Send to Employee</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setIsInternalMode(true)}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-            isInternalMode
-              ? 'bg-amber-600 text-white shadow-xs'
-              : 'bg-canvas text-zinc-500 hover:text-amber-800 hover:bg-amber-50'
-          }`}
-        >
-          <Lock className="w-3.5 h-3.5" />
-          <span>Internal Note (Hidden)</span>
-        </button>
-      </div>
-
-      {/* Delivery Error Notice */}
-      {sendError && (
+      {readOnly ? (
         <div
-          role="alert"
-          className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2"
+          data-testid="chat-read-only-notice"
+          className="p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-600 flex items-center gap-2"
         >
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-          <span>{sendError}</span>
+          <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+          <span>
+            Read-only supervisor oversight — you can monitor public and internal conversations, but cannot post operational messages.
+          </span>
         </div>
-      )}
+      ) : (
+        <>
+          {/* Quick Replies */}
+          {!isInternalMode && (
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
+                One-Click Quick Replies
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {IT_QUICK_REPLIES.map((reply) => (
+                  <button
+                    key={reply}
+                    type="button"
+                    onClick={() => handleQuickReply(reply)}
+                    className="text-left text-[11px] px-2.5 py-1 rounded-xl bg-canvas hover:bg-zinc-100 text-ink border border-line transition-colors press-fx"
+                  >
+                    + {reply}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-      {/* Message Composer Form */}
-      <form onSubmit={handleSend} className="space-y-2">
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
-            value={chatDraft}
-            onChange={(e) => {
-              setChatDraft(e.target.value);
-              if (sendError) setSendError(null);
-            }}
-            placeholder={
-              isInternalMode
-                ? 'Add confidential note visible only to IT staff...'
-                : `Message ${ticket.requestor} as ${techSenderName}...`
-            }
-            className={`flex-1 min-w-0 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs text-ink focus:outline-none transition-colors ${
-              isInternalMode
-                ? 'bg-amber-50/60 border border-amber-300 focus:border-amber-600 placeholder:text-amber-700/60'
-                : 'bg-canvas border border-line focus:border-zinc-900'
-            }`}
-          />
-          <button
-            type="submit"
-            disabled={!chatDraft.trim() || isSending}
-            className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors press-fx text-white disabled:opacity-40 shrink-0 ${
-              isInternalMode
-                ? 'bg-amber-600 hover:bg-amber-700'
-                : 'bg-[#111315] hover:bg-orange-500'
-            }`}
-          >
-            {isInternalMode ? (
-              <>
-                <Lock className="w-3.5 h-3.5" />
-                <span>Save Note</span>
-              </>
-            ) : (
-              <>
-                <Send className="w-3.5 h-3.5" />
-                <span>Send</span>
-              </>
-            )}
-          </button>
-        </div>
-      </form>
+          {/* Composer Mode Selector: Send to Employee vs Internal Note */}
+          <div className="flex items-center gap-2 pt-1 border-t border-line/60">
+            <button
+              type="button"
+              onClick={() => setIsInternalMode(false)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                !isInternalMode
+                  ? 'bg-zinc-900 text-white shadow-xs'
+                  : 'bg-canvas text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Send to Employee</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsInternalMode(true)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                isInternalMode
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'bg-canvas text-zinc-500 hover:text-amber-800 hover:bg-amber-50'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Internal Note (Hidden)</span>
+            </button>
+          </div>
+
+          {/* Delivery Error Notice */}
+          {sendError && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2"
+            >
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{sendError}</span>
+            </div>
+          )}
+
+          {/* Message Composer Form */}
+          <form onSubmit={handleSend} className="space-y-2">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={chatDraft}
+                onChange={(e) => {
+                  setChatDraft(e.target.value);
+                  if (sendError) setSendError(null);
+                }}
+                placeholder={
+                  isInternalMode
+                    ? 'Add confidential note visible only to IT staff...'
+                    : `Message ${ticket.requestor} as ${techSenderName}...`
+                }
+                className={`flex-1 min-w-0 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs text-ink focus:outline-none transition-colors ${
+                  isInternalMode
+                    ? 'bg-amber-50/60 border border-amber-300 focus:border-amber-600 placeholder:text-amber-700/60'
+                    : 'bg-canvas border border-line focus:border-zinc-900'
+                }`}
+              />
+              <button
+                type="submit"
+                disabled={!chatDraft.trim() || isSending}
+                className={`px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors press-fx text-white disabled:opacity-40 shrink-0 ${
+                  isInternalMode
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-[#111315] hover:bg-orange-500'
+                }`}
+              >
+                {isInternalMode ? (
+                  <>
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Save Note</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </>
+      )}
     </div>
   );
 };

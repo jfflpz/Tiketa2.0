@@ -101,11 +101,8 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
         setName('');
         setEmail('');
         setFormError(null);
-        if (typeof result === 'object' && result.username) {
-          setCreatedUsernameInfo({ username: result.username, collision: result.collision });
-        } else {
-          onClose();
-        }
+        setCreatedUsernameInfo(null);
+        onClose();
       } else {
         // Modal deliberately stays open so user can fix issues and does not lose input
         setFormError('Could not create account. If the username collided, leave it blank for automatic standard assignment.');
@@ -148,6 +145,19 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
           <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl flex items-start gap-2.5 text-xs text-rose-800">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             <div className="flex-1 font-medium">{formError}</div>
+          </div>
+        )}
+
+        {createdUsernameInfo && (
+          <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 space-y-1">
+            <div className="font-bold">
+              Account created — Assigned username: <span className="font-mono">{createdUsernameInfo.username}</span>
+            </div>
+            {createdUsernameInfo.collision && (
+              <p className="text-[11px]">
+                A same-name account already existed, so the server assigned a unique numeric suffix without changing existing accounts.
+              </p>
+            )}
           </div>
         )}
 
@@ -220,29 +230,6 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
               </button>
             </div>
           </div>
-
-          {createdUsernameInfo && (
-            <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 space-y-1">
-              <div className="font-bold">
-                Account created — Assigned username: <span className="font-mono">{createdUsernameInfo.username}</span>
-              </div>
-              {createdUsernameInfo.collision && (
-                <p className="text-[11px]">
-                  A same-name account already existed, so the server assigned a unique numeric suffix without changing existing accounts.
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setCreatedUsernameInfo(null);
-                  onClose();
-                }}
-                className="mt-1 px-2.5 py-1 bg-emerald-700 text-white rounded-lg text-[11px] font-semibold hover:bg-emerald-800"
-              >
-                Done
-              </button>
-            </div>
-          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

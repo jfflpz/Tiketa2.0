@@ -51,6 +51,7 @@ export const TicketListsView: React.FC = () => {
 
   const currentTechName = currentUser?.name ?? 'Nathaniel D. Esguerra';
   const isAdmin = currentUser?.role === 'admin';
+  const isReadOnlySupervisor = currentUser?.role === 'supervisor';
 
   // Counts for tabs and kanban columns
   const openTickets = tickets.filter((t) => t.status === 'OPEN');
@@ -201,14 +202,16 @@ export const TicketListsView: React.FC = () => {
             <span>{isFetchingQueue ? 'Syncing...' : 'Refresh'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setQuickIntakeOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-sm transition-colors press-fx"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Walk-in / Viber Intake</span>
-          </button>
+          {!isReadOnlySupervisor && (
+            <button
+              type="button"
+              onClick={() => setQuickIntakeOpen(true)}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Walk-in / Viber Intake</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -233,6 +236,7 @@ export const TicketListsView: React.FC = () => {
         <TicketQueueTable
           tickets={filteredTickets}
           isAdmin={isAdmin}
+          isReadOnly={isReadOnlySupervisor}
           itTeamMembers={itTeamMembers}
           copiedCode={copiedCode}
           onSelectTicket={setSelectedTicketId}
@@ -252,6 +256,7 @@ export const TicketListsView: React.FC = () => {
           progTickets={progTickets}
           reslTickets={reslTickets}
           isAdmin={isAdmin}
+          isReadOnly={isReadOnlySupervisor}
           itTeamMembers={itTeamMembers}
           copiedCode={copiedCode}
           onSelectTicket={setSelectedTicketId}

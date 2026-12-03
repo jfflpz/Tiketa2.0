@@ -207,6 +207,7 @@ export const Sidebar: React.FC = () => {
               </div>
             )}
             {renderNavButton('reports', 'Standard Reports', BarChart3, 'text-amber-400', isDrawer)}
+            {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-400', isDrawer, activeTicketsCount)}
           </div>
 
           <div className="space-y-1.5">

@@ -21,6 +21,7 @@ export interface TicketQueueKanbanBoardProps {
   progTickets: Ticket[];
   reslTickets: Ticket[];
   isAdmin: boolean;
+  isReadOnly?: boolean;
   itTeamMembers: TeamMember[];
   copiedCode: string | null;
   onSelectTicket: (ticketId: string) => void;
@@ -49,6 +50,7 @@ export const TicketQueueKanbanBoard: React.FC<TicketQueueKanbanBoardProps> = ({
   progTickets,
   reslTickets,
   isAdmin,
+  isReadOnly = false,
   itTeamMembers,
   copiedCode,
   onSelectTicket,
@@ -161,6 +163,10 @@ export const TicketQueueKanbanBoard: React.FC<TicketQueueKanbanBoardProps> = ({
                       </select>
                     </div>
                   </div>
+                ) : isReadOnly ? (
+                  <div className="text-[11px] font-medium text-zinc-500 bg-white border border-zinc-200 px-2.5 py-1.5 rounded-lg text-center">
+                    Unassigned — click to inspect
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -235,7 +241,7 @@ export const TicketQueueKanbanBoard: React.FC<TicketQueueKanbanBoardProps> = ({
                   </span>
                 </div>
 
-                {canEditTicket(currentUser, t) ? (
+                {!isReadOnly && canEditTicket(currentUser, t) ? (
                   <div
                     className="grid grid-cols-2 gap-2 pt-1"
                     onClick={(e) => e.stopPropagation()}

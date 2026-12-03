@@ -1,4 +1,5 @@
 // @spec BF-02: Staff Login, Public Navigation & Dashboard Landing
+import axios from 'axios';
 import type { AppSliceCreator } from '../types';
 import type { AuthenticatedUser, StaffRole, ActiveView } from './uiSlice';
 import { authApi, setAccessToken } from '../../api/client';
@@ -184,7 +185,16 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
       );
       return true;
     } catch (err: unknown) {
-      const msg = normalizeApiError(err, 'Invalid username or password');
+      let msg = normalizeApiError(err, 'Invalid username or password');
+      if (axios.isAxiosError(err) && err.response?.status === 429) {
+        const retrySec = Number(err.response.headers?.['retry-after'] ?? 900);
+        if (Number.isFinite(retrySec) && retrySec >= 60) {
+          const mins = Math.ceil(retrySec / 60);
+          msg = `Too many failed attempts. Please try again in ${mins} minute${mins === 1 ? '' : 's'}.`;
+        } else if (Number.isFinite(retrySec) && retrySec > 0) {
+          msg = `Too many failed attempts. Please try again in ${retrySec}s.`;
+        }
+      }
       set({ authError: msg, isAuthenticating: false });
       get().addToast('Authentication Failed', msg, 'warning');
       return false;

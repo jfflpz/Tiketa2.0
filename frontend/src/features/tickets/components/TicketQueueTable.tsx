@@ -36,6 +36,7 @@ export function formatManilaTimestamp(dateString?: string): string {
 export interface TicketQueueTableProps {
   tickets: Ticket[];
   isAdmin: boolean;
+  isReadOnly?: boolean;
   itTeamMembers: TeamMember[];
   copiedCode: string | null;
   onSelectTicket: (ticketId: string) => void;
@@ -62,6 +63,7 @@ const getPriorityBadge = (priority: Ticket['priority']) => {
 export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
   tickets,
   isAdmin,
+  isReadOnly = false,
   itTeamMembers,
   copiedCode,
   onSelectTicket,
@@ -208,37 +210,49 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                   <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1.5">
                       {ticket.status === 'OPEN' && (
-                        <button
-                          type="button"
-                          onClick={(e) => onClaimAndWork(e, ticket)}
-                          className="px-2.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-[11px] font-bold transition-all shadow-xs"
-                        >
-                          Claim Ticket
-                        </button>
-                      )}
-                      {ticket.status === 'PROG' && (
-                        <>
+                        isReadOnly ? (
+                          <span className="text-[11px] font-medium text-zinc-500 bg-zinc-100 px-2 py-0.5 rounded-md">
+                            Unassigned
+                          </span>
+                        ) : (
                           <button
                             type="button"
-                            onClick={(e) => onFocusWorkbench(e, ticket)}
-                            className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-semibold transition-colors"
+                            onClick={(e) => onClaimAndWork(e, ticket)}
+                            className="px-2.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-[11px] font-bold transition-all shadow-xs"
                           >
-                            Workbench
+                            Claim Ticket
                           </button>
-                          {canEditTicket(currentUser, ticket) ? (
+                        )
+                      )}
+                      {ticket.status === 'PROG' && (
+                        isReadOnly ? (
+                          <span className="text-[11px] font-medium text-zinc-500 bg-zinc-100 px-2 py-0.5 rounded-md">
+                            Assigned to {ticket.workedBy || 'another technician'}
+                          </span>
+                        ) : (
+                          <>
                             <button
                               type="button"
-                              onClick={(e) => onResolveTicket(e, ticket)}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                              onClick={(e) => onFocusWorkbench(e, ticket)}
+                              className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-semibold transition-colors"
                             >
-                              Resolve
+                              Workbench
                             </button>
-                          ) : (
-                            <span className="text-[11px] font-medium text-zinc-500 bg-zinc-100 px-2 py-0.5 rounded-md">
-                              Assigned to {ticket.workedBy || 'another technician'}
-                            </span>
-                          )}
-                        </>
+                            {canEditTicket(currentUser, ticket) ? (
+                              <button
+                                type="button"
+                                onClick={(e) => onResolveTicket(e, ticket)}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                              >
+                                Resolve
+                              </button>
+                            ) : (
+                              <span className="text-[11px] font-medium text-zinc-500 bg-zinc-100 px-2 py-0.5 rounded-md">
+                                Assigned to {ticket.workedBy || 'another technician'}
+                              </span>
+                            )}
+                          </>
+                        )
                       )}
                       {ticket.status === 'RESL' && (
                         <button

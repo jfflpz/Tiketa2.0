@@ -21,6 +21,8 @@ import {
   Tag,
   FileText,
   Save,
+  Pause,
+  Play,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { SupportMode, Ticket, TicketStatus } from '../../types/ticket';
@@ -54,6 +56,8 @@ export const ITWorkbenchBoardView: React.FC = () => {
   const copyTicketShareLink = useAppStore((state) => state.copyTicketShareLink);
   const sendTicketMessageApi = useAppStore((state) => state.sendTicketMessageApi);
   const updateTicketStatusApi = useAppStore((state) => state.updateTicketStatusApi);
+  const pauseTicketWorkApi = useAppStore((state) => state.pauseTicketWorkApi);
+  const resumeTicketWorkApi = useAppStore((state) => state.resumeTicketWorkApi);
   const claimTicketApi = useAppStore((state) => state.claimTicketApi);
   const addToast = useAppStore((state) => state.addToast);
   const updateTicketDescription = useAppStore((state) => state.updateTicketDescription);
@@ -61,6 +65,7 @@ export const ITWorkbenchBoardView: React.FC = () => {
   const isAdmin = currentUser?.role === 'admin';
   const isIntern = currentUser?.role === 'intern';
   const [adminWorkbenchFilter, setAdminWorkbenchFilter] = useState<'claimed' | 'assigned'>('claimed');
+  const [isTogglingPause, setIsTogglingPause] = useState(false);
 
   const isMyTicket = (t: Ticket | null | undefined): boolean => {
     if (!t || !currentUser) return false;
@@ -583,17 +588,56 @@ export const ITWorkbenchBoardView: React.FC = () => {
                   <span>Claim & Start Repair</span>
                 </button>
               ) : isOwner ? (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await updateTicketStatusApi(focusedTicket.id, 'RESL', focusedTicket.mode);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold
-                  inline-flex items-center gap-1.5 shadow-sm transition-colors press-fx"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Mark Repair Resolved</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {focusedTicket.status === 'PROG' && (
+                    <button
+                      type="button"
+                      data-testid="workbench-pause-toggle"
+                      disabled={isTogglingPause}
+                      onClick={async () => {
+                        if (isTogglingPause) return;
+                        setIsTogglingPause(true);
+                        try {
+                          if (focusedTicket.isPaused) {
+                            await resumeTicketWorkApi(focusedTicket.id);
+                          } else {
+                            await pauseTicketWorkApi(focusedTicket.id);
+                          }
+                        } finally {
+                          setIsTogglingPause(false);
+                        }
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors press-fx disabled:opacity-50 ${
+                        focusedTicket.isPaused
+                          ? 'bg-emerald-600 hover:bg-emerald-700'
+                          : 'bg-amber-600 hover:bg-amber-700'
+                      }`}
+                    >
+                      {focusedTicket.isPaused ? (
+                        <>
+                          <Play className="w-3.5 h-3.5" />
+                          <span>{isTogglingPause ? 'Resuming...' : 'Resume Work'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="w-3.5 h-3.5" />
+                          <span>{isTogglingPause ? 'Pausing...' : 'Pause Work'}</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await updateTicketStatusApi(focusedTicket.id, 'RESL', focusedTicket.mode);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold
+                    inline-flex items-center gap-1.5 shadow-sm transition-colors press-fx"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Mark Repair Resolved</span>
+                  </button>
+                </div>
               ) : (
                 <div className="px-3.5 py-2 rounded-xl bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs">
                   <User className="w-4 h-4 text-zinc-500" />

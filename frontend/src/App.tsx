@@ -20,7 +20,7 @@ import { ToastContainer } from './components/common/ToastContainer';
 import { useAppStore } from './store/useAppStore';
 import type { StaffRole, ActiveView } from './store/slices/uiSlice';
 import { resolvePathToView, viewToCanonicalPath, getDefaultHomeForRole } from './utils/routeUtils';
-import { ROLE_ALLOWED_VIEWS, getAllowedViewsForUser } from './utils/permissions';
+import { ROLE_ALLOWED_VIEWS, getAllowedViewsForUser, hasPermission } from './utils/permissions';
 
 export { ROLE_ALLOWED_VIEWS };
 
@@ -108,7 +108,8 @@ export default function App() {
   }, [currentUser]);
 
   useEffect(() => {
-    if (!currentUser || currentUser.role === 'supervisor') return;
+    if (!currentUser) return;
+    if (!hasPermission(currentUser, 'tickets:view') && !hasPermission(currentUser, 'workbench:access')) return;
     fetchQueueApi();
 
     const onFocus = () => {
