@@ -37,10 +37,29 @@ class LocationDepartment(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
-class TaskCategory(Base):
+class TaskCategory(Base, TimestampMixin):
     __tablename__ = "task_categories"
+    __table_args__ = (
+        CheckConstraint(
+            "default_risk IS NULL OR default_risk IN ('Low', 'Medium', 'High', 'Critical')",
+            name="ck_task_categories_default_risk",
+        ),
+        CheckConstraint(
+            "parent_code IS NULL OR parent_code <> code",
+            name="ck_task_categories_not_self_parent",
+        ),
+        Index("ix_task_categories_parent_code", "parent_code"),
+    )
+
     code: Mapped[str] = mapped_column(String(50), primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
+    parent_code: Mapped[str | None] = mapped_column(
+        ForeignKey("task_categories.code", ondelete="RESTRICT"), nullable=True
+    )
+    default_risk: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
 
 
 class TicketCounter(Base):
@@ -380,6 +399,38 @@ class TicketDelegation(Base):
     )
     granted_by_employee_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class TaskCategoryEvent(Base):
+    __tablename__ = "task_category_events"
+    __table_args__ = (
+        Index(
+            "ix_task_category_events_code_created",
+            "category_code",
+            "created_at",
+            "id",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    category_code: Mapped[str] = mapped_column(
+        ForeignKey("task_categories.code", ondelete="CASCADE"), nullable=False
+    )
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    actor_role: Mapped[str] = mapped_column(String(30), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    changes: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+        default=dict,
+        server_default="{}",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False

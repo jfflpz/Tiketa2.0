@@ -21,7 +21,7 @@ async def test_seed_idempotent():
             (Company, 13),
             (Location, 16),
             (Department, 19),
-            (TaskCategory, 14),
+            (TaskCategory, 24),
             (Employee, 1),
         ):
             assert await db.scalar(select(func.count()).select_from(model)) == expected

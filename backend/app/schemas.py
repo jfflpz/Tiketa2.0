@@ -1035,3 +1035,72 @@ class AssetServiceAgeReportResponse(BaseModel):
     limit: int
     summary: AssetServiceAgeSummaryOut
     items: list[AssetServiceAgeItemOut]
+
+
+RiskLevel = Literal["Low", "Medium", "High", "Critical"]
+RiskSource = Literal["explicit", "inherited", "missing"]
+
+
+class CategoryCreate(Input):
+    code: str = Field(min_length=2, max_length=50, pattern=r"^[A-Za-z0-9-]+$")
+    name: str = Field(min_length=2, max_length=100)
+    parent_code: str | None = Field(
+        default=None, min_length=2, max_length=50, pattern=r"^[A-Za-z0-9-]+$"
+    )
+    default_risk: RiskLevel | None = None
+
+    @model_validator(mode="after")
+    def normalize_codes(self):
+        self.code = self.code.upper()
+        if self.parent_code is not None:
+            self.parent_code = self.parent_code.upper()
+        return self
+
+
+class CategoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    parent_code: str | None = Field(
+        default=None, min_length=2, max_length=50, pattern=r"^[A-Za-z0-9-]+$"
+    )
+    default_risk: RiskLevel | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_fields(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one category field must be provided")
+        for req_field in ("name", "is_active"):
+            if req_field in self.model_fields_set and getattr(self, req_field) is None:
+                raise ValueError(f"{req_field} cannot be null")
+        if "parent_code" in self.model_fields_set and self.parent_code is not None:
+            self.parent_code = self.parent_code.upper()
+        return self
+
+
+class CategoryOut(BaseModel):
+    code: str
+    name: str
+    parent_code: str | None = None
+    default_risk: RiskLevel | None = None
+    effective_risk: RiskLevel | None = None
+    risk_source: RiskSource
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class CategoryTreeNodeOut(CategoryOut):
+    children: list[CategoryOut] = []
+
+
+class CategoryEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    category_code: str
+    actor_id: UUID | None = None
+    actor_name: str
+    actor_role: str
+    event_type: str
+    changes: dict
+    created_at: datetime

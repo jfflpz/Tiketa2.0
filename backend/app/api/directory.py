@@ -53,6 +53,7 @@ from app.schemas import (
     UserOut,
     UserUpdate,
 )
+from app.services.categories import build_category_views
 from app.services.directory import employee_view, find_employee, validate_scope
 from app.services.tickets import now
 
@@ -143,7 +144,6 @@ async def dictionaries(
         ("companies", Company),
         ("locations", Location),
         ("departments", Department),
-        ("tasks", TaskCategory),
     ):
         stmt = select(model).order_by(model.code)
         if hasattr(model, "is_active") and not include_inactive:
@@ -159,6 +159,14 @@ async def dictionaries(
             }
             for row in rows
         ]
+
+    task_stmt = select(TaskCategory).order_by(TaskCategory.code)
+    if not include_inactive:
+        task_stmt = task_stmt.where(TaskCategory.is_active.is_(True))
+    task_views = await build_category_views(
+        db, list((await db.scalars(task_stmt)).all())
+    )
+    result["tasks"] = [{"id": None, **v} for v in task_views]
 
     ld_stmt = select(LocationDepartment)
     if not include_inactive:
