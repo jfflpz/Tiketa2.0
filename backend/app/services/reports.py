@@ -321,14 +321,20 @@ def build_report(name, rows, now):
     elif name == "chronic-requestors":
         identities = defaultdict(list)
         for row in rows:
+            req_id = getattr(row, "requester_id", None)
+            emp_id = getattr(row, "employee_id", None)
             key = (
-                str(row.employee_id)
-                if row.employee_id
+                f"req:{req_id}"
+                if req_id
                 else (
-                    row.requester_name.strip().casefold(),
-                    row.company,
-                    row.location,
-                    row.department,
+                    f"emp:{emp_id}"
+                    if emp_id
+                    else (
+                        row.requester_name.strip().casefold(),
+                        row.company,
+                        row.location,
+                        row.department,
+                    )
                 )
             )
             identities[str(key)].append(row)

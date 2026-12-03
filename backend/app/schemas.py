@@ -193,6 +193,10 @@ class TicketInput(Input):
     employee_id: str | None = Field(
         default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
     )
+    requester_id: UUID | None = None
+    actual_requester_employee_id: str | None = Field(
+        default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
+    )
     match_token: str | None = Field(default=None, max_length=1000)
     task_code: str = Field(min_length=1, max_length=50)
     reported_issue_code: str | None = Field(default=None, max_length=50)
@@ -202,6 +206,9 @@ class TicketInput(Input):
 
 class QuickIntakeInput(TicketInput):
     mode: Literal["REM", "SITE"] | None = None
+    reporter_employee_id: str | None = Field(
+        default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
+    )
 
 
 class ServiceRecordUpdate(BaseModel):
@@ -299,6 +306,9 @@ class TicketOut(PublicTicket):
     id: UUID
     employee_id: UUID | None
     employee_id_number: str | None = None
+    requester_id: UUID | None = None
+    reporter_employee_id: UUID | None = None
+    reporter_name: str | None = None
     creator_id: UUID | None
     company_id: UUID
     location_id: UUID
@@ -687,3 +697,26 @@ class CalendarResponse(BaseModel):
     undated_count: int
     assignments: list[CalendarAssignmentOut]
     staff: list[StaffAvailabilityOut]
+
+
+class NonEmployeeRequesterCreate(Input):
+    full_name: str = Field(min_length=2, max_length=150)
+    email: EmailStr | None = Field(default=None, max_length=150)
+    external_ref: str | None = Field(default=None, max_length=80)
+    company_id: UUID
+    location_id: UUID
+    department_id: UUID
+
+
+class RequesterOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    requester_type: Literal["employee", "nonemployee"]
+    employee_record_id: UUID | None = None
+    external_ref: str | None = None
+    full_name: str
+    email: str | None = None
+    company_id: UUID
+    location_id: UUID
+    department_id: UUID
+    is_active: bool

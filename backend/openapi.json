@@ -1531,6 +1531,65 @@
         "title": "Login",
         "type": "object"
       },
+      "NonEmployeeRequesterCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "company_id": {
+            "format": "uuid",
+            "title": "Company Id",
+            "type": "string"
+          },
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "full_name": {
+            "maxLength": 150,
+            "minLength": 2,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "full_name",
+          "company_id",
+          "location_id",
+          "department_id"
+        ],
+        "title": "NonEmployeeRequesterCreate",
+        "type": "object"
+      },
       "PasswordRecoveryConfirm": {
         "additionalProperties": false,
         "properties": {
@@ -1678,6 +1737,19 @@
       "QuickIntakeInput": {
         "additionalProperties": false,
         "properties": {
+          "actual_requester_employee_id": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[0-9]{1,50}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Requester Employee Id"
+          },
           "description": {
             "maxLength": 20000,
             "minLength": 10,
@@ -1747,6 +1819,31 @@
               }
             ],
             "title": "Reported Issue Code"
+          },
+          "reporter_employee_id": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[0-9]{1,50}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporter Employee Id"
+          },
+          "requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Id"
           },
           "task_code": {
             "maxLength": 50,
@@ -2071,6 +2168,91 @@
           "expected_revision"
         ],
         "title": "RepairNoteUpdate",
+        "type": "object"
+      },
+      "RequesterOut": {
+        "properties": {
+          "company_id": {
+            "format": "uuid",
+            "title": "Company Id",
+            "type": "string"
+          },
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "employee_record_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Record Id"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "requester_type": {
+            "enum": [
+              "employee",
+              "nonemployee"
+            ],
+            "title": "Requester Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "requester_type",
+          "full_name",
+          "company_id",
+          "location_id",
+          "department_id",
+          "is_active"
+        ],
+        "title": "RequesterOut",
         "type": "object"
       },
       "RescheduleActionOut": {
@@ -3043,6 +3225,19 @@
       "TicketInput": {
         "additionalProperties": false,
         "properties": {
+          "actual_requester_employee_id": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[0-9]{1,50}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Requester Employee Id"
+          },
           "description": {
             "maxLength": 20000,
             "minLength": 10,
@@ -3097,6 +3292,18 @@
               }
             ],
             "title": "Reported Issue Code"
+          },
+          "requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Id"
           },
           "task_code": {
             "maxLength": 50,
@@ -3331,6 +3538,41 @@
               }
             ],
             "title": "Reported Issue Code"
+          },
+          "reporter_employee_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporter Employee Id"
+          },
+          "reporter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporter Name"
+          },
+          "requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Id"
           },
           "requester_name": {
             "title": "Requester Name",
@@ -6881,6 +7123,153 @@
         "summary": "Report",
         "tags": [
           "Reports"
+        ]
+      }
+    },
+    "/api/v1/requesters": {
+      "get": {
+        "operationId": "list_requesters_api_v1_requesters_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "requester_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "employee",
+                    "nonemployee"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Requester Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RequesterOut"
+                  },
+                  "title": "Response List Requesters Api V1 Requesters Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Requesters",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
+    "/api/v1/requesters/nonemployees": {
+      "post": {
+        "operationId": "register_nonemployee_requester_api_v1_requesters_nonemployees_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NonEmployeeRequesterCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequesterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Register Nonemployee Requester",
+        "tags": [
+          "Directory"
         ]
       }
     },

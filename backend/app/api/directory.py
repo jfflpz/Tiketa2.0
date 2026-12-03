@@ -1,12 +1,12 @@
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, or_, select
 from starlette.concurrency import run_in_threadpool
 
-from app.api.deps import DB, Admin, CurrentUser, require_permission
+from app.api.deps import DB, Admin, CurrentUser, require_permission, require_roles
 from app.core.cache import (
     check_session_cooldown,
     rate_limit,
@@ -21,6 +21,7 @@ from app.models import (
     Location,
     LocationDepartment,
     MaintenancePlan,
+    Requester,
     TaskCategory,
     Ticket,
     User,
@@ -42,7 +43,9 @@ from app.schemas import (
     EmployeeScopeOut,
     LocationDepartmentOut,
     LocationDepartmentUpdate,
+    NonEmployeeRequesterCreate,
     PlanInput,
+    RequesterOut,
     ScopeInput,
     StaffAvailabilityOut,
     StaffRole,
@@ -805,3 +808,56 @@ async def update_company(company_id: UUID, body: CompanyUpdate, db: DB, admin: A
     await db.commit()
     await db.refresh(comp)
     return comp
+
+
+@router.post("/requesters/nonemployees", status_code=201, response_model=RequesterOut)
+async def register_nonemployee_requester(
+    body: NonEmployeeRequesterCreate,
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "admin", "supervisor"))],
+):
+    await validate_scope(db, body.location_id, body.department_id, body.company_id)
+    req = Requester(
+        requester_type="nonemployee",
+        full_name=body.full_name.strip(),
+        email=str(body.email).strip().lower() if body.email else None,
+        external_ref=body.external_ref.strip() if body.external_ref else None,
+        company_id=body.company_id,
+        location_id=body.location_id,
+        department_id=body.department_id,
+        is_active=True,
+        created_by_id=user.id,
+    )
+    db.add(req)
+    await db.commit()
+    await db.refresh(req)
+    return req
+
+
+@router.get("/requesters", response_model=list[RequesterOut])
+async def list_requesters(
+    db: DB,
+    user: CurrentUser,
+    q: str | None = None,
+    requester_type: Literal["employee", "nonemployee"] | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    query = select(Requester).where(Requester.is_active.is_(True))
+    if requester_type:
+        query = query.where(Requester.requester_type == requester_type)
+    if q:
+        clean_q = f"%{q.strip().lower()}%"
+        query = query.where(
+            or_(
+                func.lower(Requester.full_name).like(clean_q),
+                func.lower(Requester.email).like(clean_q),
+            )
+        )
+    return (
+        await db.scalars(
+            query.order_by(Requester.full_name.asc(), Requester.id.asc())
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
