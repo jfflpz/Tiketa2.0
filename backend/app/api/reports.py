@@ -17,6 +17,7 @@ from app.models import (
     Location,
     MaintenancePlan,
     Requester,
+    TaskCategory,
     Ticket,
     User,
 )
@@ -25,12 +26,14 @@ from app.schemas import (
     AssetStatus,
     ChronicRequesterDrilldownResponse,
     ChronicRequesterTicketPage,
+    ClassificationRiskReportResponse,
 )
 from app.services.assets import build_asset_service_age_report
 from app.services.reports import (
     REPORT_COLUMNS,
     build_chronic_requester_drilldown,
     build_chronic_requester_tickets,
+    build_classification_risk_report,
     build_report,
     csv_chunks,
     percentage,
@@ -101,12 +104,14 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
             User.full_name.label("technician"),
             Requester.employee_record_id.label("requester_employee_record_id"),
             Requester.requester_type.label("requester_type"),
+            TaskCategory.parent_code.label("parent_category_code"),
         )
         .join(Company, Ticket.company_id == Company.id)
         .join(Location, Ticket.location_id == Location.id)
         .join(Department, Ticket.department_id == Department.id)
         .outerjoin(User, Ticket.assigned_tech_id == User.id)
         .outerjoin(Requester, Ticket.requester_id == Requester.id)
+        .outerjoin(TaskCategory, Ticket.task_code == TaskCategory.code)
     )
     field = Ticket.date_finished if pms else Ticket.date_started
     query = query.where(field.between(start, end))
@@ -132,6 +137,7 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
             technician=row.technician,
             requester_employee_record_id=row.requester_employee_record_id,
             requester_type=row.requester_type,
+            parent_category_code=row.parent_category_code,
         )
         for row in records
     ]
@@ -371,6 +377,39 @@ async def asset_service_age_report(
         "limit": limit,
         "summary": summary,
         "items": items[offset : offset + limit],
+    }
+
+
+@router.get(
+    "/classification-risk",
+    response_model=ClassificationRiskReportResponse,
+)
+async def classification_risk_report(
+    db: DB,
+    user: Annotated[User, Depends(require_permission("analytics:view"))],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    all_time: bool = False,
+    company_id: UUID | None = None,
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+    risk: Literal["Low", "Medium", "High", "Critical", "unknown"] | None = None,
+    category_code: str | None = None,
+):
+    start, end = await report_window(db, date_from, date_to, all_time)
+    rows = await load_rows(db, start, end, company_id, location_id, department_id)
+    cat_names = {c.code: c.name for c in (await db.scalars(select(TaskCategory))).all()}
+    data = build_classification_risk_report(
+        rows,
+        cat_names,
+        risk_filter=risk,
+        category_code_filter=category_code,
+    )
+    return {
+        "date_from": start,
+        "date_to": end,
+        "all_time": all_time,
+        **data,
     }
 
 

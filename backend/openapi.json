@@ -2591,6 +2591,137 @@
         "title": "ChronicRequesterTicketPage",
         "type": "object"
       },
+      "ClassificationCategoryRow": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "direct_parent_tickets": {
+            "title": "Direct Parent Tickets",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "risk_breakdown": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Risk Breakdown",
+            "type": "object"
+          },
+          "subcategories": {
+            "items": {
+              "$ref": "#/components/schemas/ClassificationSubcategoryRow"
+            },
+            "title": "Subcategories",
+            "type": "array"
+          },
+          "subcategory_tickets": {
+            "title": "Subcategory Tickets",
+            "type": "integer"
+          },
+          "total_tickets": {
+            "title": "Total Tickets",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "total_tickets",
+          "direct_parent_tickets",
+          "subcategory_tickets",
+          "risk_breakdown",
+          "subcategories"
+        ],
+        "title": "ClassificationCategoryRow",
+        "type": "object"
+      },
+      "ClassificationRiskReportResponse": {
+        "properties": {
+          "all_time": {
+            "title": "All Time",
+            "type": "boolean"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/ClassificationCategoryRow"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "overridden_tickets": {
+            "title": "Overridden Tickets",
+            "type": "integer"
+          },
+          "risk_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Risk Totals",
+            "type": "object"
+          },
+          "total_tickets": {
+            "title": "Total Tickets",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "all_time",
+          "total_tickets",
+          "overridden_tickets",
+          "risk_totals",
+          "categories"
+        ],
+        "title": "ClassificationRiskReportResponse",
+        "type": "object"
+      },
+      "ClassificationSubcategoryRow": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "risk_breakdown": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Risk Breakdown",
+            "type": "object"
+          },
+          "total_tickets": {
+            "title": "Total Tickets",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "total_tickets",
+          "risk_breakdown"
+        ],
+        "title": "ClassificationSubcategoryRow",
+        "type": "object"
+      },
       "ClosureInput": {
         "additionalProperties": false,
         "properties": {
@@ -3962,6 +4093,18 @@
             ],
             "title": "Requester Id"
           },
+          "subcategory_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory Code"
+          },
           "task_code": {
             "maxLength": 50,
             "minLength": 1,
@@ -4721,6 +4864,23 @@
             ],
             "title": "Resolution Notes"
           },
+          "resolved_risk": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Low",
+                  "Medium",
+                  "High",
+                  "Critical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Risk"
+          },
           "service_cost": {
             "anyOf": [
               {
@@ -4735,6 +4895,18 @@
               }
             ],
             "title": "Service Cost"
+          },
+          "subcategory_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory Code"
           },
           "task_code": {
             "anyOf": [
@@ -4888,6 +5060,17 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "subcategory_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory Code"
           },
           "task_code": {
             "anyOf": [
@@ -5461,6 +5644,18 @@
             ],
             "title": "Requester Id"
           },
+          "subcategory_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory Code"
+          },
           "task_code": {
             "maxLength": 50,
             "minLength": 1,
@@ -5719,6 +5914,17 @@
             "title": "Month",
             "type": "string"
           },
+          "parent_category_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Category Code"
+          },
           "paused_at": {
             "anyOf": [
               {
@@ -5803,6 +6009,64 @@
               }
             ],
             "title": "Resolved At"
+          },
+          "resolved_risk": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Low",
+                  "Medium",
+                  "High",
+                  "Critical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Risk"
+          },
+          "risk_overridden_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Overridden At"
+          },
+          "risk_overridden_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Overridden By Id"
+          },
+          "risk_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "explicit",
+                  "inherited",
+                  "missing",
+                  "override"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Source"
           },
           "scheduled_date": {
             "anyOf": [
@@ -10262,6 +10526,178 @@
         ]
       }
     },
+    "/api/v1/reports/classification-risk": {
+      "get": {
+        "operationId": "classification_risk_report_api_v1_reports_classification_risk_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "all_time",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "All Time",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "company_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Company Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "location_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Location Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "department_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Low",
+                    "Medium",
+                    "High",
+                    "Critical",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassificationRiskReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Classification Risk Report",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
     "/api/v1/reports/hourly-demand": {
       "get": {
         "description": "Publish hourly repair start demand across 24 ordered bins in Asia/Manila.",
@@ -10900,6 +11336,44 @@
           },
           {
             "in": "query",
+            "name": "task_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Low",
+                    "Medium",
+                    "High",
+                    "Critical"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk"
+            }
+          },
+          {
+            "in": "query",
             "name": "order",
             "required": false,
             "schema": {
@@ -11064,6 +11538,44 @@
                 }
               ],
               "title": "Technician Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "risk",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Low",
+                    "Medium",
+                    "High",
+                    "Critical"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Risk"
             }
           },
           {

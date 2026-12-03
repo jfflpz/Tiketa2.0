@@ -101,6 +101,14 @@ class Ticket(Base, TimestampMixin):
             "service_cost IS NULL OR service_cost >= 0",
             name="ck_tickets_service_cost",
         ),
+        CheckConstraint(
+            "resolved_risk IS NULL OR resolved_risk IN ('Low', 'Medium', 'High', 'Critical')",
+            name="ck_tickets_resolved_risk",
+        ),
+        CheckConstraint(
+            "risk_source IS NULL OR risk_source IN ('explicit', 'inherited', 'missing', 'override')",
+            name="ck_tickets_risk_source",
+        ),
         ForeignKeyConstraint(
             ["location_id", "department_id"],
             ["location_departments.location_id", "location_departments.department_id"],
@@ -110,6 +118,7 @@ class Ticket(Base, TimestampMixin):
         Index("ix_tickets_task_finished", "task_code", "date_finished"),
         Index("ix_tickets_requester_id", "requester_id"),
         Index("ix_tickets_asset_id", "asset_id"),
+        Index("ix_tickets_resolved_risk", "resolved_risk"),
         Index(
             "ix_tickets_auto_close_pending",
             "auto_close_at",
@@ -185,6 +194,14 @@ class Ticket(Base, TimestampMixin):
         ForeignKey("assets.id", ondelete="SET NULL"), nullable=True
     )
     service_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    resolved_risk: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    risk_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    risk_overridden_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    risk_overridden_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class TicketTechnician(Base):

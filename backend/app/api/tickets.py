@@ -62,6 +62,12 @@ from app.schemas import (
 )
 from app.services import mail
 from app.services.assets import validate_ticket_asset
+from app.services.categories import (
+    enrich_ticket_views,
+    expand_category_filter_codes,
+    resolve_category_risk,
+    validate_ticket_classification,
+)
 from app.services.tickets import (
     build_delegation_out,
     claim,
@@ -193,8 +199,8 @@ async def public_submit(body: TicketInput, request: Request, db: DB):
 
 @router.post("/quick-intake", status_code=201, response_model=TicketOut)
 async def quick_intake(body: QuickIntakeInput, db: DB, user: CurrentUser):
-
-    return ticket_view(await submit(db, body, user.id))
+    v = ticket_view(await submit(db, body, user.id))
+    return (await enrich_ticket_views(db, [v]))[0]
 
 
 @router.get("/track/{code}", response_model=PublicTicket)
@@ -496,6 +502,7 @@ async def verify_access(
         delegation_id=delegation_id_str,
     )
 
+    await enrich_ticket_views(db, [v])
     return TicketVerifyAccessOut(
         authorized=True,
         access_token=access_token,
@@ -512,6 +519,8 @@ async def queue(
     status: Literal["OPEN", "PROG", "RESL", "CLSD", "ALL"] | None = None,
     technician_id: UUID | None = None,
     location_id: UUID | None = None,
+    task_code: str | None = None,
+    risk: Literal["Low", "Medium", "High", "Critical"] | None = None,
     order: Literal["asc", "desc"] = "desc",
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=2500),
@@ -534,7 +543,11 @@ async def queue(
 
     loc_key = str(location_id) if location_id else "NONE"
 
-    key = f"queue:{version}:{status_key}:{tech_key}:{loc_key}:{order}:{offset}:{limit}"
+    task_key = task_code.strip().upper() if task_code else "NONE"
+
+    risk_key = risk or "NONE"
+
+    key = f"queue:{version}:{status_key}:{tech_key}:{loc_key}:{task_key}:{risk_key}:{order}:{offset}:{limit}"
 
     cached = await cache.get(key)
 
@@ -557,6 +570,13 @@ async def queue(
 
     if location_id:
         query = query.where(Ticket.location_id == location_id)
+
+    if task_code:
+        filter_codes = await expand_category_filter_codes(db, task_code)
+        query = query.where(Ticket.task_code.in_(filter_codes))
+
+    if risk:
+        query = query.where(Ticket.resolved_risk == risk)
 
     priority_rank = case(
         (Ticket.task_code.in_(["SRV-ASSESS"]), 1),
@@ -611,6 +631,7 @@ async def queue(
 
         rows.append(v)
 
+    await enrich_ticket_views(db, rows)
     payload = queue_adapter.dump_json(queue_adapter.validate_python(rows)).decode()
 
     await cache.set(key, encrypt(payload), ex=5)
@@ -628,6 +649,8 @@ async def ticket_history(
     limit: int = Query(50, ge=1, le=2500),
     location_id: UUID | None = None,
     technician_id: UUID | None = None,
+    task_code: str | None = None,
+    risk: Literal["Low", "Medium", "High", "Critical"] | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
 ):
@@ -669,12 +692,18 @@ async def ticket_history(
     if location_id:
         query = query.where(Ticket.location_id == location_id)
 
+    if task_code:
+        filter_codes = await expand_category_filter_codes(db, task_code)
+        query = query.where(Ticket.task_code.in_(filter_codes))
+
+    if risk:
+        query = query.where(Ticket.resolved_risk == risk)
+
     if date_from:
         query = query.where(Ticket.date_started >= date_from)
 
     if date_to:
         query = query.where(Ticket.date_started <= date_to)
-
     if order == "desc":
         query = query.order_by(Ticket.created_at.desc(), Ticket.id.desc())
 
@@ -715,7 +744,7 @@ async def ticket_history(
 
         rows.append(v)
 
-    return rows
+    return await enrich_ticket_views(db, rows)
 
 
 @router.get("/job-logs/export")
@@ -900,7 +929,7 @@ async def detail(ticket_id: UUID, db: DB, user: CurrentUser):
     if tech_name:
         v["technician_name"] = tech_name
 
-    return v
+    return (await enrich_ticket_views(db, [v]))[0]
 
 
 @router.get("/{ticket_id}/activity", response_model=TicketActivityPage)
@@ -1070,17 +1099,44 @@ async def update_service_record(
             "Only the assigned technician, supervisor, or administrator may update the service record",
         )
 
+    if "resolved_risk" in body.model_fields_set and user.role == "intern":
+        raise HTTPException(403, "Intern role cannot override ticket risk")
+
     changes: dict = {}
 
-    if "task_code" in body.model_fields_set:
-        cat = await db.get(TaskCategory, body.task_code)
-
-        if not cat:
-            raise HTTPException(422, "Invalid task category code")
-
-        if row.task_code != body.task_code:
-            changes["task_code"] = {"from": row.task_code, "to": body.task_code}
-        row.task_code = body.task_code
+    if (
+        "task_code" in body.model_fields_set
+        or "subcategory_code" in body.model_fields_set
+    ):
+        base_code = (
+            body.task_code
+            if "task_code" in body.model_fields_set and body.task_code
+            else row.task_code
+        )
+        sub_code = (
+            body.subcategory_code
+            if "subcategory_code" in body.model_fields_set
+            else None
+        )
+        selected_cat, parent_cat = await validate_ticket_classification(
+            db,
+            task_code=base_code,
+            subcategory_code=sub_code,
+            is_public=False,
+        )
+        if row.task_code != selected_cat.code:
+            changes["task_code"] = {"from": row.task_code, "to": selected_cat.code}
+        row.task_code = selected_cat.code
+        if (
+            "resolved_risk" not in body.model_fields_set
+            and row.risk_source != "override"
+        ):
+            new_risk, new_src = resolve_category_risk(selected_cat, parent_cat)
+            if row.resolved_risk != new_risk or row.risk_source != new_src:
+                changes["resolved_risk"] = {"from": row.resolved_risk, "to": new_risk}
+                changes["risk_source"] = {"from": row.risk_source, "to": new_src}
+            row.resolved_risk = new_risk
+            row.risk_source = new_src
 
     if "diagnosis" in body.model_fields_set:
         row.diagnosis_enc = encrypt(body.diagnosis) if body.diagnosis else None
@@ -1170,6 +1226,40 @@ async def update_service_record(
         row.service_cost = body.service_cost
 
     event_time = now()
+    if "resolved_risk" in body.model_fields_set:
+        if body.resolved_risk is not None:
+            if row.resolved_risk != body.resolved_risk or row.risk_source != "override":
+                changes["resolved_risk"] = {
+                    "from": row.resolved_risk,
+                    "to": body.resolved_risk,
+                }
+                changes["risk_source"] = {"from": row.risk_source, "to": "override"}
+            row.resolved_risk = body.resolved_risk
+            row.risk_source = "override"
+            row.risk_overridden_by_id = user.id
+            row.risk_overridden_at = event_time
+        else:
+            cur_cat = await db.get(TaskCategory, row.task_code)
+            cur_parent = (
+                await db.get(TaskCategory, cur_cat.parent_code)
+                if cur_cat and cur_cat.parent_code
+                else None
+            )
+            default_risk, default_src = (
+                resolve_category_risk(cur_cat, cur_parent)
+                if cur_cat
+                else (None, "missing")
+            )
+            if row.resolved_risk != default_risk or row.risk_source != default_src:
+                changes["resolved_risk"] = {
+                    "from": row.resolved_risk,
+                    "to": default_risk,
+                }
+                changes["risk_source"] = {"from": row.risk_source, "to": default_src}
+            row.resolved_risk = default_risk
+            row.risk_source = default_src
+            row.risk_overridden_by_id = None
+            row.risk_overridden_at = None
     row.updated_at = event_time
     if changes:
         record_ticket_event(
@@ -1454,19 +1544,24 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
     else:
         raise HTTPException(409, "Invalid status transition")
 
-    if body.task_code:
+    if body.task_code or body.subcategory_code:
         if row.assigned_tech_id and row.assigned_tech_id != user.id:
             raise HTTPException(
                 403,
                 "Only the assigned technician may modify task classification",
             )
 
-        cat = await db.get(TaskCategory, body.task_code)
-
-        if not cat:
-            raise HTTPException(422, "Invalid task category code")
-
-        row.task_code = body.task_code
+        selected_cat, parent_cat = await validate_ticket_classification(
+            db,
+            task_code=body.task_code or row.task_code,
+            subcategory_code=body.subcategory_code,
+            is_public=False,
+        )
+        row.task_code = selected_cat.code
+        if row.risk_source != "override":
+            row.resolved_risk, row.risk_source = resolve_category_risk(
+                selected_cat, parent_cat
+            )
 
     if not (prev_status == "OPEN" and row.status == "PROG"):
         status_changes: dict = {}
