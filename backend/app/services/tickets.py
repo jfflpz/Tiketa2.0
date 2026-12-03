@@ -25,6 +25,7 @@ from app.models import (
     TicketWorkInterval,
     User,
 )
+from app.services.assets import validate_ticket_asset
 from app.services.directory import find_employee
 
 PUBLIC_KIOSK_ISSUES = {
@@ -208,6 +209,12 @@ async def submit(db, body, creator_id=None, session_id=None):
                     422, f"Invalid reported issue code: {reported_issue}"
                 )
 
+    linked_asset = None
+    if getattr(body, "asset_id", None):
+        linked_asset = await validate_ticket_asset(
+            db, body.asset_id, company_id=target_requester.company_id
+        )
+
     contact_email = (
         target_employee.email
         if target_employee
@@ -229,6 +236,7 @@ async def submit(db, body, creator_id=None, session_id=None):
         reported_issue_code=reported_issue,
         task_code=body.task_code,
         description_enc=encrypt(body.description),
+        asset_id=linked_asset.id if linked_asset else None,
         mode=getattr(body, "mode", None) if creator_id else None,
         date_started=day,
         month=day.strftime("%B %Y"),
@@ -241,6 +249,12 @@ async def submit(db, body, creator_id=None, session_id=None):
         if obs and obs.ticket_id is None:
             obs.ticket_id = row.id
     actor = await db.get(User, creator_id) if creator_id else None
+    created_changes: dict = {
+        "status": {"from": None, "to": "OPEN"},
+        "task_code": {"from": None, "to": row.task_code},
+    }
+    if linked_asset:
+        created_changes["asset_id"] = {"from": None, "to": str(linked_asset.id)}
     record_ticket_event(
         db,
         ticket_id=row.id,
@@ -248,10 +262,7 @@ async def submit(db, body, creator_id=None, session_id=None):
         actor_id=creator_id,
         actor_name=actor.full_name if actor else (reporter_name or row.requester_name),
         actor_role=actor.role if actor else "employee",
-        changes={
-            "status": {"from": None, "to": "OPEN"},
-            "task_code": {"from": None, "to": row.task_code},
-        },
+        changes=created_changes,
         at=row.created_at or now(),
     )
     await db.commit()
@@ -433,6 +444,8 @@ def ticket_view(row, employee_id_number: str | None = None):
         "confirmed_by_employee_id",
         "confirmed_by_name",
         "confirmed_via_delegation_id",
+        "asset_id",
+        "service_cost",
     )
     result = {key: getattr(row, key, None) for key in fields}
     result["employee_id_number"] = employee_id_number

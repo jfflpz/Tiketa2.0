@@ -61,6 +61,7 @@ from app.schemas import (
     TicketVerifyAccessOut,
 )
 from app.services import mail
+from app.services.assets import validate_ticket_asset
 from app.services.tickets import (
     build_delegation_out,
     claim,
@@ -1147,6 +1148,26 @@ async def update_service_record(
         if row.requester_name != new_req_name:
             changes["requester_name"] = {"from": row.requester_name, "to": new_req_name}
         row.requester_name = new_req_name
+
+    if "asset_id" in body.model_fields_set:
+        if body.asset_id is not None:
+            await validate_ticket_asset(db, body.asset_id, company_id=row.company_id)
+        if row.asset_id != body.asset_id:
+            changes["asset_id"] = {
+                "from": str(row.asset_id) if row.asset_id else None,
+                "to": str(body.asset_id) if body.asset_id else None,
+            }
+        row.asset_id = body.asset_id
+    elif "company_id" in body.model_fields_set and row.asset_id is not None:
+        await validate_ticket_asset(db, row.asset_id, company_id=row.company_id)
+
+    if "service_cost" in body.model_fields_set:
+        if row.service_cost != body.service_cost:
+            changes["service_cost"] = {
+                "from": str(row.service_cost) if row.service_cost is not None else None,
+                "to": str(body.service_cost) if body.service_cost is not None else None,
+            }
+        row.service_cost = body.service_cost
 
     event_time = now()
     row.updated_at = event_time
