@@ -341,6 +341,9 @@ class TicketOut(PublicTicket):
     auto_close_at: datetime | None = None
     closure_reason: str | None = None
     scheduled_date: date | None = None
+    confirmed_by_employee_id: UUID | None = None
+    confirmed_by_name: str | None = None
+    confirmed_via_delegation_id: UUID | None = None
 
 
 class PauseInput(Input):
@@ -720,3 +723,37 @@ class RequesterOut(BaseModel):
     location_id: UUID
     department_id: UUID
     is_active: bool
+
+
+class DelegationCreate(Input):
+    delegate_employee_id: UUID | None = None
+    delegate_employee_number: str | None = Field(default=None, max_length=50)
+    can_track: bool = True
+    can_confirm: bool = False
+    expires_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_delegation(self):
+        if not self.delegate_employee_id and not self.delegate_employee_number:
+            raise ValueError(
+                "delegate_employee_id or delegate_employee_number is required"
+            )
+        if not self.can_track and not self.can_confirm:
+            raise ValueError("At least one of can_track or can_confirm must be true")
+        return self
+
+
+class DelegationOut(BaseModel):
+    id: UUID
+    ticket_id: UUID
+    requester_id: UUID | None = None
+    delegate_employee_id: UUID
+    delegate_employee_number: str | None = None
+    delegate_name: str | None = None
+    can_track: bool
+    can_confirm: bool
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+    granted_by_user_id: UUID | None = None
+    granted_by_employee_id: UUID | None = None
+    created_at: datetime

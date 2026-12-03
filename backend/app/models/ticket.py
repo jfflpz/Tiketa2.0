@@ -144,6 +144,19 @@ class Ticket(Base, TimestampMixin):
     )
     closure_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
     scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    confirmed_by_employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+    confirmed_by_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    confirmed_via_delegation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "ticket_delegations.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="tickets_confirmed_via_delegation_id_fkey",
+        ),
+        nullable=True,
+    )
 
 
 class TicketTechnician(Base):
@@ -307,6 +320,58 @@ class RescheduleRequest(Base):
         DateTime(timezone=True), nullable=True
     )
     decision_note: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class TicketDelegation(Base):
+    __tablename__ = "ticket_delegations"
+    __table_args__ = (
+        CheckConstraint(
+            "can_track = true OR can_confirm = true",
+            name="ck_ticket_delegations_permission",
+        ),
+        Index(
+            "ix_ticket_delegations_ticket_delegate",
+            "ticket_id",
+            "delegate_employee_id",
+        ),
+        Index(
+            "ix_ticket_delegations_delegate",
+            "delegate_employee_id",
+            "revoked_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requesters.id", ondelete="SET NULL"), nullable=True
+    )
+    delegate_employee_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    can_track: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    can_confirm: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    granted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    granted_by_employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

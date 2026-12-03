@@ -1,5 +1,8 @@
+import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -16,6 +19,7 @@ from app.models import (
     TaskCategory,
     Ticket,
     TicketCounter,
+    TicketDelegation,
     TicketEvent,
     TicketTechnician,
     TicketWorkInterval,
@@ -426,6 +430,9 @@ def ticket_view(row, employee_id_number: str | None = None):
         "auto_close_at",
         "closure_reason",
         "scheduled_date",
+        "confirmed_by_employee_id",
+        "confirmed_by_name",
+        "confirmed_via_delegation_id",
     )
     result = {key: getattr(row, key, None) for key in fields}
     result["employee_id_number"] = employee_id_number
@@ -462,3 +469,244 @@ def ticket_view(row, employee_id_number: str | None = None):
         )
     )
     return result
+
+
+def delegation_is_active(
+    delegation: TicketDelegation, at: datetime | None = None
+) -> bool:
+    check_at = at or now()
+    return delegation.revoked_at is None and (
+        delegation.expires_at is None or delegation.expires_at > check_at
+    )
+
+
+async def get_active_employee_by_number(db, employee_number: str) -> Employee | None:
+    clean = employee_number.strip()
+    if not clean:
+        return None
+    return await db.scalar(
+        select(Employee).where(
+            Employee.employee_id == clean,
+            Employee.is_active.is_(True),
+        )
+    )
+
+
+def _check_delegation_capability(
+    delegation: TicketDelegation,
+    action: Literal["track", "comment", "reopen", "confirm"],
+) -> None:
+    if action == "track" and not (delegation.can_track or delegation.can_confirm):
+        raise HTTPException(403, "Delegation does not permit ticket access")
+    if action == "comment" and not delegation.can_track:
+        raise HTTPException(403, "Delegation does not permit ticket conversation")
+    if action in ("reopen", "confirm") and not delegation.can_confirm:
+        raise HTTPException(403, "Delegation does not permit confirmation or reopening")
+
+
+async def resolve_match_access(
+    db,
+    ticket: Ticket,
+    employee_number: str,
+    *,
+    action: Literal["track", "comment", "reopen", "confirm"],
+) -> tuple[Employee, TicketDelegation | None]:
+    """Resolve verified employee access as ticket owner or explicit active delegate."""
+    emp = await get_active_employee_by_number(db, employee_number)
+    if not emp:
+        raise HTTPException(
+            403,
+            "Registered Email & Employee ID does not match the ticket requester",
+        )
+    if ticket.employee_id and emp.id == ticket.employee_id:
+        return emp, None
+
+    delegations = (
+        await db.scalars(
+            select(TicketDelegation)
+            .where(
+                TicketDelegation.ticket_id == ticket.id,
+                TicketDelegation.delegate_employee_id == emp.id,
+            )
+            .order_by(TicketDelegation.created_at.desc(), TicketDelegation.id.desc())
+        )
+    ).all()
+    active = next((d for d in delegations if delegation_is_active(d)), None)
+    if not active:
+        if delegations:
+            raise HTTPException(
+                403, "Delegated ticket access has been revoked or expired"
+            )
+        raise HTTPException(
+            403,
+            "Registered Email & Employee ID does not match the ticket requester",
+        )
+    _check_delegation_capability(active, action)
+    return emp, active
+
+
+async def resolve_ticket_access_claims(
+    db,
+    ticket: Ticket,
+    emp_claims: dict,
+    *,
+    action: Literal["comment", "reopen", "confirm"],
+) -> tuple[Employee | None, TicketDelegation | None]:
+    """Validate employee_ticket_access or employee_match claims for ticket actions."""
+    claim_type = emp_claims.get("type")
+    if claim_type == "employee_ticket_access":
+        if action == "comment" and emp_claims.get("scope") == "ticket_closure":
+            raise HTTPException(
+                403, "Closure-scoped credentials cannot be used for conversation"
+            )
+        if emp_claims.get("sub") != str(ticket.id):
+            raise HTTPException(403, "Ticket-scoped token cannot access other tickets")
+        if action == "reopen":
+            if not emp_claims.get("can_reopen"):
+                raise HTTPException(403, "Token lacks reopening capability")
+            if ticket.status == "RESL":
+                if (
+                    ticket.closure_token_expires_at
+                    and now() > ticket.closure_token_expires_at
+                ) or (
+                    not ticket.closure_token_expires_at
+                    and ticket.resolved_at
+                    and (now() - ticket.resolved_at > timedelta(hours=72))
+                ):
+                    raise HTTPException(
+                        410, "Verification credentials have expired (72-hour window)"
+                    )
+            if emp_claims.get("closure_hash") and (
+                not ticket.closure_token_hash
+                or not secrets.compare_digest(
+                    ticket.closure_token_hash, emp_claims["closure_hash"]
+                )
+            ):
+                raise HTTPException(
+                    401,
+                    "Verification credentials have been rotated; please use the newly reissued link",
+                )
+        if action == "confirm":
+            if emp_claims.get("can_close") is not True or emp_claims.get(
+                "scope"
+            ) not in ("ticket_closure", "delegated_ticket_access"):
+                raise HTTPException(400, "Invalid or consumed closure token")
+            has_delegation = bool(emp_claims.get("delegation_id"))
+            if not has_delegation:
+                if not ticket.closure_token_hash or not secrets.compare_digest(
+                    ticket.closure_token_hash, emp_claims.get("closure_hash") or ""
+                ):
+                    raise HTTPException(
+                        401,
+                        "Closure credentials have been rotated; please use the newly reissued link",
+                    )
+            elif emp_claims.get("closure_hash") and (
+                not ticket.closure_token_hash
+                or not secrets.compare_digest(
+                    ticket.closure_token_hash, emp_claims["closure_hash"]
+                )
+            ):
+                raise HTTPException(
+                    401,
+                    "Closure credentials have been rotated; please use the newly reissued link",
+                )
+
+        delegation_id_str = emp_claims.get("delegation_id")
+        if delegation_id_str:
+            try:
+                del_uuid = UUID(str(delegation_id_str))
+            except ValueError as exc:
+                raise HTTPException(403, "Invalid delegation reference") from exc
+            delegation = await db.get(TicketDelegation, del_uuid)
+            if (
+                not delegation
+                or delegation.ticket_id != ticket.id
+                or not delegation_is_active(delegation)
+            ):
+                raise HTTPException(
+                    403, "Delegated ticket access has been revoked or expired"
+                )
+            delegate_emp = await db.get(Employee, delegation.delegate_employee_id)
+            if not delegate_emp or not delegate_emp.is_active:
+                raise HTTPException(403, "Delegate employee is inactive")
+            _check_delegation_capability(delegation, action)
+            return delegate_emp, delegation
+
+        emp_num = (emp_claims.get("employee_id") or "").strip()
+        owner_emp = (
+            await get_active_employee_by_number(db, emp_num) if emp_num else None
+        )
+        return owner_emp, None
+
+    if claim_type == "employee_match":
+        emp, delegation = await resolve_match_access(
+            db, ticket, emp_claims.get("employee_id") or "", action=action
+        )
+        if action == "confirm" and delegation is None:
+            raise HTTPException(400, "Invalid or consumed closure token")
+        return emp, delegation
+
+    raise HTTPException(403, "Unauthorized ticket access")
+
+
+async def require_delegation_manager(
+    db,
+    ticket: Ticket,
+    staff_user: User | None,
+    emp_claims: dict | None,
+) -> Employee | None:
+    """Allow IT/admin or verified requester owner (never delegates or interns/supervisors) to manage delegations."""
+    if staff_user:
+        if staff_user.role not in ("it", "admin"):
+            raise HTTPException(
+                403,
+                "Only IT staff, administrators, or the verified requester may manage delegations",
+            )
+        return None
+
+    if not emp_claims:
+        raise HTTPException(401, "Authentication required to manage delegations")
+
+    if not ticket.employee_id:
+        raise HTTPException(
+            403, "Staff authorization required to manage delegations for this ticket"
+        )
+
+    owner_emp = await db.get(Employee, ticket.employee_id)
+    if not owner_emp or not owner_emp.is_active:
+        raise HTTPException(403, "Ticket requester is inactive")
+
+    claim_type = emp_claims.get("type")
+    if claim_type == "employee_match":
+        if emp_claims.get("employee_id") == owner_emp.employee_id:
+            return owner_emp
+    elif claim_type == "employee_ticket_access":
+        if (
+            emp_claims.get("sub") == str(ticket.id)
+            and not emp_claims.get("delegation_id")
+            and emp_claims.get("scope") != "ticket_closure"
+            and emp_claims.get("employee_id") == owner_emp.employee_id
+        ):
+            return owner_emp
+
+    raise HTTPException(403, "Not authorized to manage delegations for this ticket")
+
+
+def build_delegation_out(
+    delegation: TicketDelegation, delegate_emp: Employee | None
+) -> dict:
+    return {
+        "id": delegation.id,
+        "ticket_id": delegation.ticket_id,
+        "requester_id": delegation.requester_id,
+        "delegate_employee_id": delegation.delegate_employee_id,
+        "delegate_employee_number": delegate_emp.employee_id if delegate_emp else None,
+        "delegate_name": delegate_emp.full_name if delegate_emp else None,
+        "can_track": delegation.can_track,
+        "can_confirm": delegation.can_confirm,
+        "expires_at": delegation.expires_at,
+        "revoked_at": delegation.revoked_at,
+        "granted_by_user_id": delegation.granted_by_user_id,
+        "granted_by_employee_id": delegation.granted_by_employee_id,
+        "created_at": delegation.created_at,
+    }
