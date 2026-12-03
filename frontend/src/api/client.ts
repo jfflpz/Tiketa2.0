@@ -5,6 +5,12 @@ import { readableError } from '../utils/errorMessages';
 import type { SupportMode, TicketStatus } from '../types/ticket';
 import { getOrCreateKioskSessionId } from '../utils/session';
 import { AccountRequest, AvailabilityStatus, StaffAvailabilityItem } from '../types/team';
+import type {
+    CalendarResponse,
+    RescheduleActionResult,
+    RescheduleRequestItem,
+    RescheduleStatus,
+} from '../types/calendar';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
@@ -242,6 +248,7 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     closure_reason?: string | null;
     auto_closed_at?: string | null;
     confirmed_by?: string | null;
+    scheduled_date?: string | null;
 }
 
 export interface TicketCommentItem {
@@ -995,6 +1002,46 @@ export const usersApi = {
         }
     ): Promise<BackendUser> => {
         const res = await apiClient.patch<BackendUser>(`/users/${userId}/availability`, payload);
+        return res.data;
+    },
+};
+
+export const calendarApi = {
+    getCalendar: async (params: {
+        date_from: string;
+        date_to: string;
+        include_undated?: boolean;
+    }): Promise<CalendarResponse> => {
+        const res = await apiClient.get<CalendarResponse>('/calendar', { params });
+        return res.data;
+    },
+    rescheduleAssignment: async (
+        ticketId: string,
+        payload: { proposed_date: string; reason?: string | null }
+    ): Promise<RescheduleActionResult> => {
+        const res = await apiClient.post<RescheduleActionResult>(
+            `/calendar/assignments/${ticketId}/reschedule`,
+            payload
+        );
+        return res.data;
+    },
+    listRescheduleRequests: async (
+        status?: RescheduleStatus
+    ): Promise<RescheduleRequestItem[]> => {
+        const res = await apiClient.get<RescheduleRequestItem[]>(
+            '/calendar/reschedule-requests',
+            { params: status ? { status } : undefined }
+        );
+        return res.data;
+    },
+    decideRescheduleRequest: async (
+        requestId: string,
+        payload: { decision: 'approve' | 'reject'; note?: string | null }
+    ): Promise<RescheduleRequestItem> => {
+        const res = await apiClient.post<RescheduleRequestItem>(
+            `/calendar/reschedule-requests/${requestId}/decision`,
+            payload
+        );
         return res.data;
     },
 };

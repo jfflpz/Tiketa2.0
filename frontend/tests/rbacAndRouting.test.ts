@@ -22,6 +22,7 @@ describe('Route Utils & Canonical Paths', () => {
       'overview',
       'tickets',
       'workbench',
+      'calendar',
       'notes',
       'joblogs',
       'terminals',
@@ -45,9 +46,9 @@ describe('Route Utils & Canonical Paths', () => {
 });
 
 describe('Role-Based Access Control (RBAC) Matrix', () => {
-  it('intern has access ONLY to overview, workbench, notes, joblogs', () => {
+  it('intern has access ONLY to overview, workbench, calendar, notes, joblogs', () => {
     const allowed = ROLE_ALLOWED_VIEWS.intern;
-    expect(allowed).toEqual(['overview', 'workbench', 'notes', 'joblogs']);
+    expect(allowed).toEqual(['overview', 'workbench', 'calendar', 'notes', 'joblogs']);
     expect(allowed).not.toContain('tickets');
     expect(allowed).not.toContain('terminals');
     expect(allowed).not.toContain('analytics');
@@ -57,7 +58,7 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
 
   it('it role has access to operational fleet views', () => {
     const allowed = ROLE_ALLOWED_VIEWS.it;
-    expect(allowed).toEqual(['overview', 'tickets', 'workbench', 'notes', 'joblogs', 'terminals']);
+    expect(allowed).toEqual(['overview', 'tickets', 'workbench', 'calendar', 'notes', 'joblogs', 'terminals']);
     expect(allowed).toContain('tickets');
     expect(allowed).toContain('terminals');
     expect(allowed).not.toContain('analytics');
@@ -65,22 +66,23 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     expect(allowed).not.toContain('team');
   });
 
-  it('supervisor role has access to analytics, governance, and read-only tickets views without workbench', () => {
+  it('supervisor role has access to analytics, governance, calendar, and read-only tickets views without workbench', () => {
     const allowed = ROLE_ALLOWED_VIEWS.supervisor;
-    expect(allowed).toEqual(['tickets', 'analytics', 'reports', 'team', 'joblogs', 'terminals']);
+    expect(allowed).toEqual(['tickets', 'calendar', 'analytics', 'reports', 'team', 'joblogs', 'terminals']);
     expect(allowed).not.toContain('overview');
     expect(allowed).toContain('tickets');
     expect(allowed).not.toContain('workbench');
     expect(allowed).toContain('terminals');
   });
 
-  it('admin role has full access to all 9 views without omission', () => {
+  it('admin role has full access to all 10 views without omission', () => {
     const allowed = ROLE_ALLOWED_VIEWS.admin;
-    expect(allowed).toHaveLength(9);
+    expect(allowed).toHaveLength(10);
     expect(allowed).toEqual([
       'overview',
       'tickets',
       'workbench',
+      'calendar',
       'notes',
       'joblogs',
       'terminals',
@@ -98,7 +100,7 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     };
     expect(getEffectivePermissions(partTimer)).toEqual(['workbench:access', 'notes:view']);
     expect(hasPermission(partTimer, 'tickets:claim')).toBe(false);
-    expect(getAllowedViewsForUser(partTimer)).toEqual(['overview', 'workbench', 'joblogs', 'notes']);
+    expect(getAllowedViewsForUser(partTimer)).toEqual(['calendar', 'overview', 'workbench', 'joblogs', 'notes']);
 
     const promotedIntern = {
       role: 'intern' as const,

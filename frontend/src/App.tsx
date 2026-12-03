@@ -10,6 +10,7 @@ const JobLogSheetView = lazy(() => import('./features/joblogs/JobLogSheetView').
 const TerminalHubsView = lazy(() => import('./features/terminals/TerminalHubsView').then(m => ({ default: m.TerminalHubsView })));
 const TeamWorkbenchView = lazy(() => import('./features/workbench/TeamWorkbenchView').then(m => ({ default: m.TeamWorkbenchView })));
 const StandardizedReportsView = lazy(() => import('./features/reports/StandardizedReportsView').then(m => ({ default: m.StandardizedReportsView })));
+const SharedCalendarView = lazy(() => import('./features/calendar/SharedCalendarView').then(m => ({ default: m.SharedCalendarView })));
 import { EmployeeTicketScreen } from './features/kiosk/EmployeeTicketScreen';
 import { StaffLoginModal } from './features/auth/StaffLoginModal';
 import { LogoutConfirmationModal } from './features/auth/LogoutConfirmationModal';
@@ -185,6 +186,7 @@ export default function App() {
               {resolvedView === 'overview' && <ITOverviewDashboard />}
               {resolvedView === 'tickets' && <TicketListsView />}
               {resolvedView === 'workbench' && <ITWorkbenchBoardView />}
+              {resolvedView === 'calendar' && <SharedCalendarView />}
               {resolvedView === 'notes' && <RepairNotesLibraryView />}
               {resolvedView === 'joblogs' && <JobLogSheetView />}
               {resolvedView === 'terminals' && <TerminalHubsView />}

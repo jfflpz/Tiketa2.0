@@ -29,13 +29,14 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, string[]> = {
 };
 
 export const ROLE_ALLOWED_VIEWS: Record<StaffRole, ActiveView[]> = {
-  intern: ['overview', 'workbench', 'notes', 'joblogs'],
-  it: ['overview', 'tickets', 'workbench', 'notes', 'joblogs', 'terminals'],
-  supervisor: ['tickets', 'analytics', 'reports', 'team', 'joblogs', 'terminals'],
+  intern: ['overview', 'workbench', 'calendar', 'notes', 'joblogs'],
+  it: ['overview', 'tickets', 'workbench', 'calendar', 'notes', 'joblogs', 'terminals'],
+  supervisor: ['tickets', 'calendar', 'analytics', 'reports', 'team', 'joblogs', 'terminals'],
   admin: [
     'overview',
     'tickets',
     'workbench',
+    'calendar',
     'notes',
     'joblogs',
     'terminals',
@@ -95,7 +96,7 @@ export function getAllowedViewsForUser(
   }
 
   const perms = getEffectivePermissions(user);
-  const viewSet = new Set<ActiveView>();
+  const viewSet = new Set<ActiveView>(['calendar']);
   for (const perm of perms) {
     const views = PERMISSION_TO_VIEWS[perm];
     if (views) {
