@@ -23,14 +23,15 @@ return n
 """
 
 SESSION_MATCHING_STATE = """
-local session_id = KEYS[1]
+local bucket_id = KEYS[1]
 local is_mismatch = tonumber(ARGV[1])
+local threshold = tonumber(ARGV[2]) or 3
 
 local time = redis.call('TIME')
 local now = tonumber(time[1])
 
-local cooldown_key = 'kiosk:session:' .. session_id .. ':cooldown_until'
-local mismatch_key = 'kiosk:session:' .. session_id .. ':mismatches'
+local cooldown_key = 'kiosk:session:' .. bucket_id .. ':cooldown_until'
+local mismatch_key = 'kiosk:session:' .. bucket_id .. ':mismatches'
 
 local cooldown_until = tonumber(redis.call('GET', cooldown_key) or 0)
 if now < cooldown_until then
@@ -51,7 +52,7 @@ if count == 1 then
     redis.call('EXPIRE', mismatch_key, 900)
 end
 
-if count >= 3 then
+if count >= threshold then
     local duration = 900
     redis.call('SETEX', cooldown_key, duration, now + duration)
     redis.call('DEL', mismatch_key)
@@ -74,40 +75,47 @@ async def rate_limit(key: str, limit: int, seconds: int):
         raise HTTPException(503, "Session service unavailable") from e
 
 
-async def check_session_cooldown(session_id: str):
-    """Checks if session is currently under matching cooldown before processing."""
+def _raise_cooldown(retry_after: int) -> None:
+    mins = retry_after // 60
+    secs = retry_after % 60
+    detail = f"Too many failed matching attempts. Please try again in {mins}:{secs:02d}"
+    raise HTTPException(429, detail=detail, headers={"Retry-After": str(retry_after)})
+
+
+async def check_session_cooldown(
+    session_id: str, extra_buckets: tuple[tuple[str, int], ...] = ()
+):
+    """Checks if session or scoped IP+target buckets are under matching cooldown."""
     try:
-        result = await cache.eval(SESSION_MATCHING_STATE, 1, session_id, -1)
-        if result and result[0] == 1:
-            retry_after = int(result[1])
-            mins = retry_after // 60
-            secs = retry_after % 60
-            detail = f"Too many failed matching attempts. Please try again in {mins}:{secs:02d}"
-            raise HTTPException(
-                429, detail=detail, headers={"Retry-After": str(retry_after)}
-            )
+        for bucket, threshold in ((session_id, 3), *extra_buckets):
+            result = await cache.eval(SESSION_MATCHING_STATE, 1, bucket, -1, threshold)
+            if result and result[0] == 1:
+                _raise_cooldown(int(result[1]))
     except RedisError as e:
         logger.critical(f"Redis session cooldown check error: {e}")
         raise HTTPException(503, "Session service unavailable") from e
 
 
-async def record_matching_attempt(session_id: str, is_mismatch: bool):
+async def record_matching_attempt(
+    session_id: str,
+    is_mismatch: bool,
+    extra_buckets: tuple[tuple[str, int], ...] = (),
+):
     """
-    Records matching result for session:
-    is_mismatch=True increments mismatch count and enforces 15m (900s) cooldown on 3rd failure.
-    is_mismatch=False clears the mismatch count.
+    Records matching result across session and scoped anti-bypass buckets:
+    is_mismatch=True increments mismatch counts and enforces 900s cooldown at threshold.
+    is_mismatch=False clears mismatch counts.
     """
     try:
         arg = 1 if is_mismatch else 0
-        result = await cache.eval(SESSION_MATCHING_STATE, 1, session_id, arg)
-        if result and result[0] == 1:
-            retry_after = int(result[1])
-            mins = retry_after // 60
-            secs = retry_after % 60
-            detail = f"Too many failed matching attempts. Please try again in {mins}:{secs:02d}"
-            raise HTTPException(
-                429, detail=detail, headers={"Retry-After": str(retry_after)}
-            )
+        locked_retry: int | None = None
+        for bucket, threshold in ((session_id, 3), *extra_buckets):
+            result = await cache.eval(SESSION_MATCHING_STATE, 1, bucket, arg, threshold)
+            if result and result[0] == 1:
+                retry = int(result[1])
+                locked_retry = max(locked_retry or 0, retry)
+        if locked_retry is not None:
+            _raise_cooldown(locked_retry)
     except RedisError as e:
         logger.critical(f"Redis session matching attempt error: {e}")
         raise HTTPException(503, "Session service unavailable") from e

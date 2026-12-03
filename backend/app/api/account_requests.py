@@ -75,34 +75,21 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
     """Admin proposes account creation or deactivation. Decisions reserved for Supervisor."""
     if body.request_type == "create":
         clean_email = str(body.email).strip().lower()
-        clean_username = (
-            body.username.strip().lower()
-            if body.username
-            else await generate_unique_username(db, body.full_name or "")
+        existing_email_user = await db.scalar(
+            select(User.id).where(func.lower(User.email) == clean_email)
         )
-
-        # Check existing user
-        existing_user = await db.scalar(
-            select(User).where(
-                (func.lower(User.username) == clean_username)
-                | (func.lower(User.email) == clean_email)
-            )
-        )
-        if existing_user:
+        if existing_email_user:
             raise HTTPException(
                 409, "A user with this username or email already exists"
             )
-
-        # Check existing pending create request
-        pending_req = await db.scalar(
-            select(AccountRequest).where(
+        pending_email_req = await db.scalar(
+            select(AccountRequest.id).where(
                 AccountRequest.status == "pending",
                 AccountRequest.request_type == "create",
-                (func.lower(AccountRequest.username) == clean_username)
-                | (func.lower(AccountRequest.email) == clean_email),
+                func.lower(AccountRequest.email) == clean_email,
             )
         )
-        if pending_req:
+        if pending_email_req:
             raise HTTPException(
                 409,
                 "A pending creation request with this username or email already exists",
@@ -112,22 +99,59 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
         if body.location_id:
             loc = await db.get(Location, body.location_id)
 
-        req = AccountRequest(
-            request_type="create",
-            username=clean_username,
-            email=clean_email,
-            full_name=body.full_name.strip(),  # type: ignore
-            role=body.role,  # type: ignore
-            staff_title=body.staff_title.strip() if body.staff_title else None,
-            location_id=body.location_id,
-            department=body.department,
-            requested_by_id=admin.id,
-            status="pending",
-        )
-        db.add(req)
-        await db.commit()
-        await db.refresh(req)
+        max_attempts = 1 if body.username else 5
+        req: AccountRequest | None = None
+        for attempt in range(max_attempts):
+            clean_username = (
+                body.username.strip().lower()
+                if body.username
+                else await generate_unique_username(db, body.full_name or "")
+            )
+            if body.username:
+                if await db.scalar(
+                    select(User.id).where(func.lower(User.username) == clean_username)
+                ):
+                    raise HTTPException(
+                        409, "A user with this username or email already exists"
+                    )
+                if await db.scalar(
+                    select(AccountRequest.id).where(
+                        AccountRequest.status == "pending",
+                        AccountRequest.request_type == "create",
+                        func.lower(AccountRequest.username) == clean_username,
+                    )
+                ):
+                    raise HTTPException(
+                        409,
+                        "A pending creation request with this username or email already exists",
+                    )
 
+            req = AccountRequest(
+                request_type="create",
+                username=clean_username,
+                email=clean_email,
+                full_name=body.full_name.strip(),  # type: ignore
+                role=body.role,  # type: ignore
+                staff_title=body.staff_title.strip() if body.staff_title else None,
+                location_id=body.location_id,
+                department=body.department,
+                requested_by_id=admin.id,
+                status="pending",
+            )
+            db.add(req)
+            try:
+                await db.commit()
+                await db.refresh(req)
+                break
+            except IntegrityError:
+                await db.rollback()
+                if attempt == max_attempts - 1:
+                    raise HTTPException(
+                        409,
+                        "A pending creation request with this username or email already exists",
+                    ) from None
+
+        assert req is not None
         return AccountRequestOut(
             id=req.id,
             request_type="create",
