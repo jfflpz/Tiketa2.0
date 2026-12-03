@@ -90,6 +90,7 @@ class Ticket(Base, TimestampMixin):
             "auto_close_at",
             postgresql_where=text("status = 'RESL' AND auto_close_at IS NOT NULL"),
         ),
+        Index("ix_tickets_scheduled_date", "scheduled_date"),
     )
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     ticket_code: Mapped[str] = mapped_column(String(30), unique=True)
@@ -134,6 +135,7 @@ class Ticket(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
     closure_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class TicketTechnician(Base):
@@ -256,3 +258,47 @@ class TicketWorkInterval(Base):
         DateTime(timezone=True), nullable=True
     )
     pause_reason: Mapped[str | None] = mapped_column(String(250), nullable=True)
+
+
+class RescheduleRequest(Base):
+    __tablename__ = "reschedule_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'cancelled')",
+            name="ck_reschedule_requests_status",
+        ),
+        Index("ix_reschedule_requests_status_created", "status", "created_at"),
+        Index(
+            "uq_reschedule_pending_ticket",
+            "ticket_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    requester_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    assignee_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    original_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    proposed_date: Mapped[date] = mapped_column(Date, nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    decision_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    decision_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    decision_note: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )

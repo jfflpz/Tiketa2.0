@@ -193,6 +193,8 @@ async def claim(db, row, user):
     row.status = "PROG"
     row.assigned_tech_id = user.id
     row.started_at = now()
+    if row.scheduled_date is None:
+        row.scheduled_date = local(row.started_at).date()
     db.add(
         TicketTechnician(
             ticket_id=row.id,
@@ -342,6 +344,7 @@ def ticket_view(row, employee_id_number: str | None = None):
         "paused_at",
         "auto_close_at",
         "closure_reason",
+        "scheduled_date",
     )
     result = {key: getattr(row, key, None) for key in fields}
     result["employee_id_number"] = employee_id_number

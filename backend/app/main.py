@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from app.api import (
     account_requests,
     auth,
+    calendar,
     checklists,
     directory,
     locations,
@@ -80,6 +81,7 @@ app.add_middleware(
 for router in (
     account_requests.router,
     auth.router,
+    calendar.router,
     checklists.router,
     directory.router,
     locations.router,
