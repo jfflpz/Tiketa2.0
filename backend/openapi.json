@@ -663,6 +663,471 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "ChronicLocationDepartmentGroup": {
+        "properties": {
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "company_id": {
+            "format": "uuid",
+            "title": "Company Id",
+            "type": "string"
+          },
+          "completed_tickets": {
+            "title": "Completed Tickets",
+            "type": "integer"
+          },
+          "department": {
+            "title": "Department",
+            "type": "string"
+          },
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "dominant_task": {
+            "title": "Dominant Task",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "remote_resolution_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Resolution Pct"
+          },
+          "repeat_incidents": {
+            "title": "Repeat Incidents",
+            "type": "integer"
+          },
+          "total_tickets": {
+            "title": "Total Tickets",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "company_id",
+          "company",
+          "location_id",
+          "location",
+          "department_id",
+          "department",
+          "total_tickets",
+          "repeat_incidents",
+          "completed_tickets",
+          "dominant_task"
+        ],
+        "title": "ChronicLocationDepartmentGroup",
+        "type": "object"
+      },
+      "ChronicRequesterDrilldownResponse": {
+        "properties": {
+          "all_time": {
+            "title": "All Time",
+            "type": "boolean"
+          },
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChronicRequesterPersonOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "reconciled_total_tickets": {
+            "title": "Reconciled Total Tickets",
+            "type": "integer"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "all_time",
+          "threshold",
+          "total",
+          "offset",
+          "limit",
+          "reconciled_total_tickets",
+          "items"
+        ],
+        "title": "ChronicRequesterDrilldownResponse",
+        "type": "object"
+      },
+      "ChronicRequesterPersonOut": {
+        "properties": {
+          "dominant_task": {
+            "title": "Dominant Task",
+            "type": "string"
+          },
+          "employee_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Id"
+          },
+          "identity_key": {
+            "title": "Identity Key",
+            "type": "string"
+          },
+          "identity_kind": {
+            "enum": [
+              "employee",
+              "nonemployee",
+              "legacy_unverified"
+            ],
+            "title": "Identity Kind",
+            "type": "string"
+          },
+          "is_verified_identity": {
+            "title": "Is Verified Identity",
+            "type": "boolean"
+          },
+          "location_departments": {
+            "items": {
+              "$ref": "#/components/schemas/ChronicLocationDepartmentGroup"
+            },
+            "title": "Location Departments",
+            "type": "array"
+          },
+          "remote_resolution_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remote Resolution Pct"
+          },
+          "repeat_incidents": {
+            "title": "Repeat Incidents",
+            "type": "integer"
+          },
+          "requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Id"
+          },
+          "requester_name": {
+            "title": "Requester Name",
+            "type": "string"
+          },
+          "total_tickets": {
+            "title": "Total Tickets",
+            "type": "integer"
+          },
+          "training_suggestion": {
+            "title": "Training Suggestion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "identity_key",
+          "identity_kind",
+          "is_verified_identity",
+          "requester_name",
+          "total_tickets",
+          "repeat_incidents",
+          "dominant_task",
+          "training_suggestion",
+          "location_departments"
+        ],
+        "title": "ChronicRequesterPersonOut",
+        "type": "object"
+      },
+      "ChronicRequesterTicketItem": {
+        "properties": {
+          "closure_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Reason"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "company_id": {
+            "format": "uuid",
+            "title": "Company Id",
+            "type": "string"
+          },
+          "confirmed_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "date_finished": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Finished"
+          },
+          "date_started": {
+            "format": "date",
+            "title": "Date Started",
+            "type": "string"
+          },
+          "department": {
+            "title": "Department",
+            "type": "string"
+          },
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "employee_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "reporter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporter Name"
+          },
+          "requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Id"
+          },
+          "requester_name": {
+            "title": "Requester Name",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_code": {
+            "title": "Task Code",
+            "type": "string"
+          },
+          "technician": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technician"
+          },
+          "ticket_code": {
+            "title": "Ticket Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ticket_code",
+          "task_code",
+          "status",
+          "date_started",
+          "company_id",
+          "company",
+          "location_id",
+          "location",
+          "department_id",
+          "department",
+          "requester_name",
+          "created_at"
+        ],
+        "title": "ChronicRequesterTicketItem",
+        "type": "object"
+      },
+      "ChronicRequesterTicketPage": {
+        "properties": {
+          "all_time": {
+            "title": "All Time",
+            "type": "boolean"
+          },
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "identity_key": {
+            "title": "Identity Key",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChronicRequesterTicketItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "identity_key",
+          "date_from",
+          "date_to",
+          "all_time",
+          "threshold",
+          "total",
+          "offset",
+          "limit",
+          "items"
+        ],
+        "title": "ChronicRequesterTicketPage",
+        "type": "object"
+      },
       "ClosureInput": {
         "additionalProperties": false,
         "properties": {
@@ -6907,6 +7372,414 @@
         "summary": "Update Repair Note",
         "tags": [
           "repair-notes"
+        ]
+      }
+    },
+    "/api/v1/reports/chronic-requestors/drilldown": {
+      "get": {
+        "operationId": "chronic_requestors_drilldown_api_v1_reports_chronic_requestors_drilldown_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "all_time",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "All Time",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "company_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Company Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "location_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Location Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "department_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_tickets",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "maximum": 1000,
+              "minimum": 3,
+              "title": "Min Tickets",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_legacy",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Legacy",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChronicRequesterDrilldownResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Chronic Requestors Drilldown",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/chronic-requestors/tickets": {
+      "get": {
+        "operationId": "chronic_requestors_tickets_api_v1_reports_chronic_requestors_tickets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "identity_key",
+            "required": true,
+            "schema": {
+              "maxLength": 300,
+              "minLength": 1,
+              "title": "Identity Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "all_time",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "All Time",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "company_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Company Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "location_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Location Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "department_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_company_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Company Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_location_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Location Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_department_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Department Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_tickets",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "maximum": 1000,
+              "minimum": 3,
+              "title": "Min Tickets",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChronicRequesterTicketPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Chronic Requestors Tickets",
+        "tags": [
+          "Reports"
         ]
       }
     },
