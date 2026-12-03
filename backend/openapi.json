@@ -738,6 +738,387 @@
         "title": "AssetOut",
         "type": "object"
       },
+      "AssetServiceAgeItemOut": {
+        "properties": {
+          "acquired_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquired At"
+          },
+          "acquisition_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisition Cost"
+          },
+          "age_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Days"
+          },
+          "age_known": {
+            "title": "Age Known",
+            "type": "boolean"
+          },
+          "age_months": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Months"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "asset_tag": {
+            "title": "Asset Tag",
+            "type": "string"
+          },
+          "asset_type": {
+            "title": "Asset Type",
+            "type": "string"
+          },
+          "company_id": {
+            "format": "uuid",
+            "title": "Company Id",
+            "type": "string"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "completed_ticket_count": {
+            "title": "Completed Ticket Count",
+            "type": "integer"
+          },
+          "data_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Data Gaps",
+            "type": "array"
+          },
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "department_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Name"
+          },
+          "first_service_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Service Date"
+          },
+          "known_cost_ticket_count": {
+            "title": "Known Cost Ticket Count",
+            "type": "integer"
+          },
+          "known_labor_hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Labor Hours"
+          },
+          "known_service_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Service Cost"
+          },
+          "last_service_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Service Date"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "location_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Name"
+          },
+          "missing_cost_ticket_count": {
+            "title": "Missing Cost Ticket Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "serial_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial Number"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "maintenance",
+              "retired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "ticket_count": {
+            "title": "Ticket Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "asset_tag",
+          "name",
+          "asset_type",
+          "status",
+          "company_id",
+          "location_id",
+          "department_id",
+          "age_known",
+          "ticket_count",
+          "completed_ticket_count",
+          "known_cost_ticket_count",
+          "missing_cost_ticket_count",
+          "data_gaps"
+        ],
+        "title": "AssetServiceAgeItemOut",
+        "type": "object"
+      },
+      "AssetServiceAgeReportResponse": {
+        "properties": {
+          "all_time": {
+            "title": "All Time",
+            "type": "boolean"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssetServiceAgeItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AssetServiceAgeSummaryOut"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "units": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Units",
+            "type": "object"
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "all_time",
+          "as_of",
+          "units",
+          "total",
+          "offset",
+          "limit",
+          "summary",
+          "items"
+        ],
+        "title": "AssetServiceAgeReportResponse",
+        "type": "object"
+      },
+      "AssetServiceAgeSummaryOut": {
+        "properties": {
+          "assets_with_known_acquisition_cost": {
+            "title": "Assets With Known Acquisition Cost",
+            "type": "integer"
+          },
+          "assets_with_known_age": {
+            "title": "Assets With Known Age",
+            "type": "integer"
+          },
+          "assets_with_tickets": {
+            "title": "Assets With Tickets",
+            "type": "integer"
+          },
+          "assets_with_unknown_acquisition_cost": {
+            "title": "Assets With Unknown Acquisition Cost",
+            "type": "integer"
+          },
+          "assets_with_unknown_age": {
+            "title": "Assets With Unknown Age",
+            "type": "integer"
+          },
+          "assets_without_tickets": {
+            "title": "Assets Without Tickets",
+            "type": "integer"
+          },
+          "known_service_cost_tickets": {
+            "title": "Known Service Cost Tickets",
+            "type": "integer"
+          },
+          "missing_service_cost_tickets": {
+            "title": "Missing Service Cost Tickets",
+            "type": "integer"
+          },
+          "total_assets": {
+            "title": "Total Assets",
+            "type": "integer"
+          },
+          "total_completed_tickets": {
+            "title": "Total Completed Tickets",
+            "type": "integer"
+          },
+          "total_known_labor_hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Known Labor Hours"
+          },
+          "total_known_service_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Known Service Cost"
+          },
+          "total_tickets": {
+            "title": "Total Tickets",
+            "type": "integer"
+          },
+          "unlinked_tickets_in_window": {
+            "title": "Unlinked Tickets In Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_assets",
+          "assets_with_known_age",
+          "assets_with_unknown_age",
+          "assets_with_tickets",
+          "assets_without_tickets",
+          "assets_with_known_acquisition_cost",
+          "assets_with_unknown_acquisition_cost",
+          "total_tickets",
+          "total_completed_tickets",
+          "unlinked_tickets_in_window",
+          "known_service_cost_tickets",
+          "missing_service_cost_tickets"
+        ],
+        "title": "AssetServiceAgeSummaryOut",
+        "type": "object"
+      },
       "AssetServiceHistoryOut": {
         "properties": {
           "asset": {
@@ -8563,6 +8944,219 @@
         "summary": "Update Repair Note",
         "tags": [
           "repair-notes"
+        ]
+      }
+    },
+    "/api/v1/reports/asset-service-age": {
+      "get": {
+        "operationId": "asset_service_age_report_api_v1_reports_asset_service_age_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "all_time",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "All Time",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "company_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Company Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "location_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Location Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "department_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "asset_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asset Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "maintenance",
+                    "retired"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_inactive",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Inactive",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_unserviced",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Unserviced",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetServiceAgeReportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Asset Service Age Report",
+        "tags": [
+          "Reports"
         ]
       }
     },

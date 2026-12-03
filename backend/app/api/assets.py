@@ -1,4 +1,3 @@
-from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
@@ -18,6 +17,7 @@ from app.schemas import (
 from app.services.assets import (
     build_asset_views,
     check_asset_uniqueness,
+    summarize_asset_tickets,
     validate_assigned_requester,
 )
 from app.services.directory import validate_scope
@@ -224,8 +224,7 @@ async def asset_service_history(
         )
     ).all()
 
-    known_costs = [t.service_cost for t in all_tickets if t.service_cost is not None]
-    known_durations = [t.duration for t in all_tickets if t.duration is not None]
+    metrics = summarize_asset_tickets(list(all_tickets))
     page_rows = all_tickets[offset : offset + limit]
 
     tech_ids = {t.assigned_tech_id for t in page_rows if t.assigned_tech_id}
@@ -239,17 +238,11 @@ async def asset_service_history(
     asset_view = (await build_asset_views(db, [asset]))[0]
     return {
         "asset": asset_view,
-        "total_tickets": len(all_tickets),
-        "completed_tickets": sum(
-            1 for t in all_tickets if t.status in ("RESL", "CLSD")
-        ),
-        "known_cost_ticket_count": len(known_costs),
-        "total_known_service_cost": (
-            sum(known_costs, Decimal("0.00")) if known_costs else None
-        ),
-        "total_labor_hours": (
-            sum(known_durations, Decimal("0")) if known_durations else None
-        ),
+        "total_tickets": metrics["ticket_count"],
+        "completed_tickets": metrics["completed_ticket_count"],
+        "known_cost_ticket_count": metrics["known_cost_ticket_count"],
+        "total_known_service_cost": metrics["total_known_service_cost"],
+        "total_labor_hours": metrics["total_labor_hours"],
         "offset": offset,
         "limit": limit,
         "items": [
