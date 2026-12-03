@@ -1209,6 +1209,8 @@ async def assign_ticket(
     prev_status = row.status
     prev_tech = row.assigned_tech_id
     if row.status == "OPEN":
+        if row.scheduled_date is None:
+            row.scheduled_date = local(current_time).date()
         row.status = "PROG"
 
         row.started_at = current_time

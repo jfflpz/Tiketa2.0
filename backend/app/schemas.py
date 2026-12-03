@@ -330,6 +330,7 @@ class TicketOut(PublicTicket):
     elapsed_minutes: float | None = None
     auto_close_at: datetime | None = None
     closure_reason: str | None = None
+    scheduled_date: date | None = None
 
 
 class PauseInput(Input):
@@ -627,3 +628,62 @@ class LocationDepartmentOut(BaseModel):
     department_id: UUID
     is_default: bool
     is_active: bool
+
+
+class RescheduleRequestCreate(Input):
+    proposed_date: date
+    reason: str | None = Field(default=None, max_length=250)
+
+
+class RescheduleDecisionInput(Input):
+    decision: Literal["approve", "reject"]
+    note: str | None = Field(default=None, max_length=250)
+
+
+class RescheduleRequestOut(BaseModel):
+    id: UUID
+    ticket_id: UUID
+    ticket_code: str
+    requester_id: UUID
+    requester_name: str
+    assignee_id: UUID
+    assignee_name: str
+    original_date: date | None = None
+    proposed_date: date
+    reason: str | None = None
+    status: Literal["pending", "approved", "rejected", "cancelled"]
+    decision_by_id: UUID | None = None
+    decision_by_name: str | None = None
+    decision_at: datetime | None = None
+    decision_note: str | None = None
+    created_at: datetime
+
+
+class RescheduleActionOut(BaseModel):
+    mode: Literal["applied", "pending"]
+    ticket_id: UUID
+    scheduled_date: date | None = None
+    request: RescheduleRequestOut | None = None
+
+
+class CalendarAssignmentOut(BaseModel):
+    ticket_id: UUID
+    ticket_code: str
+    status: str
+    scheduled_date: date | None = None
+    assignee_id: UUID
+    assignee_name: str
+    assignee_staff_title: str | None = None
+    assignee_availability_status: AvailabilityStatus = "available"
+    location_id: UUID
+    location_name: str | None = None
+    pending_reschedule_id: UUID | None = None
+    pending_proposed_date: date | None = None
+
+
+class CalendarResponse(BaseModel):
+    date_from: date
+    date_to: date
+    undated_count: int
+    assignments: list[CalendarAssignmentOut]
+    staff: list[StaffAvailabilityOut]
