@@ -976,3 +976,62 @@ class AssetServiceHistoryOut(BaseModel):
     offset: int
     limit: int
     items: list[AssetServiceRecordOut]
+
+
+class AssetServiceAgeItemOut(BaseModel):
+    asset_id: UUID
+    asset_tag: str
+    serial_number: str | None = None
+    name: str
+    asset_type: str
+    status: AssetStatus
+    company_id: UUID
+    company_name: str | None = None
+    location_id: UUID
+    location_name: str | None = None
+    department_id: UUID
+    department_name: str | None = None
+    acquired_at: date | None = None
+    age_known: bool
+    age_days: int | None = None
+    age_months: float | None = None
+    acquisition_cost: Decimal | None = None
+    ticket_count: int
+    completed_ticket_count: int
+    known_labor_hours: Decimal | None = None
+    known_service_cost: Decimal | None = None
+    known_cost_ticket_count: int
+    missing_cost_ticket_count: int
+    first_service_date: date | None = None
+    last_service_date: date | None = None
+    data_gaps: list[str]
+
+
+class AssetServiceAgeSummaryOut(BaseModel):
+    total_assets: int
+    assets_with_known_age: int
+    assets_with_unknown_age: int
+    assets_with_tickets: int
+    assets_without_tickets: int
+    assets_with_known_acquisition_cost: int
+    assets_with_unknown_acquisition_cost: int
+    total_tickets: int
+    total_completed_tickets: int
+    unlinked_tickets_in_window: int
+    total_known_labor_hours: Decimal | None = None
+    total_known_service_cost: Decimal | None = None
+    known_service_cost_tickets: int
+    missing_service_cost_tickets: int
+
+
+class AssetServiceAgeReportResponse(BaseModel):
+    date_from: date
+    date_to: date
+    all_time: bool
+    as_of: date
+    units: dict[str, str]
+    total: int
+    offset: int
+    limit: int
+    summary: AssetServiceAgeSummaryOut
+    items: list[AssetServiceAgeItemOut]

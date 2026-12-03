@@ -21,9 +21,12 @@ from app.models import (
     User,
 )
 from app.schemas import (
+    AssetServiceAgeReportResponse,
+    AssetStatus,
     ChronicRequesterDrilldownResponse,
     ChronicRequesterTicketPage,
 )
+from app.services.assets import build_asset_service_age_report
 from app.services.reports import (
     REPORT_COLUMNS,
     build_chronic_requester_drilldown,
@@ -314,6 +317,59 @@ async def chronic_requestors_tickets(
         "total": len(items),
         "offset": offset,
         "limit": limit,
+        "items": items[offset : offset + limit],
+    }
+
+
+@router.get("/asset-service-age", response_model=AssetServiceAgeReportResponse)
+async def asset_service_age_report(
+    db: DB,
+    user: Annotated[User, Depends(require_permission("analytics:view"))],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    all_time: bool = False,
+    company_id: UUID | None = None,
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+    asset_type: str | None = None,
+    status: AssetStatus | None = None,
+    include_inactive: bool = False,
+    include_unserviced: bool = True,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+):
+    start, end = await report_window(db, date_from, date_to, all_time)
+    as_of = local(now()).date()
+    summary, items = await build_asset_service_age_report(
+        db,
+        start=start,
+        end=end,
+        as_of=as_of,
+        company_id=company_id,
+        location_id=location_id,
+        department_id=department_id,
+        asset_type=asset_type,
+        status=status,
+        include_inactive=include_inactive,
+        include_unserviced=include_unserviced,
+    )
+    return {
+        "date_from": start,
+        "date_to": end,
+        "all_time": all_time,
+        "as_of": as_of,
+        "units": {
+            "age": "months",
+            "age_days": "days",
+            "service_count": "tickets",
+            "labor": "hours",
+            "service_cost": "currency",
+            "acquisition_cost": "currency",
+        },
+        "total": len(items),
+        "offset": offset,
+        "limit": limit,
+        "summary": summary,
         "items": items[offset : offset + limit],
     }
 
