@@ -161,6 +161,7 @@ export const mapStaffTicket = (
         ? undefined
         : Number(row.active_labor_minutes ?? row.active_minutes),
     elapsedMinutes: row.elapsed_minutes == null ? undefined : Number(row.elapsed_minutes),
+    scheduledDate: row.scheduled_date ?? null,
     messages: [],
   };
 };

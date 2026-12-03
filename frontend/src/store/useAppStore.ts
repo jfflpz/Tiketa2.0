@@ -9,6 +9,7 @@ import { createNotesSlice, type NotesSlice } from './slices/notesSlice';
 import { createReportsSlice, type ReportsSlice } from './slices/reportsSlice';
 import { createTeamSlice, type TeamSlice } from './slices/teamSlice';
 import { createTicketVerificationSlice, type TicketVerificationSlice } from './slices/ticketVerificationSlice';
+import { createCalendarSlice, type CalendarSlice } from './slices/calendarSlice';
 
 export const useAppStore = create<AppState>()((...a) => ({
   ...createUISlice(...a),
@@ -20,6 +21,7 @@ export const useAppStore = create<AppState>()((...a) => ({
   ...createReportsSlice(...a),
   ...createTeamSlice(...a),
   ...createTicketVerificationSlice(...a),
+  ...createCalendarSlice(...a),
 }));
 
 // Re-export public types to preserve 100% backward compatibility for existing consumers
@@ -39,4 +41,5 @@ export type {
   ReportsSlice,
   TeamSlice,
   TicketVerificationSlice,
+  CalendarSlice,
 };

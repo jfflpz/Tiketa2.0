@@ -138,6 +138,7 @@ export interface Ticket {
   pausedAt?: string;
   activeMinutes?: number;
   elapsedMinutes?: number;
+  scheduledDate?: string | null;
   createdAt: string;
   messages?: TicketChatMessage[];
   checklist?: ChecklistStep[];
