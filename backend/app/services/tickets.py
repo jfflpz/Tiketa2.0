@@ -432,6 +432,23 @@ async def close_expired_resolved_tickets(
     return len(rows)
 
 
+def apply_reopen_reset(row: Ticket, at: datetime) -> None:
+    """Clear resolution, closure, pause, and confirmation attribution on reopen."""
+    row.status = "PROG"
+    row.closure_token_hash = None
+    row.closure_token_expires_at = None
+    row.resolved_at = None
+    row.date_finished = None
+    row.auto_close_at = None
+    row.closure_reason = None
+    row.confirmed_by_employee_id = None
+    row.confirmed_by_name = None
+    row.confirmed_via_delegation_id = None
+    row.is_paused = False
+    row.paused_at = None
+    row.updated_at = at
+
+
 def ticket_view(row, employee_id_number: str | None = None):
     fields = (
         "id",

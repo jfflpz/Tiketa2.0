@@ -93,6 +93,17 @@ def set_cookie(response: Response, token: str):
     )
 
 
+def clear_cookie(response: Response):
+    is_prod = settings.ENVIRONMENT == "production"
+    response.delete_cookie(
+        "refresh_token",
+        path=COOKIE_PATH,
+        httponly=True,
+        samesite="none" if is_prod else "strict",
+        secure=is_prod,
+    )
+
+
 def check_origin(request: Request):
     origin = request.headers.get("origin")
     if not origin:
@@ -212,13 +223,7 @@ async def logout(request: Request, response: Response, db: DB, user: CurrentUser
         )
         pipeline.delete("refresh:" + claims["sid"])
         await pipeline.execute()
-    response.delete_cookie(
-        "refresh_token",
-        path=COOKIE_PATH,
-        httponly=True,
-        samesite="strict",
-        secure=settings.ENVIRONMENT == "production",
-    )
+    clear_cookie(response)
 
 
 @router.get("/me", response_model=UserOut)
@@ -246,13 +251,7 @@ async def change_password(
     user.password_hash = await run_in_threadpool(hash_password, body.new_password)
     user.token_version += 1
     await db.commit()
-    response.delete_cookie(
-        "refresh_token",
-        path=COOKIE_PATH,
-        httponly=True,
-        samesite="strict",
-        secure=settings.ENVIRONMENT == "production",
-    )
+    clear_cookie(response)
     return {"message": "Password changed; all active sessions invalidated"}
 
 
@@ -325,11 +324,5 @@ async def confirm_password_recovery(
     user.password_hash = await run_in_threadpool(hash_password, body.new_password)
     user.token_version += 1
     await db.commit()
-    response.delete_cookie(
-        "refresh_token",
-        path=COOKIE_PATH,
-        httponly=True,
-        samesite="strict",
-        secure=settings.ENVIRONMENT == "production",
-    )
+    clear_cookie(response)
     return {"message": "Password reset successful; all sessions invalidated"}

@@ -69,6 +69,7 @@ from app.services.categories import (
     validate_ticket_classification,
 )
 from app.services.tickets import (
+    apply_reopen_reset,
     build_delegation_out,
     claim,
     close_open_work_interval,
@@ -302,7 +303,7 @@ async def my_tickets(request: Request, db: DB):
 
         rows.append(v)
 
-    return rows
+    return await enrich_ticket_views(db, rows)
 
 
 @router.post("/verify-access", response_model=TicketVerifyAccessOut)
@@ -988,7 +989,7 @@ async def claim_ticket(ticket_id: UUID, db: DB, user: CurrentUser):
 
     res["technician_name"] = user.full_name
 
-    return res
+    return (await enrich_ticket_views(db, [res]))[0]
 
 
 @router.post("/{ticket_id}/pause", response_model=TicketOut)
@@ -1004,7 +1005,7 @@ async def pause_ticket(
         raise HTTPException(409, "Only in-progress (PROG) tickets can be paused")
 
     if row.is_paused:
-        return ticket_view(row)
+        return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
 
     pause_time = now()
     reason = body.reason.strip() if body and body.reason else None
@@ -1025,7 +1026,7 @@ async def pause_ticket(
     )
     await db.commit()
     await invalidate_queue_version()
-    return ticket_view(row)
+    return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
 
 
 @router.post("/{ticket_id}/resume", response_model=TicketOut)
@@ -1044,7 +1045,7 @@ async def resume_ticket(
             db, row.id, row.assigned_tech_id, row.started_at or now()
         )
         await db.commit()
-        return ticket_view(row)
+        return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
 
     resume_time = now()
     await open_work_interval(db, row.id, row.assigned_tech_id or user.id, resume_time)
@@ -1063,7 +1064,7 @@ async def resume_ticket(
     )
     await db.commit()
     await invalidate_queue_version()
-    return ticket_view(row)
+    return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
 
 
 @router.patch("/{ticket_id}/service-record", response_model=TicketOut)
@@ -1078,27 +1079,14 @@ async def update_service_record(
 
     is_lead = user.role in ("admin", "supervisor")
 
-    if (
-        row.status == "PROG"
-        and row.assigned_tech_id
-        and row.assigned_tech_id != user.id
-        and not is_lead
+    if not is_lead and (
+        (row.assigned_tech_id and row.assigned_tech_id != user.id)
+        or (user.role == "intern" and row.assigned_tech_id != user.id)
     ):
         raise HTTPException(
             403,
             "Only the assigned technician, supervisor, or administrator may update the service record",
         )
-    if (
-        row.status != "PROG"
-        and row.assigned_tech_id
-        and row.assigned_tech_id != user.id
-        and not is_lead
-    ):
-        raise HTTPException(
-            403,
-            "Only the assigned technician, supervisor, or administrator may update the service record",
-        )
-
     if "resolved_risk" in body.model_fields_set and user.role == "intern":
         raise HTTPException(403, "Intern role cannot override ticket risk")
 
@@ -1277,7 +1265,7 @@ async def update_service_record(
 
     await invalidate_queue_version()
 
-    return ticket_view(row)
+    return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
 
 
 @router.patch("/{ticket_id}/assign", response_model=TicketOut)
@@ -1314,7 +1302,7 @@ async def assign_ticket(
 
         res["technician_name"] = target_tech.full_name
 
-        return res
+        return (await enrich_ticket_views(db, [res]))[0]
 
     # Demote existing primary technician assignments
 
@@ -1395,7 +1383,7 @@ async def assign_ticket(
 
     res["technician_name"] = target_tech.full_name
 
-    return res
+    return (await enrich_ticket_views(db, [res]))[0]
 
 
 @router.patch("/{ticket_id}/status", response_model=TicketOut)
@@ -1405,6 +1393,8 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
     prev_status = row.status
     prev_mode = row.mode
     prev_task = row.task_code
+    prev_risk = row.resolved_risk
+    prev_risk_source = row.risk_source
 
     closure_url: str | None = None
 
@@ -1454,30 +1444,47 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
             row.duration = Decimal(str(active_sec / 3600)).quantize(Decimal("0.0001"))
 
         if not row.requester_contact_enc:
-            raise HTTPException(
-                409, "Verified requester contact required for resolution"
+            has_confirm_delegate = await db.scalar(
+                select(TicketDelegation.id)
+                .where(
+                    TicketDelegation.ticket_id == row.id,
+                    TicketDelegation.can_confirm.is_(True),
+                    TicketDelegation.revoked_at.is_(None),
+                    or_(
+                        TicketDelegation.expires_at.is_(None),
+                        TicketDelegation.expires_at > now(),
+                    ),
+                )
+                .limit(1)
             )
-
-        try:
-            await mail.send_closure(
-                decrypt(row.requester_contact_enc), row.ticket_code, str(row.id), token
-            )
-
-        except (OSError, smtplib.SMTPException):
-            if settings.ENVIRONMENT == "production":
-                await db.rollback()
-
+            if not has_confirm_delegate:
                 raise HTTPException(
-                    503, "Confirmation delivery failed; retry resolution"
-                ) from None
+                    409, "Verified requester contact required for resolution"
+                )
+        else:
+            try:
+                await mail.send_closure(
+                    decrypt(row.requester_contact_enc),
+                    row.ticket_code,
+                    str(row.id),
+                    token,
+                )
 
-            logger.warning(
-                "Closure confirmation delivery failed in non-production environment; proceeding with resolution"
-            )
+            except (OSError, smtplib.SMTPException):
+                if settings.ENVIRONMENT == "production":
+                    await db.rollback()
+
+                    raise HTTPException(
+                        503, "Confirmation delivery failed; retry resolution"
+                    ) from None
+
+                logger.warning(
+                    "Closure confirmation delivery failed in non-production environment; proceeding with resolution"
+                )
 
         row.status = "RESL"
 
-        if settings.ENVIRONMENT != "production":
+        if settings.ENVIRONMENT != "production" and row.requester_contact_enc:
             base_url = settings.PUBLIC_BASE_URL.rstrip("/")
 
             params = urlencode(
@@ -1522,33 +1529,20 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
                 "Tickets closed over 72 hours ago cannot be reopened; create a new linked ticket",
             )
 
-        row.status = "PROG"
-
-        row.closure_token_hash = None
-
-        row.closure_token_expires_at = None
-
-        row.resolved_at = None
-
-        row.date_finished = None
-
-        row.auto_close_at = None
-
-        row.closure_reason = None
-
-        row.is_paused = False
-
-        row.paused_at = None
-
-        await open_work_interval(db, row.id, row.assigned_tech_id, now())
+        reopen_at = now()
+        apply_reopen_reset(row, reopen_at)
+        await open_work_interval(db, row.id, row.assigned_tech_id, reopen_at)
     else:
         raise HTTPException(409, "Invalid status transition")
 
     if body.task_code or body.subcategory_code:
-        if row.assigned_tech_id and row.assigned_tech_id != user.id:
+        if user.role not in ("admin", "supervisor") and (
+            (row.assigned_tech_id and row.assigned_tech_id != user.id)
+            or (user.role == "intern" and row.assigned_tech_id != user.id)
+        ):
             raise HTTPException(
                 403,
-                "Only the assigned technician may modify task classification",
+                "Only the assigned technician, supervisor, or administrator may modify task classification",
             )
 
         selected_cat, parent_cat = await validate_ticket_classification(
@@ -1571,6 +1565,16 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
             status_changes["mode"] = {"from": prev_mode, "to": row.mode}
         if prev_task != row.task_code:
             status_changes["task_code"] = {"from": prev_task, "to": row.task_code}
+        if prev_risk != row.resolved_risk:
+            status_changes["resolved_risk"] = {
+                "from": prev_risk,
+                "to": row.resolved_risk,
+            }
+        if prev_risk_source != row.risk_source:
+            status_changes["risk_source"] = {
+                "from": prev_risk_source,
+                "to": row.risk_source,
+            }
         if status_changes:
             record_ticket_event(
                 db,
@@ -1586,7 +1590,7 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 
     await invalidate_queue_version()
 
-    response_data = ticket_view(row)
+    response_data = (await enrich_ticket_views(db, [ticket_view(row)]))[0]
 
     if closure_url is not None:
         response_data["closure_url"] = closure_url
@@ -1804,7 +1808,7 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
     if tech_name:
         res["technician_name"] = tech_name
 
-    return res
+    return (await enrich_ticket_views(db, [res]))[0]
 
 
 @router.post("/{ticket_id}/reopen", response_model=TicketOut)
@@ -1901,19 +1905,7 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
 
     prev_status = row.status
     reopen_time = now()
-    row.status = "PROG"
-    row.closure_token_hash = None
-    row.closure_token_expires_at = None
-    row.resolved_at = None
-    row.date_finished = None
-    row.auto_close_at = None
-    row.closure_reason = None
-    row.confirmed_by_employee_id = None
-    row.confirmed_by_name = None
-    row.confirmed_via_delegation_id = None
-    row.is_paused = False
-    row.paused_at = None
-    row.updated_at = reopen_time
+    apply_reopen_reset(row, reopen_time)
 
     await open_work_interval(db, row.id, row.assigned_tech_id, reopen_time)
 
@@ -1958,7 +1950,7 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
     if tech_name:
         res["technician_name"] = tech_name
 
-    return res
+    return (await enrich_ticket_views(db, [res]))[0]
 
 
 @router.post("/{ticket_id}/comments", status_code=201, response_model=CommentOut)

@@ -4,7 +4,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, or_, select
-from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import DB, Admin, CurrentUser, require_permission, require_roles
 from app.core.cache import (
@@ -13,7 +12,7 @@ from app.core.cache import (
     record_matching_attempt,
 )
 from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
-from app.core.security import digest, hash_password, issue_match_token
+from app.core.security import digest, issue_match_token
 from app.models import (
     Company,
     Department,
@@ -74,11 +73,16 @@ async def match_employee(
     session_id = session_id.strip()
 
     client_ip = request.client.host if request.client else "unknown"
-    await rate_limit("match_ip:" + digest(client_ip), 60, 60)
-    await check_session_cooldown(session_id)
-
     clean_id = body.employee_id.strip()
     clean_email = str(body.email).strip().lower()
+    ip_hash = digest(client_ip)
+    extra_buckets = (
+        (f"ip:{ip_hash}:id:{digest(clean_id)}", 3),
+        (f"ip:{ip_hash}:spray", 9),
+    )
+
+    await rate_limit("match_ip:" + ip_hash, 60, 60)
+    await check_session_cooldown(session_id, extra_buckets=extra_buckets)
 
     employee = await db.scalar(
         select(Employee).where(
@@ -89,12 +93,16 @@ async def match_employee(
     )
 
     if not employee:
-        await record_matching_attempt(session_id, is_mismatch=True)
+        await record_matching_attempt(
+            session_id, is_mismatch=True, extra_buckets=extra_buckets
+        )
         raise HTTPException(
             404, "Employee ID and email do not match an active employee record."
         )
 
-    await record_matching_attempt(session_id, is_mismatch=False)
+    await record_matching_attempt(
+        session_id, is_mismatch=False, extra_buckets=extra_buckets
+    )
 
     company = await db.get(Company, employee.company_id)
     location = await db.get(Location, employee.location_id)
@@ -375,15 +383,6 @@ async def create_user(body: UserCreate, db: DB, admin: Admin):
         403,
         "Direct user creation is disabled. Propose account creation via /account-requests for Supervisor approval.",
     )
-    user = User(
-        **body.model_dump(exclude={"password"}),
-        password_hash=await run_in_threadpool(hash_password, body.password),
-    )
-    user.username = user.username.lower()
-    user.email = str(user.email).lower()
-    db.add(user)
-    await db.commit()
-    return user
 
 
 @router.patch("/admin/users/{user_id}", response_model=UserOut)
