@@ -129,6 +129,7 @@ def issue_employee_ticket_token(
     can_reopen: bool = False,
     closure_hash: str | None = None,
     scope: str = "ticket_conversation",
+    delegation_id: str | None = None,
 ) -> str:
     now = datetime.now(UTC)
     claims = {
@@ -141,6 +142,7 @@ def issue_employee_ticket_token(
         "can_close": can_close,
         "can_reopen": can_reopen,
         "closure_hash": closure_hash,
+        "delegation_id": delegation_id,
         "jti": str(uuid4()),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=2)).timestamp()),

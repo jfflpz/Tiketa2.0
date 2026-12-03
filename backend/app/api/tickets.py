@@ -10,7 +10,7 @@ from uuid import UUID
 import jwt
 from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFile
 from pydantic import TypeAdapter
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.deps import DB, CurrentUser, SupervisorOrAdmin, validated_user
@@ -36,6 +36,7 @@ from app.models import (
     Ticket,
     TicketAttachment,
     TicketComment,
+    TicketDelegation,
     TicketEvent,
     TicketTechnician,
     User,
@@ -45,6 +46,8 @@ from app.schemas import (
     ClosureInput,
     CommentInput,
     CommentOut,
+    DelegationCreate,
+    DelegationOut,
     PauseInput,
     PublicTicket,
     QuickIntakeInput,
@@ -59,14 +62,19 @@ from app.schemas import (
 )
 from app.services import mail
 from app.services.tickets import (
+    build_delegation_out,
     claim,
     close_open_work_interval,
     compute_active_labor_seconds,
+    delegation_is_active,
     get_ticket,
     local,
     now,
     open_work_interval,
     record_ticket_event,
+    require_delegation_manager,
+    resolve_match_access,
+    resolve_ticket_access_claims,
     submit,
     ticket_view,
 )
@@ -235,28 +243,52 @@ async def my_tickets(request: Request, db: DB):
     if not emp:
         return []
 
+    current_time = now()
+    delegated_ticket_ids = select(TicketDelegation.ticket_id).where(
+        TicketDelegation.delegate_employee_id == emp.id,
+        TicketDelegation.can_track.is_(True),
+        TicketDelegation.revoked_at.is_(None),
+        or_(
+            TicketDelegation.expires_at.is_(None),
+            TicketDelegation.expires_at > current_time,
+        ),
+    )
+
     ticket_rows = (
         await db.scalars(
             select(Ticket)
-            .where(Ticket.employee_id == emp.id)
+            .where(
+                or_(
+                    Ticket.employee_id == emp.id,
+                    Ticket.id.in_(delegated_ticket_ids),
+                )
+            )
             .order_by(Ticket.created_at.desc(), Ticket.id.desc())
             .limit(100)
         )
     ).all()
 
     tech_ids = {t.assigned_tech_id for t in ticket_rows if t.assigned_tech_id}
+    emp_ids = {t.employee_id for t in ticket_rows if t.employee_id}
 
     tech_map: dict[UUID, str] = {}
+    emp_map: dict[UUID, str] = {}
 
     if tech_ids:
         users = (await db.scalars(select(User).where(User.id.in_(tech_ids)))).all()
-
         tech_map = {u.id: u.full_name for u in users}
+
+    if emp_ids:
+        emps = (
+            await db.scalars(select(Employee).where(Employee.id.in_(emp_ids)))
+        ).all()
+        emp_map = {e.id: e.employee_id for e in emps}
 
     rows = []
 
     for t in ticket_rows:
-        v = ticket_view(t, employee_id_number=emp.employee_id)
+        emp_num = emp_map.get(t.employee_id) if t.employee_id else None
+        v = ticket_view(t, employee_id_number=emp_num)
 
         if t.assigned_tech_id and t.assigned_tech_id in tech_map:
             v["technician_name"] = tech_map[t.assigned_tech_id]
@@ -322,16 +354,16 @@ async def verify_access(
     can_reopen = ticket.status in ("RESL", "CLSD")
 
     verified_closure_hash = None
+    delegation_id_str = None
+    token_emp_num = linked_emp_num or ""
+    token_scope = "ticket_conversation"
 
     if staff_user:
         if staff_user.role == "intern" and ticket.assigned_tech_id != staff_user.id:
             raise HTTPException(403, "Interns may only access their assigned tickets")
 
         is_authorized = True
-
         can_close = False
-
-        verified_closure_hash = None
 
     if not is_authorized and body.token:
         if ticket.status == "CLSD" and ticket.user_confirmed_at:
@@ -353,8 +385,6 @@ async def verify_access(
         ):
             raise HTTPException(400, "Invalid or expired closure verification token")
 
-        # Identity Challenge: Validate Employee ID and registered email if supplied
-
         if body.employee_id:
             if not linked_emp or linked_emp.employee_id != body.employee_id.strip():
                 raise HTTPException(
@@ -364,14 +394,11 @@ async def verify_access(
 
         if body.email:
             expected_email = linked_emp.email if linked_emp else None
-
             if not expected_email and ticket.requester_contact_enc:
                 try:
                     expected_email = decrypt(ticket.requester_contact_enc)
-
                 except Exception:
                     pass
-
             if (
                 not expected_email
                 or expected_email.strip().lower() != body.email.strip().lower()
@@ -382,51 +409,55 @@ async def verify_access(
                 )
 
         is_authorized = True
-
         can_close = ticket.status == "RESL"
-
         verified_closure_hash = ticket.closure_token_hash
+        token_scope = "ticket_closure" if can_close else "ticket_conversation"
 
+    matched_emp_num = None
     if not is_authorized and body.match_token:
         session_id = (
             request.headers.get("X-Kiosk-Session-ID")
             or request.headers.get("x-kiosk-session-id")
             or ""
         )
-
         try:
-            match_emp_id = verify_match_token(
+            matched_emp_num = verify_match_token(
                 body.match_token, session_id if session_id else None
             )
-
-            if not linked_emp or linked_emp.employee_id != match_emp_id:
-                raise HTTPException(
-                    403,
-                    "Registered Email & Employee ID do not match the ticket requester",
-                )
-
-            is_authorized = True
-
-            # Match token provides viewing/conversation credentials, not direct closure credentials
-
-            can_close = False
-
         except jwt.InvalidTokenError:
             raise HTTPException(401, "Invalid or expired match token")
+    elif (
+        not is_authorized and emp_claims and emp_claims.get("type") == "employee_match"
+    ):
+        matched_emp_num = emp_claims.get("employee_id")
 
-    if not is_authorized and emp_claims and emp_claims.get("type") == "employee_match":
-        if linked_emp and linked_emp.employee_id == emp_claims.get("employee_id"):
-            is_authorized = True
-
+    if not is_authorized and matched_emp_num:
+        matched_emp, delegation = await resolve_match_access(
+            db, ticket, matched_emp_num, action="track"
+        )
+        is_authorized = True
+        token_emp_num = matched_emp.employee_id
+        if delegation:
+            delegation_id_str = str(delegation.id)
+            can_close = bool(delegation.can_confirm and ticket.status == "RESL")
+            can_reopen = bool(
+                delegation.can_confirm and ticket.status in ("RESL", "CLSD")
+            )
+            verified_closure_hash = ticket.closure_token_hash if can_close else None
+            token_scope = (
+                "delegated_ticket_access" if delegation.can_track else "ticket_closure"
+            )
+        else:
             can_close = False
-
-    # Gap 1: Reject Employee-ID-only authorization without verified credentials
+            token_scope = "ticket_conversation"
 
     if not is_authorized:
         if body.employee_id:
             raise HTTPException(
                 401,
-                "Verified credential required. Ticket code and Employee ID alone do not grant access without a valid verification token or verified kiosk session.",
+                "Verified credential required. Ticket code and Employee ID alone "
+                "do not grant access without a valid verification token or verified "
+                "kiosk session.",
             )
 
         raise HTTPException(
@@ -455,12 +486,13 @@ async def verify_access(
     access_token = issue_employee_ticket_token(
         ticket_id=str(ticket.id),
         ticket_code=ticket.ticket_code,
-        employee_id=linked_emp_num or "",
+        employee_id=token_emp_num,
         session_id=session_id,
         can_close=can_close,
         can_reopen=can_reopen,
         closure_hash=verified_closure_hash,
-        scope="ticket_closure" if can_close else "ticket_conversation",
+        scope=token_scope,
+        delegation_id=delegation_id_str,
     )
 
     return TicketVerifyAccessOut(
@@ -1557,26 +1589,20 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
         )
 
     token_valid = False
+    confirm_emp = None
+    delegation = None
 
-    if body.token and row.closure_token_hash:
-        if secrets.compare_digest(row.closure_token_hash, digest(body.token)):
-            token_valid = True
-
-    elif (
-        emp_claims
-        and emp_claims.get("type") == "employee_ticket_access"
-        and emp_claims.get("sub") == str(ticket_id)
-        and emp_claims.get("can_close") is True
-        and emp_claims.get("scope") == "ticket_closure"
-    ):
-        if not row.closure_token_hash or not secrets.compare_digest(
-            row.closure_token_hash, emp_claims.get("closure_hash") or ""
+    if body.token:
+        if row.closure_token_hash and secrets.compare_digest(
+            row.closure_token_hash, digest(body.token)
         ):
-            raise HTTPException(
-                401,
-                "Closure credentials have been rotated; please use the newly reissued link",
-            )
-
+            token_valid = True
+            if row.employee_id:
+                confirm_emp = await db.get(Employee, row.employee_id)
+    elif emp_claims:
+        confirm_emp, delegation = await resolve_ticket_access_claims(
+            db, row, emp_claims, action="confirm"
+        )
         token_valid = True
 
     if not token_valid:
@@ -1584,35 +1610,45 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
 
     prev_status = row.status
     confirm_time = now()
+    confirming_name = confirm_emp.full_name if confirm_emp else row.requester_name
+
     row.status = "CLSD"
-
     row.closure_token_hash = None
-
     row.closure_token_expires_at = None
-
     row.auto_close_at = None
-
     row.closure_reason = "requester_confirmed"
-
     row.user_confirmed_at = confirm_time
-
+    row.confirmed_by_employee_id = confirm_emp.id if confirm_emp else None
+    row.confirmed_by_name = confirming_name
+    row.confirmed_via_delegation_id = delegation.id if delegation else None
     row.updated_at = confirm_time
+
+    event_changes: dict = {
+        "status": {"from": prev_status, "to": "CLSD"},
+        "confirmed_by": confirming_name,
+        "represented_requester": row.requester_name,
+    }
+    if delegation:
+        event_changes["delegation_id"] = str(delegation.id)
 
     record_ticket_event(
         db,
         ticket_id=row.id,
         event_type="closure_confirmed",
         actor_id=None,
-        actor_name=row.requester_name,
-        actor_role="employee",
-        changes={"status": {"from": prev_status, "to": "CLSD"}},
+        actor_name=confirming_name,
+        actor_role="delegate" if delegation else "employee",
+        changes=event_changes,
         at=confirm_time,
     )
 
     if body.remarks and body.remarks.strip():
-        sender_name = row.requester_name
-
-        sender_role = "employee"
+        sender_name = (
+            f"{confirming_name} (on behalf of {row.requester_name})"
+            if delegation
+            else confirming_name
+        )
+        sender_role = "delegate" if delegation else "employee"
 
         remarks_comment = TicketComment(
             ticket_id=ticket_id,
@@ -1674,6 +1710,8 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
     staff_user, emp_claims = await get_requester_identity(request, db)
 
     authorized = False
+    reopen_emp = None
+    delegation = None
 
     if staff_user:
         if staff_user.role == "supervisor":
@@ -1711,55 +1749,26 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
         authorized = True
 
     elif emp_claims:
-        if emp_claims.get("type") == "employee_ticket_access":
-            if emp_claims.get("sub") != str(ticket_id):
-                raise HTTPException(
-                    403, "Ticket-scoped token cannot reopen other tickets"
-                )
-
-            if not emp_claims.get("can_reopen"):
-                raise HTTPException(403, "Token lacks reopening capability")
-
-            # Check expiry if ticket is RESL
-
-            if row.status == "RESL":
-                if (
-                    row.closure_token_expires_at
-                    and now() > row.closure_token_expires_at
-                ) or (
-                    not row.closure_token_expires_at
-                    and row.resolved_at
-                    and (now() - row.resolved_at > timedelta(hours=72))
-                ):
-                    raise HTTPException(
-                        410, "Verification credentials have expired (72-hour window)"
-                    )
-
-            # Check rotation if token was issued with a closure hash
-
-            if emp_claims.get("closure_hash"):
-                if not row.closure_token_hash or not secrets.compare_digest(
-                    row.closure_token_hash, emp_claims["closure_hash"]
-                ):
-                    raise HTTPException(
-                        401,
-                        "Verification credentials have been rotated; please use the newly reissued link",
-                    )
-
-            authorized = True
-
-        elif emp_claims.get("type") == "employee_match" and row.employee_id:
-            emp = await db.get(Employee, row.employee_id)
-
-            if emp and emp.employee_id == emp_claims.get("employee_id"):
-                authorized = True
+        reopen_emp, delegation = await resolve_ticket_access_claims(
+            db, row, emp_claims, action="reopen"
+        )
+        authorized = True
 
     if not authorized:
         raise HTTPException(403, "Not authorized to reopen this ticket")
 
-    sender_name = staff_user.full_name if staff_user else row.requester_name
-
-    sender_role = "it" if staff_user else "employee"
+    if staff_user:
+        sender_name = staff_user.full_name
+        sender_role = "it"
+        event_actor_role = staff_user.role
+    elif delegation and reopen_emp:
+        sender_name = f"{reopen_emp.full_name} (on behalf of {row.requester_name})"
+        sender_role = "delegate"
+        event_actor_role = "delegate"
+    else:
+        sender_name = row.requester_name
+        sender_role = "employee"
+        event_actor_role = "employee"
 
     comment_item = TicketComment(
         ticket_id=ticket_id,
@@ -1777,26 +1786,25 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
     prev_status = row.status
     reopen_time = now()
     row.status = "PROG"
-
     row.closure_token_hash = None
-
     row.closure_token_expires_at = None
-
     row.resolved_at = None
-
     row.date_finished = None
-
     row.auto_close_at = None
-
     row.closure_reason = None
-
+    row.confirmed_by_employee_id = None
+    row.confirmed_by_name = None
+    row.confirmed_via_delegation_id = None
     row.is_paused = False
-
     row.paused_at = None
-
     row.updated_at = reopen_time
 
     await open_work_interval(db, row.id, row.assigned_tech_id, reopen_time)
+
+    reopen_changes: dict = {"status": {"from": prev_status, "to": "PROG"}}
+    if delegation:
+        reopen_changes["represented_requester"] = row.requester_name
+        reopen_changes["delegation_id"] = str(delegation.id)
 
     record_ticket_event(
         db,
@@ -1804,8 +1812,8 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
         event_type="reopened",
         actor_id=staff_user.id if staff_user else None,
         actor_name=sender_name,
-        actor_role=staff_user.role if staff_user else "employee",
-        changes={"status": {"from": prev_status, "to": "PROG"}},
+        actor_role=event_actor_role,
+        changes=reopen_changes,
         at=reopen_time,
     )
 
@@ -1872,38 +1880,17 @@ async def comment(
         is_internal = body.is_internal
 
     else:
-        if emp_claims.get("scope") == "ticket_closure":
-            raise HTTPException(
-                403, "Closure-scoped credentials cannot be used for conversation"
-            )
-
-        if emp_claims.get("type") == "employee_ticket_access":
-            if emp_claims.get("sub") != str(ticket_id):
-                raise HTTPException(
-                    403, "Ticket-scoped token cannot post comments on other tickets"
-                )
-
-        elif emp_claims.get("type") == "employee_match":
-            emp_num = emp_claims.get("employee_id")
-
-            if row.employee_id:
-                emp = await db.get(Employee, row.employee_id)
-
-                if not emp or emp.employee_id != emp_num:
-                    raise HTTPException(403, "Unauthorized ticket comment submission")
-
-            else:
-                raise HTTPException(403, "Unauthorized ticket comment submission")
-
-        else:
-            raise HTTPException(403, "Unauthorized ticket comment submission")
+        comment_emp, delegation = await resolve_ticket_access_claims(
+            db, row, emp_claims, action="comment"
+        )
 
         user_id = None
-
-        author_name = row.requester_name
-
-        author_role = "employee"
-
+        author_name = (
+            f"{comment_emp.full_name} (on behalf of {row.requester_name})"
+            if (delegation and comment_emp)
+            else row.requester_name
+        )
+        author_role = "delegate" if delegation else "employee"
         is_internal = False
 
     row.updated_at = now()
@@ -1959,34 +1946,9 @@ async def comments(
     filters = [TicketComment.ticket_id == ticket_id]
 
     if not staff_user:
-        if emp_claims.get("scope") == "ticket_closure":
-            raise HTTPException(
-                403, "Closure-scoped credentials cannot be used for conversation"
-            )
-
-        if emp_claims.get("type") == "employee_ticket_access":
-            if emp_claims.get("sub") != str(ticket_id):
-                raise HTTPException(
-                    403, "Ticket-scoped token cannot view comments on other tickets"
-                )
-
-        elif emp_claims.get("type") == "employee_match":
-            emp_num = emp_claims.get("employee_id")
-
-            if ticket.employee_id:
-                emp = await db.get(Employee, ticket.employee_id)
-
-                if not emp or emp.employee_id != emp_num:
-                    raise HTTPException(403, "Unauthorized ticket comments access")
-
-            else:
-                raise HTTPException(403, "Unauthorized ticket comments access")
-
-        else:
-            raise HTTPException(403, "Unauthorized ticket comments access")
+        await resolve_ticket_access_claims(db, ticket, emp_claims, action="comment")
 
         # Exclude internal notes before sorting and paging
-
         filters.append(TicketComment.is_internal.is_(False))
 
     query = select(TicketComment).where(*filters)
@@ -2129,3 +2091,144 @@ async def download(ticket_id: UUID, attachment_id: UUID, db: DB, user: CurrentUs
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get("/{ticket_id}/delegations", response_model=list[DelegationOut])
+async def list_delegations(ticket_id: UUID, request: Request, db: DB):
+    ticket = await get_ticket(db, ticket_id)
+    staff_user, emp_claims = await get_requester_identity(request, db)
+    if staff_user:
+        enforce_ticket_read_scope(ticket, staff_user)
+    else:
+        await require_delegation_manager(db, ticket, None, emp_claims)
+
+    rows = (
+        await db.scalars(
+            select(TicketDelegation)
+            .where(TicketDelegation.ticket_id == ticket_id)
+            .order_by(TicketDelegation.created_at.desc(), TicketDelegation.id.desc())
+        )
+    ).all()
+    emp_ids = {r.delegate_employee_id for r in rows}
+    emp_map: dict[UUID, Employee] = {}
+    if emp_ids:
+        emps = (
+            await db.scalars(select(Employee).where(Employee.id.in_(emp_ids)))
+        ).all()
+        emp_map = {e.id: e for e in emps}
+    return [build_delegation_out(r, emp_map.get(r.delegate_employee_id)) for r in rows]
+
+
+@router.post("/{ticket_id}/delegations", status_code=201, response_model=DelegationOut)
+async def grant_delegation(
+    ticket_id: UUID, body: DelegationCreate, request: Request, db: DB
+):
+    ticket = await get_ticket(db, ticket_id, lock=True)
+    staff_user, emp_claims = await get_requester_identity(request, db)
+    owner_emp = await require_delegation_manager(db, ticket, staff_user, emp_claims)
+
+    grant_time = now()
+    if body.expires_at and body.expires_at <= grant_time:
+        raise HTTPException(422, "Delegation expires_at must be in the future")
+
+    if body.delegate_employee_id:
+        delegate_emp = await db.scalar(
+            select(Employee).where(
+                Employee.id == body.delegate_employee_id,
+                Employee.is_active.is_(True),
+            )
+        )
+    else:
+        delegate_emp = await db.scalar(
+            select(Employee).where(
+                Employee.employee_id == (body.delegate_employee_number or "").strip(),
+                Employee.is_active.is_(True),
+            )
+        )
+
+    if not delegate_emp:
+        raise HTTPException(404, "Delegate employee not found or inactive")
+
+    existing = (
+        await db.scalars(
+            select(TicketDelegation).where(
+                TicketDelegation.ticket_id == ticket.id,
+                TicketDelegation.delegate_employee_id == delegate_emp.id,
+                TicketDelegation.revoked_at.is_(None),
+            )
+        )
+    ).all()
+    if any(delegation_is_active(d, grant_time) for d in existing):
+        raise HTTPException(409, "Active delegation already exists for this employee")
+
+    delegation = TicketDelegation(
+        ticket_id=ticket.id,
+        requester_id=ticket.requester_id,
+        delegate_employee_id=delegate_emp.id,
+        can_track=body.can_track,
+        can_confirm=body.can_confirm,
+        expires_at=body.expires_at,
+        granted_by_user_id=staff_user.id if staff_user else None,
+        granted_by_employee_id=owner_emp.id if owner_emp else None,
+        created_at=grant_time,
+    )
+    db.add(delegation)
+    await db.flush()
+
+    record_ticket_event(
+        db,
+        ticket_id=ticket.id,
+        event_type="delegation_granted",
+        actor_id=staff_user.id if staff_user else None,
+        actor_name=staff_user.full_name if staff_user else owner_emp.full_name,
+        actor_role=staff_user.role if staff_user else "employee",
+        changes={
+            "delegation_id": str(delegation.id),
+            "delegate_employee_id": delegate_emp.employee_id,
+            "delegate_name": delegate_emp.full_name,
+            "can_track": body.can_track,
+            "can_confirm": body.can_confirm,
+            "represented_requester": ticket.requester_name,
+        },
+        at=grant_time,
+    )
+    await db.commit()
+    await db.refresh(delegation)
+    return build_delegation_out(delegation, delegate_emp)
+
+
+@router.delete("/{ticket_id}/delegations/{delegation_id}", response_model=DelegationOut)
+async def revoke_delegation(
+    ticket_id: UUID, delegation_id: UUID, request: Request, db: DB
+):
+    ticket = await get_ticket(db, ticket_id, lock=True)
+    staff_user, emp_claims = await get_requester_identity(request, db)
+    owner_emp = await require_delegation_manager(db, ticket, staff_user, emp_claims)
+
+    delegation = await db.get(TicketDelegation, delegation_id)
+    if not delegation or delegation.ticket_id != ticket.id:
+        raise HTTPException(404, "Delegation not found")
+    if delegation.revoked_at is not None:
+        raise HTTPException(409, "Delegation has already been revoked")
+
+    revoke_time = now()
+    delegation.revoked_at = revoke_time
+    delegate_emp = await db.get(Employee, delegation.delegate_employee_id)
+
+    record_ticket_event(
+        db,
+        ticket_id=ticket.id,
+        event_type="delegation_revoked",
+        actor_id=staff_user.id if staff_user else None,
+        actor_name=staff_user.full_name if staff_user else owner_emp.full_name,
+        actor_role=staff_user.role if staff_user else "employee",
+        changes={
+            "delegation_id": str(delegation.id),
+            "delegate_name": delegate_emp.full_name if delegate_emp else None,
+            "represented_requester": ticket.requester_name,
+        },
+        at=revoke_time,
+    )
+    await db.commit()
+    await db.refresh(delegation)
+    return build_delegation_out(delegation, delegate_emp)
