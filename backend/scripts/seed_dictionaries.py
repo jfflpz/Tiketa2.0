@@ -70,20 +70,33 @@ DEPARTMENTS = [
 ]
 
 TASKS = [
-    ("NET-CFG", "Network Configuration"),
-    ("PC-ASSESS", "PC/Laptop Assessment"),
-    ("SRV-ASSESS", "Server Assessment"),
-    ("PRN-TS", "Printer Troubleshoot"),
-    ("SW-ASST", "Software Assistance"),
-    ("PRN-NET", "Printer Network Connection"),
-    ("PC-HW-REP", "PC/Laptop Hardware Replacement"),
-    ("PERIPH-REP", "Peripherals Replacement"),
-    ("PC-TS", "PC/Laptop Troubleshoot"),
-    ("PC-PMS", "PC/Laptop PMS"),
-    ("PC-SETUP", "PC/Laptop Set-up"),
-    ("PRN-PMS", "Printer PMS"),
-    ("PRN-SETUP", "Printer Set-up"),
-    ("TAB-SETUP", "Tablet Set-up"),
+    ("NET-CFG", "Network Configuration", "High"),
+    ("PC-ASSESS", "PC/Laptop Assessment", "Low"),
+    ("SRV-ASSESS", "Server Assessment", "Critical"),
+    ("PRN-TS", "Printer Troubleshoot", "High"),
+    ("SW-ASST", "Software Assistance", "Medium"),
+    ("PRN-NET", "Printer Network Connection", "Medium"),
+    ("PC-HW-REP", "PC/Laptop Hardware Replacement", "High"),
+    ("PERIPH-REP", "Peripherals Replacement", "Low"),
+    ("PC-TS", "PC/Laptop Troubleshoot", "Medium"),
+    ("PC-PMS", "PC/Laptop PMS", "Low"),
+    ("PC-SETUP", "PC/Laptop Set-up", "Medium"),
+    ("PRN-PMS", "Printer PMS", "Low"),
+    ("PRN-SETUP", "Printer Set-up", "Medium"),
+    ("TAB-SETUP", "Tablet Set-up", "Low"),
+]
+
+SUBTASKS = [
+    ("NET-CFG-OUT", "Network Outage / Down Link", "NET-CFG", "Critical"),
+    ("NET-CFG-WIFI", "Wi-Fi / Access Point Issue", "NET-CFG", None),
+    ("SRV-ASSESS-DOWN", "Critical Server Unreachable", "SRV-ASSESS", None),
+    ("SRV-ASSESS-BACKUP", "Backup & Storage Check", "SRV-ASSESS", "High"),
+    ("PRN-TS-JAM", "Paper Jam / Roller Issue", "PRN-TS", "Medium"),
+    ("PRN-TS-POS", "Booth / POS Receipt Printer Down", "PRN-TS", "Critical"),
+    ("PC-TS-BOOT", "OS / Boot Failure", "PC-TS", "High"),
+    ("PC-TS-PERF", "Slow Performance / Hang", "PC-TS", None),
+    ("SW-ASST-ACC", "Line-of-Business App Access / Error", "SW-ASST", "High"),
+    ("SW-ASST-OFF", "Office / Productivity App Help", "SW-ASST", "Low"),
 ]
 
 
@@ -96,7 +109,6 @@ async def seed(demo=False):
                 (Company, COMPANIES),
                 (Location, LOCATIONS),
                 (Department, DEPARTMENTS),
-                (TaskCategory, TASKS),
             ):
                 for code, name in values:
                     statement = (
@@ -105,6 +117,32 @@ async def seed(demo=False):
                         .on_conflict_do_nothing(index_elements=[model.code])
                     )
                     await session.execute(statement)
+
+            for code, name, default_risk in TASKS:
+                await session.execute(
+                    insert(TaskCategory)
+                    .values(
+                        code=code,
+                        name=name,
+                        parent_code=None,
+                        default_risk=default_risk,
+                        is_active=True,
+                    )
+                    .on_conflict_do_nothing(index_elements=[TaskCategory.code])
+                )
+
+            for code, name, parent_code, default_risk in SUBTASKS:
+                await session.execute(
+                    insert(TaskCategory)
+                    .values(
+                        code=code,
+                        name=name,
+                        parent_code=parent_code,
+                        default_risk=default_risk,
+                        is_active=True,
+                    )
+                    .on_conflict_do_nothing(index_elements=[TaskCategory.code])
+                )
 
             # Provision TBD location to all departments so foreign keys pass on unassigned imports
             tbd_loc = await session.scalar(
