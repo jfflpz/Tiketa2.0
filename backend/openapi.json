@@ -410,6 +410,50 @@
         "title": "AssignInput",
         "type": "object"
       },
+      "AvailabilityUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "availability_note": {
+            "anyOf": [
+              {
+                "maxLength": 250,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Note"
+          },
+          "availability_status": {
+            "enum": [
+              "available",
+              "busy",
+              "on_leave",
+              "off_duty"
+            ],
+            "title": "Availability Status",
+            "type": "string"
+          },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
+          }
+        },
+        "required": [
+          "availability_status"
+        ],
+        "title": "AvailabilityUpdate",
+        "type": "object"
+      },
       "Body_upload_api_v1_tickets__ticket_id__attachments_post": {
         "properties": {
           "file": {
@@ -1990,6 +2034,116 @@
         "title": "ServiceRecordUpdate",
         "type": "object"
       },
+      "StaffAvailabilityOut": {
+        "properties": {
+          "availability_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Note"
+          },
+          "availability_status": {
+            "default": "available",
+            "enum": [
+              "available",
+              "busy",
+              "on_leave",
+              "off_duty"
+            ],
+            "title": "Availability Status",
+            "type": "string"
+          },
+          "availability_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Updated At"
+          },
+          "availability_updated_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Updated By Id"
+          },
+          "availability_updated_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Updated By Name"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "location_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
+          },
+          "role": {
+            "enum": [
+              "intern",
+              "it",
+              "admin",
+              "supervisor"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "staff_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staff Title"
+          }
+        },
+        "required": [
+          "id",
+          "full_name",
+          "role"
+        ],
+        "title": "StaffAvailabilityOut",
+        "type": "object"
+      },
       "StatusInput": {
         "additionalProperties": false,
         "properties": {
@@ -3107,6 +3261,63 @@
             "default": 0,
             "title": "Active Bench",
             "type": "integer"
+          },
+          "availability_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Note"
+          },
+          "availability_status": {
+            "default": "available",
+            "enum": [
+              "available",
+              "busy",
+              "on_leave",
+              "off_duty"
+            ],
+            "title": "Availability Status",
+            "type": "string"
+          },
+          "availability_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Updated At"
+          },
+          "availability_updated_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Updated By Id"
+          },
+          "availability_updated_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Availability Updated By Name"
           },
           "avatar_updated_at": {
             "anyOf": [
@@ -7813,6 +8024,36 @@
         ]
       }
     },
+    "/api/v1/users/availability": {
+      "get": {
+        "operationId": "list_staff_availability_api_v1_users_availability_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StaffAvailabilityOut"
+                  },
+                  "title": "Response List Staff Availability Api V1 Users Availability Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Staff Availability",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
     "/api/v1/users/me/photo": {
       "delete": {
         "operationId": "delete_my_photo_api_v1_users_me_photo_delete",
@@ -7871,6 +8112,64 @@
         "summary": "Upload My Photo",
         "tags": [
           "Users Profile Photos"
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/availability": {
+      "patch": {
+        "operationId": "update_staff_availability_api_v1_users__user_id__availability_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvailabilityUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Staff Availability",
+        "tags": [
+          "Directory"
         ]
       }
     },

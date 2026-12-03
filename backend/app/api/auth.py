@@ -45,6 +45,11 @@ async def build_user_out(db: DB, user: User) -> UserOut:
     avatar_url = (
         f"/api/v1/users/{user.id}/photo?v={int(photo.timestamp())}" if photo else None
     )
+    avail_by_name = None
+    if user.availability_updated_by_id:
+        editor = await db.get(User, user.availability_updated_by_id)
+        if editor:
+            avail_by_name = editor.full_name
     return UserOut(
         id=user.id,
         username=user.username,
@@ -57,6 +62,11 @@ async def build_user_out(db: DB, user: User) -> UserOut:
         avatar_updated_at=photo,
         custom_permissions=list(user.custom_permissions or []),
         effective_permissions=user.effective_permissions,
+        availability_status=user.availability_status,  # type: ignore
+        availability_note=user.availability_note,
+        availability_updated_at=user.availability_updated_at,
+        availability_updated_by_id=user.availability_updated_by_id,
+        availability_updated_by_name=avail_by_name,
     )
 
 

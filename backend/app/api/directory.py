@@ -12,6 +12,7 @@ from app.core.cache import (
     rate_limit,
     record_matching_attempt,
 )
+from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
 from app.core.security import digest, hash_password, issue_match_token
 from app.models import (
     Company,
@@ -28,6 +29,7 @@ from app.models import (
 from app.schemas import (
     AdminResetPasswordRequest,
     AdminUsernameUpdateRequest,
+    AvailabilityUpdate,
     CompanyCreate,
     CompanyOut,
     CompanyUpdate,
@@ -42,6 +44,7 @@ from app.schemas import (
     LocationDepartmentUpdate,
     PlanInput,
     ScopeInput,
+    StaffAvailabilityOut,
     StaffRole,
     UserCreate,
     UserOut,
@@ -237,6 +240,14 @@ async def users(
         for row in photo_rows
     }
 
+    avail_ids = {
+        u.availability_updated_by_id for u in users_list if u.availability_updated_by_id
+    }
+    avail_names: dict[UUID, str] = {}
+    if avail_ids:
+        actors = (await db.scalars(select(User).where(User.id.in_(avail_ids)))).all()
+        avail_names = {a.id: a.full_name for a in actors}
+
     return [
         UserOut(
             id=u.id,
@@ -252,9 +263,99 @@ async def users(
             closed_repairs=stats_map.get(u.id, (0, 0))[1],
             avatar_url=photo_map.get(u.id, (None, None))[0],
             avatar_updated_at=photo_map.get(u.id, (None, None))[1],
+            availability_status=u.availability_status,  # type: ignore
+            availability_note=u.availability_note,
+            availability_updated_at=u.availability_updated_at,
+            availability_updated_by_id=u.availability_updated_by_id,
+            availability_updated_by_name=avail_names.get(u.availability_updated_by_id)
+            if u.availability_updated_by_id
+            else None,
         )
         for u in users_list
     ]
+
+
+@router.get("/users/availability", response_model=list[StaffAvailabilityOut])
+async def list_staff_availability(db: DB, user: CurrentUser):
+    staff = (
+        await db.scalars(
+            select(User).where(User.is_active.is_(True)).order_by(User.full_name)
+        )
+    ).all()
+    actor_ids = {
+        u.availability_updated_by_id for u in staff if u.availability_updated_by_id
+    }
+    actor_map: dict[UUID, str] = {}
+    if actor_ids:
+        actors = (await db.scalars(select(User).where(User.id.in_(actor_ids)))).all()
+        actor_map = {a.id: a.full_name for a in actors}
+    return [
+        StaffAvailabilityOut(
+            id=u.id,
+            full_name=u.full_name,
+            role=u.role,
+            staff_title=u.staff_title or DEFAULT_STAFF_TITLES.get(u.role, "IT Staff"),
+            location_id=u.location_id,
+            availability_status=u.availability_status,  # type: ignore
+            availability_note=u.availability_note,
+            availability_updated_at=u.availability_updated_at,
+            availability_updated_by_id=u.availability_updated_by_id,
+            availability_updated_by_name=actor_map.get(u.availability_updated_by_id)
+            if u.availability_updated_by_id
+            else None,
+        )
+        for u in staff
+    ]
+
+
+@router.patch("/users/{user_id}/availability", response_model=UserOut)
+async def update_staff_availability(
+    user_id: UUID,
+    body: AvailabilityUpdate,
+    db: DB,
+    actor: CurrentUser,
+):
+    target = await db.get(User, user_id, with_for_update=True)
+    if not target:
+        raise HTTPException(404, "User not found")
+    if target.id != actor.id and not user_has_permission(actor, "team:manage"):
+        raise HTTPException(
+            403, "You do not have permission to update another user's availability"
+        )
+    if not target.is_active:
+        raise HTTPException(409, "Cannot update availability for an inactive account")
+    if body.expected_updated_at is not None and (
+        target.availability_updated_at is None
+        or target.availability_updated_at != body.expected_updated_at
+    ):
+        raise HTTPException(
+            409, "Availability was modified concurrently; reload and retry"
+        )
+
+    target.availability_status = body.availability_status
+    target.availability_note = (
+        body.availability_note.strip() if body.availability_note else None
+    )
+    target.availability_updated_at = now()
+    target.availability_updated_by_id = actor.id
+    await db.commit()
+    await db.refresh(target)
+    return UserOut(
+        id=target.id,
+        username=target.username,
+        email=target.email,
+        full_name=target.full_name,
+        role=target.role,
+        staff_title=target.staff_title,
+        is_active=target.is_active,
+        custom_permissions=list(target.custom_permissions or []),
+        effective_permissions=target.effective_permissions,
+        availability_status=target.availability_status,  # type: ignore
+        availability_note=target.availability_note,
+        availability_updated_at=target.availability_updated_at,
+        availability_updated_by_id=target.availability_updated_by_id,
+        availability_updated_by_name=actor.full_name,
+    )
 
 
 @router.post("/admin/users", status_code=201, response_model=UserOut)
