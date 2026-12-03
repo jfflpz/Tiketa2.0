@@ -17,6 +17,7 @@ class Login(Input):
 
 StaffRole = Literal["intern", "it", "admin", "supervisor"]
 RequestableRole = Literal["intern", "it"]
+AvailabilityStatus = Literal["available", "busy", "on_leave", "off_duty"]
 
 
 class UserCreate(Input):
@@ -79,6 +80,11 @@ class UserOut(BaseModel):
     avatar_updated_at: datetime | None = None
     custom_permissions: list[str] = Field(default_factory=list)
     effective_permissions: list[str] = Field(default_factory=list)
+    availability_status: AvailabilityStatus = "available"
+    availability_note: str | None = None
+    availability_updated_at: datetime | None = None
+    availability_updated_by_id: UUID | None = None
+    availability_updated_by_name: str | None = None
 
     @model_validator(mode="after")
     def fill_default_staff_title(self):
@@ -87,6 +93,25 @@ class UserOut(BaseModel):
 
             self.staff_title = DEFAULT_STAFF_TITLES.get(self.role, "IT Staff")
         return self
+
+
+class AvailabilityUpdate(Input):
+    availability_status: AvailabilityStatus
+    availability_note: str | None = Field(default=None, max_length=250)
+    expected_updated_at: datetime | None = None
+
+
+class StaffAvailabilityOut(BaseModel):
+    id: UUID
+    full_name: str
+    role: StaffRole
+    staff_title: str | None = None
+    location_id: UUID | None = None
+    availability_status: AvailabilityStatus = "available"
+    availability_note: str | None = None
+    availability_updated_at: datetime | None = None
+    availability_updated_by_id: UUID | None = None
+    availability_updated_by_name: str | None = None
 
 
 class TokenOut(BaseModel):

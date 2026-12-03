@@ -27,6 +27,10 @@ class User(Base, TimestampMixin):
         CheckConstraint(
             "role IN ('intern', 'it', 'admin', 'supervisor')", name="ck_users_role"
         ),
+        CheckConstraint(
+            "availability_status IN ('available', 'busy', 'on_leave', 'off_duty')",
+            name="ck_users_availability_status",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -50,6 +54,16 @@ class User(Base, TimestampMixin):
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     last_username_changed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    availability_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="available", server_default="available"
+    )
+    availability_note: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    availability_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    availability_updated_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
 
     custom_permissions: Mapped[list[str]] = mapped_column(
