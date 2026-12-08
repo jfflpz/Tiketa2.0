@@ -34,6 +34,8 @@ export function useEmployeeIntake() {
   const [registeredEmail, setRegisteredEmail] = useState('');
   const [selectedTask, setSelectedTask] = useState<TaskCategoryCode>('PRN-TS');
   const [description, setDescription] = useState('');
+  const [isReportingOnBehalf, setIsReportingOnBehalf] = useState(false);
+  const [actualRequesterEmployeeId, setActualRequesterEmployeeId] = useState('');
   const [submittedTicket, setSubmittedTicket] = useState<Ticket | null>(null);
 
   // Verification & Cooldown State
@@ -289,8 +291,10 @@ export function useEmployeeIntake() {
         : `Reported issue from ${employeeProfile?.location || activeHub.name} terminal workstation.`;
 
     setIsSubmitting(true);
+    const cleanBehalfId = isReportingOnBehalf ? actualRequesterEmployeeId.trim() : '';
     const created = await submitTicketApi({
       employeeId: employeeId.trim(),
+      actualRequesterEmployeeId: cleanBehalfId || undefined,
       taskCode: selectedTask,
       description: finalDescription,
       matchToken,
@@ -311,6 +315,8 @@ export function useEmployeeIntake() {
   const resetIntake = () => {
     setSubmittedTicket(null);
     setDescription('');
+    setIsReportingOnBehalf(false);
+    setActualRequesterEmployeeId('');
   };
 
   return {
@@ -322,6 +328,10 @@ export function useEmployeeIntake() {
     setSelectedTask,
     description,
     setDescription,
+    isReportingOnBehalf,
+    setIsReportingOnBehalf,
+    actualRequesterEmployeeId,
+    setActualRequesterEmployeeId,
     submittedTicket,
     isMatching,
     isMatched,

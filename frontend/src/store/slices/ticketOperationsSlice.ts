@@ -19,7 +19,9 @@ export interface TicketOperationsSlice {
   isQuickIntakeOpen: boolean;
   setQuickIntakeOpen: (open: boolean) => void;
   quickIntakeApi: (input: {
-    employeeId: string;
+    employeeId?: string;
+    requesterId?: string;
+    reporterEmployeeId?: string;
     taskCode: TaskCategoryCode;
     description: string;
     mode: SupportMode;
@@ -95,7 +97,9 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
   quickIntakeApi: async (input) => {
     try {
       const res = await ticketsApi.quickIntake({
-        employee_id: input.employeeId,
+        employee_id: input.employeeId || undefined,
+        requester_id: input.requesterId || undefined,
+        reporter_employee_id: input.reporterEmployeeId || undefined,
         task_code: input.taskCode,
         description: input.description,
         mode: input.mode,
@@ -103,7 +107,7 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
 
       const newTicket: Ticket = {
         ...mapStaffTicket(res, get().serverDictionaries),
-        employeeId: input.employeeId,
+        employeeId: input.employeeId || res.employee_id_number || undefined,
         intakeSource: 'Walk-in / Viber',
       };
 

@@ -318,6 +318,10 @@ export const EmployeeTicketScreen: React.FC = () => {
                 onSelectTask={intake.setSelectedTask}
                 description={intake.description}
                 onDescriptionChange={intake.setDescription}
+                isReportingOnBehalf={intake.isReportingOnBehalf}
+                onToggleReportingOnBehalf={intake.setIsReportingOnBehalf}
+                actualRequesterEmployeeId={intake.actualRequesterEmployeeId}
+                onActualRequesterEmployeeIdChange={intake.setActualRequesterEmployeeId}
                 isSubmitting={intake.isSubmitting}
                 onSubmit={intake.handleSubmit}
               />
