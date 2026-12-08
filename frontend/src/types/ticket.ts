@@ -139,6 +139,9 @@ export interface Ticket {
   activeMinutes?: number;
   elapsedMinutes?: number;
   scheduledDate?: string | null;
+  requesterId?: string | null;
+  reporterEmployeeId?: string | null;
+  reporterName?: string | null;
   createdAt: string;
   messages?: TicketChatMessage[];
   checklist?: ChecklistStep[];

@@ -249,6 +249,31 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     auto_closed_at?: string | null;
     confirmed_by?: string | null;
     scheduled_date?: string | null;
+    requester_id?: string | null;
+    reporter_employee_id?: string | null;
+    reporter_name?: string | null;
+}
+
+export interface RequesterItem {
+    id: string;
+    requester_type: 'employee' | 'nonemployee';
+    employee_record_id?: string | null;
+    external_ref?: string | null;
+    full_name: string;
+    email?: string | null;
+    company_id: string;
+    location_id: string;
+    department_id: string;
+    is_active: boolean;
+}
+
+export interface NonEmployeeRequesterCreateInput {
+    full_name: string;
+    email?: string | null;
+    external_ref?: string | null;
+    company_id: string;
+    location_id: string;
+    department_id: string;
 }
 
 export interface TicketCommentItem {
@@ -428,6 +453,21 @@ export const directoryApi = {
     const res = await apiClient.post<EmployeeMatchOut>('/employees/match', payload, { headers });
     return res.data;
     },
+    listRequesters: async (params?: {
+    q?: string;
+    requester_type?: 'employee' | 'nonemployee';
+    offset?: number;
+    limit?: number;
+    }): Promise<RequesterItem[]> => {
+    const res = await apiClient.get<RequesterItem[]>('/requesters', { params });
+    return res.data;
+    },
+    registerNonEmployeeRequester: async (
+    payload: NonEmployeeRequesterCreateInput
+    ): Promise<RequesterItem> => {
+    const res = await apiClient.post<RequesterItem>('/requesters/nonemployees', payload);
+    return res.data;
+    },
 };
 
 export interface LocationDepartmentSummary {
@@ -471,6 +511,7 @@ export const locationApi = {
 export const ticketsApi = {
     submitPublicTicket: async (payload: {
     employee_id: string;
+    actual_requester_employee_id?: string | null;
     task_code: string;
     reported_issue_code?: string;
     description: string;
@@ -546,7 +587,9 @@ export const ticketsApi = {
         return res.data;
     },
     quickIntake: async (payload: {
-    employee_id: string;
+    employee_id?: string | null;
+    requester_id?: string | null;
+    reporter_employee_id?: string | null;
     task_code: string;
     description: string;
     mode: SupportMode;

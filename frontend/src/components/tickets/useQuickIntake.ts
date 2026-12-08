@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import axios from 'axios';
-import { directoryApi, extractApiErrorMessage, type EmployeeLookupResult } from '../../api/client';
+import {
+  directoryApi,
+  extractApiErrorMessage,
+  type EmployeeLookupResult,
+  type RequesterItem,
+} from '../../api/client';
 import { useAppStore } from '../../store/useAppStore';
 import type { SupportMode, TaskCategoryCode, Ticket } from '../../types/ticket';
 
@@ -9,11 +14,32 @@ export const useQuickIntake = () => {
   const setOpen = useAppStore((state) => state.setQuickIntakeOpen);
   const submit = useAppStore((state) => state.quickIntakeApi);
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
+  const dictionaries = useAppStore((state) => state.serverDictionaries);
+
+  const [requesterType, setRequesterType] = useState<'employee' | 'nonemployee'>('employee');
   const [employeeId, setEmployeeId] = useState('');
   const [employee, setEmployee] = useState<EmployeeLookupResult | null>(null);
   const [lookupMessage, setLookupMessage] = useState('Enter an employee ID to find their registered profile.');
   const [lookupPending, setLookupPending] = useState(false);
   const [retry, setRetry] = useState(0);
+
+  // Non-employee requester selection & registration (B-E1 / F-E1)
+  const [nonEmployeeQuery, setNonEmployeeQuery] = useState('');
+  const [nonEmployees, setNonEmployees] = useState<RequesterItem[]>([]);
+  const [selectedNonEmployee, setSelectedNonEmployee] = useState<RequesterItem | null>(null);
+  const [isLoadingNonEmployees, setIsLoadingNonEmployees] = useState(false);
+  const [showRegisterNonEmp, setShowRegisterNonEmp] = useState(false);
+  const [newNonEmpName, setNewNonEmpName] = useState('');
+  const [newNonEmpEmail, setNewNonEmpEmail] = useState('');
+  const [newNonEmpRef, setNewNonEmpRef] = useState('');
+  const [newNonEmpCompanyId, setNewNonEmpCompanyId] = useState('');
+  const [newNonEmpLocationId, setNewNonEmpLocationId] = useState('');
+  const [newNonEmpDeptId, setNewNonEmpDeptId] = useState('');
+  const [isRegisteringNonEmp, setIsRegisteringNonEmp] = useState(false);
+
+  // Optional focal-person reporter Employee ID
+  const [reporterEmployeeId, setReporterEmployeeId] = useState('');
+
   const [taskCode, setTaskCode] = useState<TaskCategoryCode>('PRN-TS');
   const [mode, setMode] = useState<SupportMode>('REM');
   const [description, setDescription] = useState('');
@@ -29,7 +55,67 @@ export const useQuickIntake = () => {
     return () => { sessionSequence.current += 1; };
   }, [isOpen, fetchDictionaries]);
 
+  // Filter departments to those assigned at the selected location (fall back to all if no mapping seeded)
+  const scopedDepartments = (() => {
+    if (!dictionaries) return [];
+    const activeMappings = (dictionaries.location_departments || []).filter(
+      (ld) => ld.location_id === newNonEmpLocationId
+    );
+    if (activeMappings.length === 0) return dictionaries.departments;
+    const allowedIds = new Set(activeMappings.map((m) => m.department_id));
+    const filtered = dictionaries.departments.filter((d) => allowedIds.has(d.id));
+    return filtered.length > 0 ? filtered : dictionaries.departments;
+  })();
+
+  // Seed default scope IDs for non-employee registration when dictionaries or location change
   useEffect(() => {
+    if (!dictionaries) return;
+    if (!newNonEmpCompanyId && dictionaries.companies.length > 0) {
+      setNewNonEmpCompanyId(dictionaries.companies[0].id);
+    }
+    if (!newNonEmpLocationId && dictionaries.locations.length > 0) {
+      setNewNonEmpLocationId(dictionaries.locations[0].id);
+    }
+  }, [dictionaries, newNonEmpCompanyId, newNonEmpLocationId]);
+
+  useEffect(() => {
+    if (!dictionaries || !newNonEmpLocationId) return;
+    const activeMappings = (dictionaries.location_departments || []).filter(
+      (ld) => ld.location_id === newNonEmpLocationId
+    );
+    if (activeMappings.length > 0) {
+      const validIds = new Set(activeMappings.map((m) => m.department_id));
+      if (!newNonEmpDeptId || !validIds.has(newNonEmpDeptId)) {
+        setNewNonEmpDeptId(activeMappings[0].department_id);
+      }
+    } else if (!newNonEmpDeptId && dictionaries.departments.length > 0) {
+      setNewNonEmpDeptId(dictionaries.departments[0].id);
+    }
+  }, [dictionaries, newNonEmpLocationId, newNonEmpDeptId]);
+
+  useEffect(() => {
+    if (!isOpen || requesterType !== 'nonemployee') return;
+    let cancelled = false;
+    setIsLoadingNonEmployees(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const list = await directoryApi.listRequesters({
+          requester_type: 'nonemployee',
+          q: nonEmployeeQuery.trim() || undefined,
+          limit: 50,
+        });
+        if (!cancelled) setNonEmployees(list);
+      } catch {
+        if (!cancelled) setNonEmployees([]);
+      } finally {
+        if (!cancelled) setIsLoadingNonEmployees(false);
+      }
+    }, 200);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [isOpen, requesterType, nonEmployeeQuery]);
+
+  useEffect(() => {
+    if (requesterType !== 'employee') return;
     const sequence = ++lookupSequence.current;
     let cancelled = false;
     setEmployee(null);
@@ -61,7 +147,7 @@ export const useQuickIntake = () => {
       }
     }, 300);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [employeeId, isOpen, retry]);
+  }, [employeeId, isOpen, retry, requesterType]);
 
   const changeEmployeeId = (value: string) => {
     ++lookupSequence.current;
@@ -69,32 +155,90 @@ export const useQuickIntake = () => {
     setError('');
     setEmployeeId(value);
   };
+
   const reset = () => {
+    setRequesterType('employee');
     changeEmployeeId('');
+    setSelectedNonEmployee(null);
+    setNonEmployeeQuery('');
+    setShowRegisterNonEmp(false);
+    setNewNonEmpName('');
+    setNewNonEmpEmail('');
+    setNewNonEmpRef('');
+    setReporterEmployeeId('');
     setDescription('');
     setCreatedTicket(null);
     setTaskCode('PRN-TS');
     setMode('REM');
   };
+
   const close = () => {
     if (submitting.current) return;
     reset();
     setOpen(false);
   };
+
+  const handleRegisterNonEmployee = async () => {
+    if (!newNonEmpName.trim() || !newNonEmpCompanyId || !newNonEmpLocationId || !newNonEmpDeptId) {
+      setError('Enter full name and scope (company, terminal, department) to register a non-employee.');
+      return;
+    }
+    setIsRegisteringNonEmp(true);
+    setError('');
+    try {
+      const created = await directoryApi.registerNonEmployeeRequester({
+        full_name: newNonEmpName.trim(),
+        email: newNonEmpEmail.trim() || null,
+        external_ref: newNonEmpRef.trim() || null,
+        company_id: newNonEmpCompanyId,
+        location_id: newNonEmpLocationId,
+        department_id: newNonEmpDeptId,
+      });
+      setNonEmployees((prev) => [created, ...prev]);
+      setSelectedNonEmployee(created);
+      setShowRegisterNonEmp(false);
+      setNewNonEmpName('');
+      setNewNonEmpEmail('');
+      setNewNonEmpRef('');
+    } catch (err: unknown) {
+      setError(extractApiErrorMessage(err, 'Failed to register non-employee requester.'));
+    } finally {
+      setIsRegisteringNonEmp(false);
+    }
+  };
+
+  const canSubmit =
+    requesterType === 'employee'
+      ? Boolean(employee && employee.employee_id === employeeId.trim() && !lookupPending)
+      : Boolean(selectedNonEmployee);
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (submitting.current || !employee || employee.employee_id !== employeeId.trim()) return;
+    if (submitting.current || !canSubmit) return;
     const details = description.trim();
     if (details.length < 10 || details.length > 20000) {
       setError('Enter between 10 and 20,000 characters in Technical Symptoms & Details.');
       return;
     }
+    const cleanReporterId = reporterEmployeeId.trim();
+    if (cleanReporterId && !/^[0-9]{1,50}$/.test(cleanReporterId)) {
+      setError('Focal Reporter Employee ID must be 1–50 digits only.');
+      return;
+    }
+
     submitting.current = true;
     setSubmitting(true);
     setError('');
     const session = sessionSequence.current;
     try {
-      const ticket = await submit({ employeeId: employee.employee_id, taskCode, mode, description: details });
+      const ticket = await submit({
+        employeeId: requesterType === 'employee' ? employee!.employee_id : undefined,
+        requesterId: requesterType === 'nonemployee' ? selectedNonEmployee!.id : undefined,
+        reporterEmployeeId: cleanReporterId || undefined,
+        taskCode,
+        mode,
+        description: details,
+      });
       if (session !== sessionSequence.current) return;
       if (ticket) setCreatedTicket(ticket);
       else setError('The ticket was not confirmed as saved. Your entries are kept here. Check the error message and queue before retrying.');
@@ -105,8 +249,54 @@ export const useQuickIntake = () => {
       setSubmitting(false);
     }
   };
-  return { isOpen, close, reset, employeeId, changeEmployeeId, employee, lookupMessage,
-    lookupPending, retryLookup: () => { setEmployee(null); ++lookupSequence.current; setRetry((value) => value + 1); },
-    taskCode, setTaskCode, mode, setMode, description, setDescription, error, isSubmitting,
-    createdTicket, handleSubmit };
+
+  return {
+    isOpen,
+    close,
+    reset,
+    requesterType,
+    setRequesterType,
+    employeeId,
+    changeEmployeeId,
+    employee,
+    lookupMessage,
+    lookupPending,
+    retryLookup: () => { setEmployee(null); ++lookupSequence.current; setRetry((value) => value + 1); },
+    nonEmployeeQuery,
+    setNonEmployeeQuery,
+    nonEmployees,
+    selectedNonEmployee,
+    setSelectedNonEmployee,
+    isLoadingNonEmployees,
+    showRegisterNonEmp,
+    setShowRegisterNonEmp,
+    newNonEmpName,
+    setNewNonEmpName,
+    newNonEmpEmail,
+    setNewNonEmpEmail,
+    newNonEmpRef,
+    setNewNonEmpRef,
+    newNonEmpCompanyId,
+    setNewNonEmpCompanyId,
+    newNonEmpLocationId,
+    setNewNonEmpLocationId,
+    newNonEmpDeptId,
+    setNewNonEmpDeptId,
+    scopedDepartments,
+    isRegisteringNonEmp,
+    handleRegisterNonEmployee,
+    reporterEmployeeId,
+    setReporterEmployeeId,
+    taskCode,
+    setTaskCode,
+    mode,
+    setMode,
+    description,
+    setDescription,
+    error,
+    isSubmitting,
+    createdTicket,
+    canSubmit,
+    handleSubmit,
+  };
 };

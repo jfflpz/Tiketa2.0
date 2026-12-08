@@ -49,6 +49,14 @@ export const JobLogDrawerHeader: React.FC<JobLogDrawerHeaderProps> = ({
             <span className="inline-flex items-center gap-1 font-medium text-ink">
               Requestor: {ticket.requestor}
             </span>
+            {ticket.reporterName && ticket.reporterName !== ticket.requestor && (
+              <>
+                <span className="hidden sm:inline">•</span>
+                <span className="inline-flex items-center gap-1 text-zinc-600">
+                  Reported by: <strong className="text-ink">{ticket.reporterName}</strong>
+                </span>
+              </>
+            )}
             <span className="hidden sm:inline">•</span>
             <span className="inline-flex items-center gap-1">
               <MapPin className="w-3.5 h-3.5" /> {ticket.location}

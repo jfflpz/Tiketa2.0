@@ -44,6 +44,10 @@ export interface KioskIntakeFormProps {
   onSelectTask: (code: TaskCategoryCode) => void;
   description: string;
   onDescriptionChange: (desc: string) => void;
+  isReportingOnBehalf?: boolean;
+  onToggleReportingOnBehalf?: (val: boolean) => void;
+  actualRequesterEmployeeId?: string;
+  onActualRequesterEmployeeIdChange?: (val: string) => void;
   isSubmitting: boolean;
   onSubmit: (e: React.FormEvent) => void;
 }
@@ -109,6 +113,10 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
   onSelectTask,
   description,
   onDescriptionChange,
+  isReportingOnBehalf = false,
+  onToggleReportingOnBehalf,
+  actualRequesterEmployeeId = '',
+  onActualRequesterEmployeeIdChange,
   isSubmitting,
   onSubmit,
 }) => {
@@ -197,50 +205,50 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
           </div>
         </div>
 
-        {/* Continue Button & Status */}
-        <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
-          <button
-            type="button"
-            onClick={onContinueMatching}
-            disabled={
-              isMatching ||
-              isCooldown ||
-              !employeeId.trim() ||
-              !registeredEmail.trim()
-            }
-            className={`w-full sm:w-auto px-6 py-3 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 transition-all press-fx ${
-              isCooldown
-                ? 'bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed'
-                : isMatched
-                ? 'bg-zinc-800 text-white hover:bg-zinc-700'
-                : 'bg-zinc-900 text-white hover:bg-zinc-800 disabled:opacity-50'
-            }`}
-          >
-            {isMatching ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Matching Record...</span>
-              </>
-            ) : isCooldown ? (
-              <>
-                <Clock className="w-3.5 h-3.5 text-amber-700 animate-pulse" />
-                <span>Please try again in {formatRemainingTime(cooldownSeconds)}</span>
-              </>
-            ) : (
-              <>
-                <span>{isMatched ? 'Re-Verify Record' : 'Continue'}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </>
-            )}
-          </button>
+        {/* Continue Button & Status (shown only before matching) */}
+        {!isMatched && (
+          <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
+            <button
+              type="button"
+              onClick={onContinueMatching}
+              disabled={
+                isMatching ||
+                isCooldown ||
+                !employeeId.trim() ||
+                !registeredEmail.trim()
+              }
+              className={`w-full sm:w-auto px-6 py-3 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 transition-all press-fx ${
+                isCooldown
+                  ? 'bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed'
+                  : 'bg-zinc-900 text-white hover:bg-zinc-800 disabled:opacity-50'
+              }`}
+            >
+              {isMatching ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Matching Record...</span>
+                </>
+              ) : isCooldown ? (
+                <>
+                  <Clock className="w-3.5 h-3.5 text-amber-700 animate-pulse" />
+                  <span>Please try again in {formatRemainingTime(cooldownSeconds)}</span>
+                </>
+              ) : (
+                <>
+                  <span>Continue</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </>
+              )}
+            </button>
 
-          {isCooldown && (
-            <span role="status" aria-live="polite" className="text-[11px] text-amber-700 flex items-center gap-1">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              Cooldown active to prevent abuse. Matching will re-enable automatically.
-            </span>
-          )}
-        </div>
+            {isCooldown && (
+              <span role="status" aria-live="polite" className="text-[11px] text-amber-700 flex items-center gap-1">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                Cooldown active to prevent abuse. Matching will re-enable automatically.
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Mismatch Error */}
         {matchError && !isCooldown && (
@@ -309,6 +317,63 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
             <p className="text-[11px] text-emerald-800/80 leading-normal">
               Notice: Matching confirms these details correspond to an active personnel record. It is not cryptographic proof of identity.
             </p>
+
+            {onToggleReportingOnBehalf && onActualRequesterEmployeeIdChange && (
+              <div className="pt-3 border-t border-emerald-200/80 space-y-3">
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-bold uppercase tracking-wider text-emerald-900">
+                    Who is this ticket for?
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 bg-white p-1 rounded-xl border border-emerald-200">
+                    <button
+                      type="button"
+                      onClick={() => onToggleReportingOnBehalf(false)}
+                      className={`py-2 px-3 rounded-lg text-xs font-bold transition-all press-fx ${
+                        !isReportingOnBehalf
+                          ? 'bg-zinc-900 text-white shadow-sm'
+                          : 'text-emerald-900 hover:bg-emerald-50'
+                      }`}
+                    >
+                      For Myself ({employeeProfile.fullName})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleReportingOnBehalf(true)}
+                      className={`py-2 px-3 rounded-lg text-xs font-bold transition-all press-fx ${
+                        isReportingOnBehalf
+                          ? 'bg-orange-500 text-white shadow-sm'
+                          : 'text-emerald-900 hover:bg-emerald-50'
+                      }`}
+                    >
+                      Reporting on Behalf of Another Employee
+                    </button>
+                  </div>
+                </div>
+
+                {isReportingOnBehalf && (
+                  <div className="p-3 bg-white border border-emerald-200 rounded-xl space-y-3">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-ink">
+                        Actual Requester Employee ID
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]{1,50}"
+                        maxLength={50}
+                        value={actualRequesterEmployeeId}
+                        onChange={(e) => onActualRequesterEmployeeIdChange(e.target.value)}
+                        placeholder="Enter affected employee ID (e.g. 2099)"
+                        className="w-full px-3 py-2 bg-canvas border border-line rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
+                      />
+                      <p className="text-[11px] text-ink-subtle">
+                        The affected employee&apos;s name, company, and department are verified and bound server-side when you submit the ticket (you will be recorded as the focal reporter).
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

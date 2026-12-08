@@ -47,6 +47,7 @@ export interface PublicIntakeSlice {
   recordLocationObservationApi: (input: LocationObservationInput) => Promise<LocationObservationOut | null>;
   submitTicketApi: (input: {
     employeeId: string;
+    actualRequesterEmployeeId?: string | null;
     taskCode: TaskCategoryCode;
     description: string;
     taskTitle?: string;
@@ -145,6 +146,7 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
       const res = await ticketsApi.submitPublicTicket(
         {
           employee_id: input.employeeId,
+          actual_requester_employee_id: input.actualRequesterEmployeeId || undefined,
           task_code: input.taskCode,
           reported_issue_code: input.taskCode,
           description: input.description,
