@@ -131,6 +131,8 @@ export interface Ticket {
   closureReason?: string;
   autoClosedAt?: string;
   confirmedBy?: string;
+  confirmedByEmployeeId?: string | null;
+  confirmedViaDelegationId?: string | null;
   userConfirmedAt?: string;
   validationRequested?: boolean;
   validationRequestedAt?: string;

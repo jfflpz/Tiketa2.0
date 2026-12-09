@@ -153,7 +153,9 @@ export const mapStaffTicket = (
     closureDeadlineAt: row.auto_close_at ?? row.closure_deadline_at ?? undefined,
     closureReason: row.closure_reason ?? undefined,
     autoClosedAt: row.auto_closed_at ?? undefined,
-    confirmedBy: row.confirmed_by ?? undefined,
+    confirmedBy: row.confirmed_by_name ?? row.confirmed_by ?? undefined,
+    confirmedByEmployeeId: row.confirmed_by_employee_id ?? null,
+    confirmedViaDelegationId: row.confirmed_via_delegation_id ?? null,
     isPaused: Boolean(row.is_paused),
     pausedAt: row.paused_at ?? undefined,
     activeMinutes:

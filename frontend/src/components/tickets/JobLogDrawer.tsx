@@ -15,6 +15,7 @@ import { JobLogDrawerHeader } from './drawer/JobLogDrawerHeader';
 import { JobLogDrawerChat } from './drawer/JobLogDrawerChat';
 import { JobLogDrawerRecordForm } from './drawer/JobLogDrawerRecordForm';
 import { JobLogDrawerTimeline } from './drawer/JobLogDrawerTimeline';
+import { TicketDelegationsPanel } from './TicketDelegationsPanel';
 
 export const JobLogDrawer: React.FC = () => {
   const tickets = useAppStore((state) => state.tickets);
@@ -355,7 +356,7 @@ export const JobLogDrawer: React.FC = () => {
                 >
                   {ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
                     ? 'Auto-Closed (Deadline Elapsed)'
-                    : ticket.closureReason === 'delegate_confirmed'
+                    : ticket.closureReason === 'delegate_confirmed' || Boolean(ticket.confirmedViaDelegationId)
                     ? 'Closed via Delegate Confirmation'
                     : ticket.closureReason === 'admin_override'
                     ? 'Closed via Admin Override'
@@ -405,14 +406,21 @@ export const JobLogDrawer: React.FC = () => {
             <JobLogDrawerTimeline ticketId={ticket.id} />
           ) : (
             /* TAB 2: 15-COLUMN JOB LOG & WORK CONTROLS */
-            <JobLogDrawerRecordForm
-              ticket={ticket}
-              isAdmin={isAdmin}
-              itTeamMembers={itTeamMembers}
-              onAssignTicket={assignTicket}
-              onSaveJobLog={handleSaveJobLog}
-              onUpdateMode={(mode) => updateTicketMode(ticket.id, mode)}
-            />
+            <div className="space-y-4">
+              <JobLogDrawerRecordForm
+                ticket={ticket}
+                isAdmin={isAdmin}
+                itTeamMembers={itTeamMembers}
+                onAssignTicket={assignTicket}
+                onSaveJobLog={handleSaveJobLog}
+                onUpdateMode={(mode) => updateTicketMode(ticket.id, mode)}
+              />
+              <TicketDelegationsPanel
+                ticketId={ticket.id}
+                canManage={currentUser?.role === 'it' || currentUser?.role === 'admin'}
+                compact
+              />
+            </div>
           )}
         </div>
 

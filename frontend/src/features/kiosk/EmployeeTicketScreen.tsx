@@ -32,6 +32,8 @@ export const EmployeeTicketScreen: React.FC = () => {
   const clearVerificationContext = useAppStore((state) => state.clearVerificationContext);
   const copyTicketShareLink = useAppStore((state) => state.copyTicketShareLink);
   const fetchMyEmployeeTickets = useAppStore((state) => state.fetchMyEmployeeTickets);
+  const verifyTicketWithMatchSession = useAppStore((state) => state.verifyTicketWithMatchSession);
+  const employeeProfile = useAppStore((state) => state.employeeProfile);
   // Check if URL has a tracking code without a token (?track= or ?verifyTicket= without ?token=)
   const initialTrackCode = React.useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -337,7 +339,15 @@ export const EmployeeTicketScreen: React.FC = () => {
               ) : (
                 <EmployeeTicketsPanel
                   tickets={employeeTickets}
-                  onSelectTicket={(id) => setDetailTicketId(id)}
+                  currentEmployeeId={employeeProfile?.employeeId}
+                  currentEmployeeName={employeeProfile?.fullName}
+                  onSelectTicket={(id) => {
+                    setDetailTicketId(id);
+                    const found = employeeTickets.find((t) => t.id === id || t.ticketCode === id);
+                    if (found) {
+                      void verifyTicketWithMatchSession(found.ticketCode);
+                    }
+                  }}
                   onCopyLink={handleCopyLink}
                   copiedId={copiedTicketId}
                 />
