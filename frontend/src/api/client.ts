@@ -37,6 +37,19 @@ export const setMatchToken = (token: string | null) => {
 
 export const getMatchToken = () => inMemoryMatchToken;
 
+const buildKioskMatchHeaders = (matchToken?: string | null): Record<string, string> | undefined => {
+    const token = matchToken || inMemoryMatchToken || inMemoryEmployeeToken;
+    const headers: Record<string, string> = {};
+    if (token) {
+        headers['X-Match-Token'] = token;
+    }
+    const sessionId = getOrCreateKioskSessionId();
+    if (sessionId) {
+        headers['X-Kiosk-Session-ID'] = sessionId;
+    }
+    return Object.keys(headers).length ? headers : undefined;
+};
+
 export const apiClient = axios.create({
     baseURL: BASE_URL,
     withCredentials: true, // Required for HttpOnly refresh cookie exchange
@@ -248,6 +261,9 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     closure_reason?: string | null;
     auto_closed_at?: string | null;
     confirmed_by?: string | null;
+    confirmed_by_employee_id?: string | null;
+    confirmed_by_name?: string | null;
+    confirmed_via_delegation_id?: string | null;
     scheduled_date?: string | null;
     requester_id?: string | null;
     reporter_employee_id?: string | null;
@@ -294,6 +310,30 @@ export interface TicketVerifyAccessOut {
     ticket: StaffTicketResponse;
     can_close: boolean;
     can_reopen: boolean;
+}
+
+export interface TicketDelegationCreate {
+    delegate_employee_id?: string;
+    delegate_employee_number?: string;
+    can_track?: boolean;
+    can_confirm?: boolean;
+    expires_at?: string | null;
+}
+
+export interface TicketDelegationOut {
+    id: string;
+    ticket_id: string;
+    requester_id?: string | null;
+    delegate_employee_id: string;
+    delegate_employee_number?: string | null;
+    delegate_name?: string | null;
+    can_track: boolean;
+    can_confirm: boolean;
+    expires_at?: string | null;
+    revoked_at?: string | null;
+    granted_by_user_id?: string | null;
+    granted_by_employee_id?: string | null;
+    created_at: string;
 }
 
 export interface ReissueVerificationOut {
@@ -646,18 +686,45 @@ export const ticketsApi = {
     return res.data;
     },
     getMyTickets: async (matchToken?: string | null): Promise<StaffTicketResponse[]> => {
-    const token = matchToken || inMemoryMatchToken || inMemoryEmployeeToken;
-    const headers: Record<string, string> = {};
-    if (token) {
-        headers['X-Match-Token'] = token;
-    }
-    const sessionId = getOrCreateKioskSessionId();
-    if (sessionId) {
-        headers['X-Kiosk-Session-ID'] = sessionId;
-    }
+    const headers = buildKioskMatchHeaders(matchToken);
     const res = await apiClient.get<StaffTicketResponse[]>('/tickets/my-tickets', {
-        headers: Object.keys(headers).length ? headers : undefined,
+        headers,
     });
+    return res.data;
+    },
+    listDelegations: async (
+    ticketId: string,
+    matchToken?: string | null
+    ): Promise<TicketDelegationOut[]> => {
+    const headers = buildKioskMatchHeaders(matchToken);
+    const res = await apiClient.get<TicketDelegationOut[]>(`/tickets/${ticketId}/delegations`, {
+        headers,
+    });
+    return res.data;
+    },
+    grantDelegation: async (
+    ticketId: string,
+    payload: TicketDelegationCreate,
+    matchToken?: string | null
+    ): Promise<TicketDelegationOut> => {
+    const headers = buildKioskMatchHeaders(matchToken);
+    const res = await apiClient.post<TicketDelegationOut>(
+        `/tickets/${ticketId}/delegations`,
+        payload,
+        { headers }
+    );
+    return res.data;
+    },
+    revokeDelegation: async (
+    ticketId: string,
+    delegationId: string,
+    matchToken?: string | null
+    ): Promise<TicketDelegationOut> => {
+    const headers = buildKioskMatchHeaders(matchToken);
+    const res = await apiClient.delete<TicketDelegationOut>(
+        `/tickets/${ticketId}/delegations/${delegationId}`,
+        { headers }
+    );
     return res.data;
     },
     confirmClosure: async (

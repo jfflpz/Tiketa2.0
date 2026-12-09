@@ -30,6 +30,7 @@ export interface PublicIntakeSlice {
   publicReceipt: Ticket | null;
   employeeMatchToken: string | null;
   employeeProfile: {
+    employeeId?: string;
     fullName: string;
     company: string;
     location: string;

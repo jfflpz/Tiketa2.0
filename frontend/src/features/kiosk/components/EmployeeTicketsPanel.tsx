@@ -5,6 +5,8 @@ import { StatusBadge } from '../../../components/common/StatusBadge';
 
 export interface EmployeeTicketsPanelProps {
   tickets: Ticket[];
+  currentEmployeeId?: string | null;
+  currentEmployeeName?: string | null;
   onSelectTicket: (id: string) => void;
   onCopyLink: (ticketCode: string, id: string) => void;
   copiedId: string | null;
@@ -12,6 +14,8 @@ export interface EmployeeTicketsPanelProps {
 
 export const EmployeeTicketsPanel: React.FC<EmployeeTicketsPanelProps> = ({
   tickets,
+  currentEmployeeId,
+  currentEmployeeName,
   onSelectTicket,
   onCopyLink,
   copiedId,
@@ -44,6 +48,13 @@ export const EmployeeTicketsPanel: React.FC<EmployeeTicketsPanelProps> = ({
                 {t.ticketCode}
               </span>
               <span className="text-xs font-semibold text-brand">{t.task}</span>
+              {(currentEmployeeId && t.employeeId
+                ? t.employeeId !== currentEmployeeId
+                : Boolean(currentEmployeeName && t.requestor !== currentEmployeeName)) && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  Delegated
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <StatusBadge status={t.status} />
