@@ -102,29 +102,35 @@ export const SharedCalendarView: React.FC = () => {
     e.preventDefault();
     if (!selectedAssignment || !proposedDate) return;
     setIsSubmittingReschedule(true);
-    const ok = await rescheduleAssignmentApi(
-      selectedAssignment.ticket_id,
-      {
-        proposed_date: proposedDate,
-        reason: rescheduleReason.trim() ? rescheduleReason.trim() : null,
-      },
-      { dateFrom, dateTo, includeUndated: includeUndatedCalendar }
-    );
-    setIsSubmittingReschedule(false);
-    if (ok) {
-      setSelectedAssignment(null);
+    try {
+      const ok = await rescheduleAssignmentApi(
+        selectedAssignment.ticket_id,
+        {
+          proposed_date: proposedDate,
+          reason: rescheduleReason.trim() ? rescheduleReason.trim() : null,
+        },
+        { dateFrom, dateTo, includeUndated: includeUndatedCalendar }
+      );
+      if (ok) {
+        setSelectedAssignment(null);
+      }
+    } finally {
+      setIsSubmittingReschedule(false);
     }
   };
 
   const handleDecision = async (requestId: string, decision: 'approve' | 'reject') => {
     setDecidingId(requestId);
-    const note = decisionNotes[requestId]?.trim();
-    await decideRescheduleRequestApi(
-      requestId,
-      { decision, note: note ? note : null },
-      { dateFrom, dateTo, includeUndated: includeUndatedCalendar }
-    );
-    setDecidingId(null);
+    try {
+      const note = decisionNotes[requestId]?.trim();
+      await decideRescheduleRequestApi(
+        requestId,
+        { decision, note: note ? note : null },
+        { dateFrom, dateTo, includeUndated: includeUndatedCalendar }
+      );
+    } finally {
+      setDecidingId(null);
+    }
   };
 
   return (

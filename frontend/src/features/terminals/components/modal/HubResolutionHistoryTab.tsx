@@ -111,7 +111,7 @@ export const HubResolutionHistoryTab: React.FC<HubResolutionHistoryTabProps> = (
         setIsRefreshing(false);
       }
     }
-  }, [hubId, page, statusFilter, serverDictionaries, itTeamMembers]);
+  }, [hubId, page, statusFilter, serverDictionaries, itTeamMembers, currentUser?.role]);
 
   // Reset page when hubId or filter changes
   const handleStatusFilterChange = (newStatus: 'CLSD' | 'RESL' | 'ALL') => {

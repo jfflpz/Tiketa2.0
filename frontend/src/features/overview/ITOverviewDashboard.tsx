@@ -54,8 +54,7 @@ export const ITOverviewDashboard: React.FC = () => {
   const kpis = useAppStore((state) => state.kpis);
   const fetchKPIsApi = useAppStore((state) => state.fetchKPIsApi);
 
-  const techName = currentUser?.name ?? 'Nathaniel D. Esguerra';
-  const techFirstName = techName.split(' ')[0];
+  const techName = currentUser?.name ?? '';
 
     useEffect(() => {
     fetchQueueApi();
@@ -69,10 +68,9 @@ export const ITOverviewDashboard: React.FC = () => {
     return tickets.filter(
       (t) =>
         (currentUser?.id && (t.assigned_tech_id === currentUser.id || t.workedById === currentUser.id)) ||
-        (techName && t.workedBy === techName) ||
-        (techFirstName && t.workedBy?.toLowerCase().includes(techFirstName.toLowerCase()))
+        (techName && t.workedBy === techName)
     );
-  }, [tickets, currentUser?.id, techName, techFirstName]);
+  }, [tickets, currentUser?.id, techName]);
 
   const myActiveRepairs = myTickets.filter((t) => t.status === 'PROG');
   // F-05: Real completed counts from authorized history, zero hardcoded +16 offset
@@ -132,8 +130,11 @@ export const ITOverviewDashboard: React.FC = () => {
       onsite: 0,
     }));
 
+    const targetYear = String(new Date().getFullYear());
     myTickets.forEach((t) => {
       if (t.status !== 'RESL' && t.status !== 'CLSD') return;
+      const dateStr = t.dateFinished || t.dateStarted || (t as any).created_at || '';
+      if (dateStr && !String(dateStr).startsWith(targetYear)) return;
 
       let monthIdx = -1;
       if (t.month) {

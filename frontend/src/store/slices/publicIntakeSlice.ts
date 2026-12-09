@@ -308,10 +308,23 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
       }
     }
 
-    // 3. For each recent employee ticket, refresh live status via ticketsApi.trackTicket
+    // 3. If we have a match token, pull authoritative server tickets first to avoid N+1 trackTicket calls
+    const beforeRefreshCodes = new Set(
+      (get().employeeTickets || []).map((t) => t.ticketCode?.toUpperCase()).filter(Boolean)
+    );
+    let myTicketsSucceeded = false;
+    if (get().employeeMatchToken) {
+      try {
+        myTicketsSucceeded = Boolean(await get().fetchMyEmployeeTickets());
+      } catch {
+        myTicketsSucceeded = false;
+      }
+    }
+
+    // 4. Refresh remaining recent local tickets not covered by my-tickets (or when unauthenticated)
       const allTickets = get().employeeTickets || [];
       const activeCandidates = allTickets
-        .filter((t) => t.ticketCode && t.status !== 'CLSD')
+        .filter((t) => t.ticketCode && t.status !== 'CLSD' && (!myTicketsSucceeded || !beforeRefreshCodes.has(t.ticketCode.toUpperCase())))
         .slice(0, 4);
 
       if (activeCandidates.length > 0) {
@@ -345,10 +358,5 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
           persistEmployeeTickets(updatedTickets);
         }
       }
-
-    // 4. If we have a match token, also pull server tickets for this employee
-    if (get().employeeMatchToken) {
-      get().fetchMyEmployeeTickets().catch(() => {});
-    }
   },
 });

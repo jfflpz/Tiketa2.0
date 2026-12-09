@@ -46,7 +46,7 @@ export interface TicketVerificationSlice {
   initiateVerificationFlow: (code: string, token?: string | null) => Promise<void>;
   verifyEmployeeIdentity: (employeeId: string, email?: string) => Promise<boolean>;
   verifyTicketWithMatchSession: (ticketCode: string) => Promise<boolean>;
-  fetchMyEmployeeTickets: () => Promise<void>;
+  fetchMyEmployeeTickets: () => Promise<boolean>;
   fetchTicketDelegations: (ticketId: string) => Promise<TicketDelegationOut[]>;
   grantTicketDelegation: (ticketId: string, payload: TicketDelegationCreate) => Promise<TicketDelegationOut | null>;
   revokeTicketDelegation: (ticketId: string, delegationId: string) => Promise<boolean>;
@@ -309,11 +309,11 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
 
     fetchMyEmployeeTickets: async () => {
       const matchToken = get().employeeMatchToken;
-      if (!matchToken) return;
+      if (!matchToken) return false;
       const currentSeq = verificationSequence;
       try {
         const res = await ticketsApi.getMyTickets(matchToken);
-        if (currentSeq !== verificationSequence) return;
+        if (currentSeq !== verificationSequence) return false;
         if (Array.isArray(res)) {
           const mapped = res.map((item) => mapStaffTicket(item, get().serverDictionaries));
           const serverCodes = new Set(mapped.map((t) => t.ticketCode.toUpperCase()));
@@ -323,7 +323,9 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
           const combined = [...mapped, ...localOnly];
           set({ employeeTickets: combined });
           persistEmployeeTickets(combined);
+          return true;
         }
+        return false;
       } catch (err: any) {
         // Clear expired/unauthorized session so it stops querying on every reload
         if (err?.response?.status === 401) {
@@ -331,6 +333,7 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
           persistMatchToken(null);
           persistEmployeeProfile(null);
         }
+        return false;
       }
     },
 
