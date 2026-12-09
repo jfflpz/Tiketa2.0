@@ -270,6 +270,11 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     requester_id?: string | null;
     reporter_employee_id?: string | null;
     reporter_name?: string | null;
+    parent_category_code?: string | null;
+    resolved_risk?: RiskLevel | null;
+    risk_source?: RiskSource | 'override' | null;
+    risk_overridden_by_id?: string | null;
+    risk_overridden_at?: string | null;
 }
 
 export interface RequesterItem {
@@ -575,6 +580,7 @@ export const ticketsApi = {
     limit?: number;
     location_id?: string;
     order?: 'asc' | 'desc';
+    risk?: RiskLevel;
     }) => {
     const res = await apiClient.get<StaffTicketResponse[]>('/tickets', { params });
     return res.data;
@@ -586,6 +592,7 @@ export const ticketsApi = {
     offset?: number;
     limit?: number;
     order?: 'asc' | 'desc';
+    risk?: RiskLevel;
     }) => {
     const res = await apiClient.get<StaffTicketResponse[]>('/tickets/history', {
     params: { status: 'ALL', ...params },
@@ -625,6 +632,7 @@ export const ticketsApi = {
         requester_name?: string;
         asset_id?: string | null;
         service_cost?: number | string | null;
+        resolved_risk?: RiskLevel | null;
         }
     ) => {
         const res = await apiClient.patch(`/tickets/${ticketId}/service-record`, payload);
@@ -1107,6 +1115,33 @@ export interface AssetServiceAgeReportResponse {
     items: AssetServiceAgeItemOut[];
 }
 
+export interface ClassificationSubcategoryRow {
+    code: string;
+    name: string;
+    total_tickets: number;
+    risk_breakdown: Record<string, number>;
+}
+
+export interface ClassificationCategoryRow {
+    code: string;
+    name: string;
+    total_tickets: number;
+    direct_parent_tickets: number;
+    subcategory_tickets: number;
+    risk_breakdown: Record<string, number>;
+    subcategories: ClassificationSubcategoryRow[];
+}
+
+export interface ClassificationRiskReportResponse {
+    date_from: string;
+    date_to: string;
+    all_time: boolean;
+    total_tickets: number;
+    overridden_tickets: number;
+    risk_totals: Record<string, number>;
+    categories: ClassificationCategoryRow[];
+}
+
 export const reportsApi = {
     getKPIs: async (params?: {
     date_from?: string;
@@ -1182,6 +1217,25 @@ export const reportsApi = {
     ): Promise<AssetServiceAgeReportResponse> => {
     const res = await apiClient.get<AssetServiceAgeReportResponse>(
         '/reports/asset-service-age',
+        { params, signal }
+    );
+    return res.data;
+    },
+    getClassificationRiskReport: async (
+    params?: {
+        date_from?: string;
+        date_to?: string;
+        all_time?: boolean;
+        company_id?: string;
+        location_id?: string;
+        department_id?: string;
+        risk?: RiskLevel | 'unknown';
+        category_code?: string;
+    },
+    signal?: AbortSignal
+    ): Promise<ClassificationRiskReportResponse> => {
+    const res = await apiClient.get<ClassificationRiskReportResponse>(
+        '/reports/classification-risk',
         { params, signal }
     );
     return res.data;
