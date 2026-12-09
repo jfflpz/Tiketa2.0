@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Edit2, Check, Pause, Play, Clock } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
-import { ticketsApi } from '../../../api/client';
+import { ticketsApi, assetsApi, type AssetOut } from '../../../api/client';
 import { canEditTicket } from '../../../store/slices/ticketOperationsSlice';
 import type { Ticket, SupportMode, TicketStatus } from '../../../types/ticket';
 import type { TeamMember } from '../../../types/team';
@@ -90,6 +90,11 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   const [editLocationId, setEditLocationId] = useState(ticket.locationId || '');
   const [editDepartmentId, setEditDepartmentId] = useState(ticket.departmentId || '');
   const [editRequestor, setEditRequestor] = useState(ticket.requestor === 'Unspecified' ? '' : ticket.requestor);
+  const [editAssetId, setEditAssetId] = useState(ticket.assetId || '');
+  const [editServiceCost, setEditServiceCost] = useState(
+    ticket.serviceCost != null ? String(ticket.serviceCost) : ''
+  );
+  const [companyAssets, setCompanyAssets] = useState<AssetOut[]>([]);
   const [isSavingInfo, setIsSavingInfo] = useState(false);
 
   const [isEditingDiagnosis, setIsEditingDiagnosis] = useState(false);
@@ -107,10 +112,29 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
     setEditLocationId(ticket.locationId || '');
     setEditDepartmentId(ticket.departmentId || '');
     setEditRequestor(ticket.requestor === 'Unspecified' ? '' : ticket.requestor);
+    setEditAssetId(ticket.assetId || '');
+    setEditServiceCost(ticket.serviceCost != null ? String(ticket.serviceCost) : '');
     setEditDiagnosis(ticket.technicianDiagnosis || ticket.description || '');
     setIsEditingInfo(false);
     setIsEditingDiagnosis(false);
   }, [ticket, serverDictionaries]);
+
+  React.useEffect(() => {
+    const cid = editCompanyId || ticket.companyId;
+    if (!cid || (!isEditingInfo && !ticket.assetId)) return;
+    let cancelled = false;
+    assetsApi
+      .list({ company_id: cid, limit: 100 })
+      .then((rows) => {
+        if (!cancelled) setCompanyAssets(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setCompanyAssets([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editCompanyId, ticket.companyId, ticket.assetId, isEditingInfo]);
 
   const handleSaveInfo = async () => {
     setIsSavingInfo(true);
@@ -120,6 +144,8 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
         location_id: editLocationId || undefined,
         department_id: editDepartmentId || undefined,
         requester_name: editRequestor.trim() || 'Unspecified',
+        asset_id: editAssetId || null,
+        service_cost: editServiceCost.trim() ? Number(editServiceCost) : null,
       });
       addToast('Record Updated', 'Terminal and requestor details updated successfully', 'success');
       setIsEditingInfo(false);
@@ -354,6 +380,55 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                   onChange={(e) => setEditRequestor(e.target.value)}
                   className="px-2.5 py-1 bg-surface border border-line rounded-lg text-xs font-semibold text-ink focus:border-orange-500
                   focus:outline-none w-48 text-right"
+                />
+              )}
+            </div>
+
+            {/* Linked Asset */}
+            <div className="px-3.5 py-2 flex items-center justify-between gap-4 text-xs">
+              <span className="text-ink-subtle font-medium">Linked Asset</span>
+              {!isEditingInfo ? (
+                <span className="font-semibold text-ink text-right font-mono">
+                  {(() => {
+                    if (!ticket.assetId) return 'None';
+                    const match = companyAssets.find((a) => a.id === ticket.assetId);
+                    return match ? `${match.asset_tag} (${match.name})` : ticket.assetId;
+                  })()}
+                </span>
+              ) : (
+                <select
+                  aria-label="Linked Asset"
+                  value={editAssetId}
+                  onChange={(e) => setEditAssetId(e.target.value)}
+                  className="px-2 py-1 bg-surface border border-line rounded-lg text-xs font-semibold text-ink focus:border-orange-500 focus:outline-none max-w-[220px]"
+                >
+                  <option value="">None</option>
+                  {companyAssets.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.asset_tag} — {a.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {/* Service Cost */}
+            <div className="px-3.5 py-2 flex items-center justify-between gap-4 text-xs">
+              <span className="text-ink-subtle font-medium">Service Cost (PHP)</span>
+              {!isEditingInfo ? (
+                <span className="font-semibold text-ink text-right font-mono">
+                  {ticket.serviceCost != null ? `PHP ${ticket.serviceCost.toFixed(2)}` : '—'}
+                </span>
+              ) : (
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.00"
+                  aria-label="Service Cost (PHP)"
+                  value={editServiceCost}
+                  onChange={(e) => setEditServiceCost(e.target.value)}
+                  className="px-2.5 py-1 bg-surface border border-line rounded-lg text-xs font-semibold text-ink focus:border-orange-500 focus:outline-none w-32 text-right font-mono"
                 />
               )}
             </div>

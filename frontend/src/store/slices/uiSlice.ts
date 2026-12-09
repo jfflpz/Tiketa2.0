@@ -9,6 +9,7 @@ export type ActiveView =
   | 'tickets' // Screen 2: Active Ticket Lists (Table View & 3-Col Kanban Board)
   | 'workbench' // IT Screen 3: My Active Workbench (Active Focus Repair & Live Chat)
   | 'calendar' // Screen: Shared Operational Calendar & Approved Rescheduling
+  | 'assets' // Screen: Individual Asset Registry & Service History
   | 'notes' // Screen 4: Saved Repair Notes Library
   | 'joblogs' // Screen 5: 15-Column Master Job Log Spreadsheet & AI Importer
   | 'terminals' // Screen 6: 15 Bus Terminal Hubs Monitor
