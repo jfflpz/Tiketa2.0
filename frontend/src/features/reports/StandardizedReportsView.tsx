@@ -26,6 +26,7 @@ import { TransitLagTable } from './components/tables/TransitLagTable';
 import { HardwareVulnerabilityTable } from './components/tables/HardwareVulnerabilityTable';
 import { PmsComplianceTable } from './components/tables/PmsComplianceTable';
 import { ChronicRequestorDrilldownSection } from './components/tables/ChronicRequestorDrilldownSection';
+import { AssetServiceAgeReportSection } from './components/tables/AssetServiceAgeReportSection';
 import { ExportPptxModal } from './components/ExportPptxModal';
 import { ExecutiveSummaryKpiCards } from '../analytics/components/ExecutiveSummaryKpiCards';
 import { formatPeriodDisplay } from './export/pmsDateValidation';
@@ -43,6 +44,7 @@ export const StandardizedReportsView: React.FC = () => {
   const reportFilters = useAppStore((state) => state.reportFilters);
 
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [reportSectionMode, setReportSectionMode] = useState<'standard' | 'asset_age'>('standard');
 
   const activeTabMeta = REPORT_TABS.find((t) => t.id === activeReportId) || REPORT_TABS[0];
   const currentSlug = REPORT_SLUGS[activeReportId] || 'monthly-sla';
@@ -117,6 +119,37 @@ export const StandardizedReportsView: React.FC = () => {
 
       {/* Synchronized Month/Year Period Selector (F-05) */}
       <ReportPeriodSelector />
+
+      {/* Mode Switcher: Standard 8 Reports vs Asset Service-Age & Cost (F-F2) */}
+      <div className="inline-flex items-center gap-1 p-1 bg-surface border border-line rounded-2xl">
+        <button
+          type="button"
+          onClick={() => setReportSectionMode('standard')}
+          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+            reportSectionMode === 'standard'
+              ? 'bg-zinc-900 text-white'
+              : 'text-ink-subtle hover:text-ink'
+          }`}
+        >
+          Standard 8 Reports
+        </button>
+        <button
+          type="button"
+          onClick={() => setReportSectionMode('asset_age')}
+          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+            reportSectionMode === 'asset_age'
+              ? 'bg-zinc-900 text-white'
+              : 'text-ink-subtle hover:text-ink'
+          }`}
+        >
+          Asset Service-Age &amp; Cost
+        </button>
+      </div>
+
+      {reportSectionMode === 'asset_age' ? (
+        <AssetServiceAgeReportSection filters={reportFilters} />
+      ) : (
+        <>
 
       {/* 4 Executive Summary Cards (Consolidated from Executive Analytics) */}
       <ExecutiveSummaryKpiCards
@@ -202,6 +235,8 @@ export const StandardizedReportsView: React.FC = () => {
           </>
         )}
       </div>
+        </>
+      )}
 
       {/* Shared PPTX Export Configuration Modal */}
       <ExportPptxModal
