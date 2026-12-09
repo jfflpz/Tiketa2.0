@@ -1,10 +1,9 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useCallback } from 'react';
 import { Clock, RefreshCw, ChevronLeft, ChevronRight, AlertCircle, FileText, ExternalLink } from 'lucide-react';
-import type { Ticket } from '../../../../types/ticket';
 import { ticketsApi } from '../../../../api/client';
-import { mapStaffTicket } from '../../../../utils/mapStaffTicket';
 import { useAppStore } from '../../../../store/useAppStore';
 import { StatusBadge } from '../../../../components/common/StatusBadge';
+import { useHubTicketQuery } from './useHubTicketQuery';
 
 export interface HubResolutionHistoryTabProps {
   hubId: string;
@@ -17,122 +16,33 @@ export const HubResolutionHistoryTab: React.FC<HubResolutionHistoryTabProps> = (
   hubName,
   onOpenTicketDrawer,
 }) => {
-  const serverDictionaries = useAppStore((state) => state.serverDictionaries);
-  const itTeamMembers = useAppStore((state) => state.itTeamMembers);
-  const hubSummariesVersion = useAppStore((state) => state.hubSummariesVersion);
   const currentUser = useAppStore((state) => state.currentUser);
+  const fetcher = useCallback(
+    (params: Parameters<typeof ticketsApi.getQueue>[0]) =>
+      currentUser?.role === 'supervisor'
+        ? ticketsApi.getHistory(params)
+        : ticketsApi.getQueue(params),
+    [currentUser?.role]
+  );
 
-  const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const [isStale, setIsStale] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState<number>(1);
-  const [statusFilter, setStatusFilter] = useState<'CLSD' | 'RESL' | 'ALL'>('CLSD');
-  const pageSize = 10;
-  const [hasMore, setHasMore] = useState<boolean>(false);
-
-  // Request sequence guard to discard out-of-order responses
-  const seqRef = useRef<number>(0);
-
-  // Query cache strictly associating results with `${hubId}:${statusFilter}:${page}`
-  const queryCacheRef = useRef<Map<string, { tickets: Ticket[]; hasMore: boolean }>>(new Map());
-
-  // Invalidate in-flight requests on unmount
-  useEffect(() => {
-    return () => {
-      seqRef.current++;
-    };
-  }, []);
-
-  const loadHistory = useCallback(async (isManual = false) => {
-    const currentSeq = ++seqRef.current;
-    const currentQueryKey = `${hubId}:${statusFilter}:${page}`;
-    if (isManual) {
-      setIsRefreshing(true);
-    } else {
-      setIsLoading(true);
-    }
-    setError(null);
-
-   try {
-    const fetcher =
-      currentUser?.role === 'supervisor' ? ticketsApi.getHistory : ticketsApi.getQueue;
-    const data = await fetcher({
-      location_id: hubId,
-      status: statusFilter === 'ALL' ? undefined : statusFilter,
-      order: 'desc',
-      limit: pageSize + 1,
-      offset: (page - 1) * pageSize,
-    });
-
-      if (currentSeq !== seqRef.current) return;
-
-      if (Array.isArray(data)) {
-        const more = data.length > pageSize;
-        const pageItems = more ? data.slice(0, pageSize) : data;
-        const mapped = pageItems.map((row) =>
-          mapStaffTicket(
-            row,
-            serverDictionaries,
-            itTeamMembers.find((m) => m.id === row.assigned_tech_id)?.name
-          )
-        );
-        queryCacheRef.current.set(currentQueryKey, { tickets: mapped, hasMore: more });
-        setTickets(mapped);
-        setHasMore(more);
-        setIsStale(false);
-      } else {
-        queryCacheRef.current.set(currentQueryKey, { tickets: [], hasMore: false });
-        setTickets([]);
-        setHasMore(false);
-        setIsStale(false);
-      }
-    } catch (err: unknown) {
-      if (currentSeq !== seqRef.current) return;
-      const msg = err instanceof Error ? err.message : 'Failed to load resolution history';
-      setError(msg);
-      
-      // Associate cached results strictly with their exact queryKey
-      const cached = queryCacheRef.current.get(currentQueryKey);
-      if (cached) {
-        setTickets(cached.tickets);
-        setHasMore(cached.hasMore);
-        setIsStale(true);
-      } else {
-        // Different query failed: do not display previous query's rows
-        setTickets([]);
-        setHasMore(false);
-        setIsStale(false);
-      }
-    } finally {
-      if (currentSeq === seqRef.current) {
-        setIsLoading(false);
-        setIsRefreshing(false);
-      }
-    }
-  }, [hubId, page, statusFilter, serverDictionaries, itTeamMembers, currentUser?.role]);
-
-  // Reset page when hubId or filter changes
-  const handleStatusFilterChange = (newStatus: 'CLSD' | 'RESL' | 'ALL') => {
-    setStatusFilter(newStatus);
-    setPage(1);
-  };
-
-  useEffect(() => {
-    setPage(1);
-  }, [hubId]);
-
-  useEffect(() => {
-    queryCacheRef.current.clear();
-    loadHistory();
-  }, [loadHistory, hubSummariesVersion]);
-
-  useEffect(() => {
-    if (!isLoading && page > 1 && tickets.length === 0) {
-      setPage((p) => Math.max(1, p - 1));
-    }
-  }, [isLoading, page, tickets.length]);
+  const {
+    tickets,
+    isLoading,
+    isRefreshing,
+    isStale,
+    error,
+    page,
+    setPage,
+    statusFilter,
+    handleStatusFilterChange,
+    hasMore,
+    loadTickets: loadHistory,
+  } = useHubTicketQuery<'CLSD' | 'RESL' | 'ALL'>({
+    hubId,
+    initialFilter: 'CLSD',
+    fetcher,
+    errorFallback: 'Failed to load resolution history',
+  });
 
   return (
     <div className="space-y-4">

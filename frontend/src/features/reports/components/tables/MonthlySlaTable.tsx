@@ -29,11 +29,11 @@ export const MonthlySlaTable: React.FC<MonthlySlaTableProps> = ({ data }) => {
               <td className="py-3 px-3 font-mono align-middle text-right">{r.totalRequests}</td>
               <td className="py-3 px-3 font-mono text-emerald-700 font-semibold align-middle text-right">{r.completed}</td>
               <td className="py-3 px-3 font-mono text-amber-700 align-middle text-right">{r.pending}</td>
-              <td className="py-3 px-3 font-mono font-bold text-emerald-600 align-middle text-right">{r.completionRate}%</td>
+              <td className="py-3 px-3 font-mono font-bold text-emerald-600 align-middle text-right">{r.completionRate != null ? `${r.completionRate}%` : '—'}</td>
               <td className="py-3 px-3 font-mono align-middle text-right">{r.remoteMode}</td>
               <td className="py-3 px-3 font-mono align-middle text-right">{r.siteMode}</td>
-              <td className="py-3 px-3 font-mono align-middle text-right">{r.avgResolutionHours} hrs</td>
-              <td className="py-3 px-3 font-mono font-semibold align-middle text-right">{r.sameDayResolutionRate}%</td>
+              <td className="py-3 px-3 font-mono align-middle text-right">{r.avgResolutionHours != null ? `${r.avgResolutionHours} hrs` : '—'}</td>
+              <td className="py-3 px-3 font-mono font-semibold align-middle text-right">{r.sameDayResolutionRate != null ? `${r.sameDayResolutionRate}%` : '—'}</td>
             </tr>
           ))}
         </tbody>
