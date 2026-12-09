@@ -73,6 +73,8 @@ async def generate_unique_username(db: DB, full_name: str) -> str:
 @router.post("", status_code=201, response_model=AccountRequestOut)
 async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admin):
     """Admin proposes account creation or deactivation. Decisions reserved for Supervisor."""
+    admin_id = admin.id
+    admin_full_name = admin.full_name
     if body.request_type == "create":
         clean_email = str(body.email).strip().lower()
         existing_email_user = await db.scalar(
@@ -98,6 +100,9 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
         loc = None
         if body.location_id:
             loc = await db.get(Location, body.location_id)
+
+        # Capture scalars before retry loop: db.rollback() expires ORM instances on AsyncSession
+        loc_name = loc.name if loc else None
 
         max_attempts = 1 if body.username else 5
         req: AccountRequest | None = None
@@ -135,7 +140,7 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
                 staff_title=body.staff_title.strip() if body.staff_title else None,
                 location_id=body.location_id,
                 department=body.department,
-                requested_by_id=admin.id,
+                requested_by_id=admin_id,
                 status="pending",
             )
             db.add(req)
@@ -163,10 +168,10 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             staff_title=req.staff_title,
             department=req.department,
             location_id=req.location_id,
-            location_name=loc.name if loc else None,
+            location_name=loc_name,
             status="pending",
-            requested_by_id=admin.id,
-            requester_name=admin.full_name,
+            requested_by_id=admin_id,
+            requester_name=admin_full_name,
             created_at=req.created_at,
         )
 
@@ -212,6 +217,7 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             )
 
         loc = await db.get(Location, target.location_id) if target.location_id else None
+        loc_name = loc.name if loc else None
 
         req = AccountRequest(
             request_type="deactivate",
@@ -221,7 +227,7 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             full_name=target.full_name,
             role=target.role,
             location_id=target.location_id,
-            requested_by_id=admin.id,
+            requested_by_id=admin_id,
             status="pending",
         )
         db.add(req)
@@ -238,10 +244,10 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             role=req.role,
             department=None,
             location_id=req.location_id,
-            location_name=loc.name if loc else None,
+            location_name=loc_name,
             status="pending",
-            requested_by_id=admin.id,
-            requester_name=admin.full_name,
+            requested_by_id=admin_id,
+            requester_name=admin_full_name,
             created_at=req.created_at,
         )
 
@@ -329,6 +335,7 @@ async def approve_account_request(request_id: UUID, db: DB, user: CurrentUser):
         pwd_hash = await run_in_threadpool(hash_password, temp_password)
 
         candidate_username = req.username
+        reviewer_id = user.id
         for attempt in range(5):
             new_user = User(
                 username=candidate_username,
@@ -343,7 +350,7 @@ async def approve_account_request(request_id: UUID, db: DB, user: CurrentUser):
             db.add(new_user)
             req.username = candidate_username
             req.status = "approved"
-            req.reviewed_by_id = user.id
+            req.reviewed_by_id = reviewer_id
             req.reviewed_at = datetime.now(UTC)
             try:
                 await db.commit()
