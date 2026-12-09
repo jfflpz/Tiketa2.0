@@ -44,6 +44,7 @@ export const ROLE_ALLOWED_VIEWS: Record<StaffRole, ActiveView[]> = {
     'analytics',
     'reports',
     'team',
+    'categories',
   ],
 };
 

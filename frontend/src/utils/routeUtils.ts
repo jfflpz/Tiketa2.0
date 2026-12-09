@@ -50,6 +50,7 @@ export function resolvePathToView(pathname: string): AppRoute {
     'analytics',
     'reports',
     'team',
+    'categories',
   ];
 
   if (staffViews.includes(clean as ActiveView)) {

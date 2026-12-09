@@ -12,6 +12,7 @@ const TeamWorkbenchView = lazy(() => import('./features/workbench/TeamWorkbenchV
 const StandardizedReportsView = lazy(() => import('./features/reports/StandardizedReportsView').then(m => ({ default: m.StandardizedReportsView })));
 const SharedCalendarView = lazy(() => import('./features/calendar/SharedCalendarView').then(m => ({ default: m.SharedCalendarView })));
 const AssetRegistryView = lazy(() => import('./features/assets/AssetRegistryView').then(m => ({ default: m.AssetRegistryView })));
+const CategoryCatalogView = lazy(() => import('./features/categories/CategoryCatalogView').then(m => ({ default: m.CategoryCatalogView })));
 import { EmployeeTicketScreen } from './features/kiosk/EmployeeTicketScreen';
 import { StaffLoginModal } from './features/auth/StaffLoginModal';
 import { LogoutConfirmationModal } from './features/auth/LogoutConfirmationModal';
@@ -196,6 +197,7 @@ export default function App() {
                 <StandardizedReportsView />
               )}
               {resolvedView === 'team' && <TeamWorkbenchView />}
+              {resolvedView === 'categories' && <CategoryCatalogView />}
             </Suspense>
           </div>
         </main>

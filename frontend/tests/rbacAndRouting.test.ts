@@ -75,9 +75,9 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     expect(allowed).toContain('terminals');
   });
 
-  it('admin role has full access to all 11 views without omission', () => {
+  it('admin role has full access to all 12 views without omission', () => {
     const allowed = ROLE_ALLOWED_VIEWS.admin;
-    expect(allowed).toHaveLength(11);
+    expect(allowed).toHaveLength(12);
     expect(allowed).toEqual([
       'overview',
       'tickets',
@@ -90,6 +90,7 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
       'analytics',
       'reports',
       'team',
+      'categories',
     ]);
   });
 
