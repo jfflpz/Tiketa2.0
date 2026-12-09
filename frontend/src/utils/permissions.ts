@@ -13,7 +13,7 @@ export type StaffTitle = (typeof STAFF_TITLES)[number];
 
 export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, string[]> = {
   intern: ['workbench:access', 'notes:view'],
-  it: ['workbench:access', 'notes:view', 'tickets:view', 'tickets:claim', 'terminals:view'],
+  it: ['workbench:access', 'notes:view', 'notes:edit', 'tickets:view', 'tickets:claim', 'terminals:view'],
   supervisor: ['notes:view', 'tickets:view', 'terminals:view', 'analytics:view', 'reports:export', 'team:manage'],
   admin: [
     'workbench:access',
@@ -98,7 +98,7 @@ export function getAllowedViewsForUser(
   }
 
   const perms = getEffectivePermissions(user);
-  const viewSet = new Set<ActiveView>(['calendar']);
+  const viewSet = new Set<ActiveView>(['calendar', 'assets']);
   for (const perm of perms) {
     const views = PERMISSION_TO_VIEWS[perm];
     if (views) {
@@ -107,6 +107,9 @@ export function getAllowedViewsForUser(
   }
   if (user.role === 'supervisor') {
     viewSet.add('joblogs');
+  }
+  if (user.role === 'admin') {
+    viewSet.add('categories');
   }
   return Array.from(viewSet);
 }

@@ -349,23 +349,8 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
         });
       }
 
-      // 3. Governed Actions (B-03): Role Change & Deactivation proposals
+      // 3. Governed Actions (B-03): Deactivation proposals
       let hasGovernedProposal = false;
-      if (payload.systemRole && existingMember?.systemRole && payload.systemRole !== existingMember.systemRole) {
-        await accountRequestsApi.create({
-          request_type: 'role_change',
-          target_user_id: id,
-          role: payload.systemRole,
-          department: payload.department,
-        });
-        hasGovernedProposal = true;
-        get().addToast(
-          'Proposal Submitted',
-          `Role tier modification for @${payload.username || existingMember?.username} submitted to Pending Approvals Queue for Supervisor approval.`,
-          'success'
-        );
-      }
-
       if (payload.is_active === false && existingMember?.is_active) {
         await accountRequestsApi.create({
           request_type: 'deactivate',
@@ -379,20 +364,27 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
         );
       }
 
-      // 4. General Direct Profile Fields (name, email, terminal, status, permissions)
-      const updateData: Record<string, any> = {
-        full_name: payload.name,
-        email: payload.email,
-        acting_admin_password: payload.acting_admin_password,
-      };
-      if (payload.status && payload.status !== 'inactive') {
-        updateData.status = payload.status;
+      // 4. General Direct Profile Fields (name, email, terminal, permissions)
+      const updateData: {
+        full_name?: string;
+        email?: string;
+        location_id?: string | null;
+        custom_permissions?: string[];
+      } = {};
+      if (payload.name !== undefined) {
+        updateData.full_name = payload.name;
+      }
+      if (payload.email !== undefined) {
+        updateData.email = payload.email;
       }
       if (payload.custom_permissions !== undefined) {
         updateData.custom_permissions = payload.custom_permissions;
       }
       if (payload.locationId !== undefined) {
         updateData.location_id = payload.locationId;
+      }
+      if (Object.keys(updateData).length > 0) {
+        await adminApi.updateUser(id, updateData);
       }
 
       // Persist UI metadata locally

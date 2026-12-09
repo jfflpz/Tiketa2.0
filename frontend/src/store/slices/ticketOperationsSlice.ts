@@ -204,18 +204,8 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     }
 
     if (target.status === 'CLSD' && status === 'PROG') {
-      const closedTime = target.dateFinished
-        ? new Date(`${target.dateFinished}T${target.timeFinished || '00:00:00'}`).getTime()
-        : 0;
-      const hoursSinceClose = (Date.now() - closedTime) / (1000 * 60 * 60);
-      if (hoursSinceClose > 72) {
-        get().addToast(
-          'Reopen Window Expired',
-          'Tickets closed over 72 hours ago cannot be reopened. Please create a new linked ticket.',
-          'warning'
-        );
-        return false;
-      }
+      await get().reopenTicket(ticketId, 'Reopened from staff workspace');
+      return true;
     }
 
     const prevStatus = target.status;
@@ -677,48 +667,9 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
   },
 
   confirmClosure: async (ticketId) => {
-    const sessionAtStart = get().authSessionId;
     const target = findTargetTicket(get(), ticketId);
     if (!target) return;
-    try {
-      if (!target.id.startsWith('t-') && !target.id.startsWith('tracked-')) {
-        await ticketsApi.confirmClosure(ticketId);
-      }
-      if (get().authSessionId !== sessionAtStart || !get().currentUser) return;
-      set((state) =>
-        updateTicketInState(state, ticketId, (t) => ({
-          ...t,
-          status: 'CLSD',
-          userConfirmedAt: new Date().toISOString(),
-        }))
-      );
-      get().addToast(
-        `Verified & Closed ${target.ticketCode}`,
-        'Ticket closure confirmed and archived in central records.',
-        'success'
-      );
-      try {
-        const queueRefreshed = await get().fetchQueueApi();
-        if (queueRefreshed === false) {
-          get().addToast(
-            'Stale Preview',
-            'Ticket was claimed successfully, but background queue sync timed out.',
-            'warning'
-          );
-        }
-        get().invalidateHubSummaries();
-      } catch {
-        get().addToast(
-          'Stale Preview',
-          'Ticket was claimed successfully, but background queue sync timed out.',
-          'warning'
-        );
-      }
-    } catch (err: unknown) {
-      if (get().authSessionId !== sessionAtStart || !get().currentUser) return;
-      const msg = extractApiErrorMessage(err, 'Failed to confirm ticket closure');
-      get().addToast('Closure Failed', msg, 'warning');
-    }
+    await get().updateTicketStatusApi(ticketId, 'CLSD');
   },
 
   reopenTicket: async (ticketId, reason = 'Reopened via verification modal') => {
@@ -727,7 +678,7 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     if (!target) return;
     try {
       if (!target.id.startsWith('t-') && !target.id.startsWith('tracked-')) {
-        await ticketsApi.reopenTicket(ticketId, { reason });
+        await ticketsApi.reopenTicket(ticketId, { reason }, { isPublic: false });
       }
       if (get().authSessionId !== sessionAtStart || !get().currentUser) return;
       set((state) =>
