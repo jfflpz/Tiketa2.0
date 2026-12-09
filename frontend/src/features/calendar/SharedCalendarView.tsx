@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -134,26 +133,14 @@ export const SharedCalendarView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 pb-8">
-      {/* Header */}
-      <div className="bg-white border border-[#ECEEF2] rounded-3xl p-5 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-sky-500 text-white flex items-center justify-center shadow-sm shrink-0">
-            <CalendarDays className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-base font-bold text-ink">Shared Operational Calendar</h1>
-            <p className="text-xs text-zinc-500">
-              View team schedules, staff availability, and approved reschedule requests.
-            </p>
-          </div>
-        </div>
-
+    <div className="space-y-4 pb-8 animate-fade-in">
+      {/* Compact Weekly Range Toolbar (breadcrumb lives in TopHeader) */}
+      <div className="bg-surface border border-line rounded-2xl p-3.5 shadow-card flex flex-wrap items-center justify-between gap-3 animate-card-in stagger-1">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => handleShiftRange(-7)}
-            className="p-2 rounded-xl bg-[#F8F9FA] hover:bg-zinc-200 border border-[#ECEEF2] text-zinc-700 press-fx"
+            className="p-2 rounded-xl bg-canvas hover:bg-line-subtle border border-line text-ink-muted press-fx transition-colors"
             aria-label="Previous week"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -163,20 +150,20 @@ export const SharedCalendarView: React.FC = () => {
             value={dateFrom}
             onChange={(e) => e.target.value && setDateFrom(e.target.value)}
             aria-label="Start date"
-            className="px-2.5 py-1.5 rounded-xl bg-[#F8F9FA] border border-[#ECEEF2] text-xs font-medium text-ink"
+            className="px-2.5 py-1.5 rounded-xl bg-canvas border border-line text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
           />
-          <span className="text-xs text-zinc-400">to</span>
+          <span className="text-xs font-medium text-ink-subtle">to</span>
           <input
             type="date"
             value={dateTo}
             onChange={(e) => e.target.value && setDateTo(e.target.value)}
             aria-label="End date"
-            className="px-2.5 py-1.5 rounded-xl bg-[#F8F9FA] border border-[#ECEEF2] text-xs font-medium text-ink"
+            className="px-2.5 py-1.5 rounded-xl bg-canvas border border-line text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
           />
           <button
             type="button"
             onClick={() => handleShiftRange(7)}
-            className="p-2 rounded-xl bg-[#F8F9FA] hover:bg-zinc-200 border border-[#ECEEF2] text-zinc-700 press-fx"
+            className="p-2 rounded-xl bg-canvas hover:bg-line-subtle border border-line text-ink-muted press-fx transition-colors"
             aria-label="Next week"
           >
             <ChevronRight className="w-4 h-4" />
@@ -187,9 +174,23 @@ export const SharedCalendarView: React.FC = () => {
               setDateFrom(getManilaDateIso(0));
               setDateTo(getManilaDateIso(6));
             }}
-            className="px-3 py-1.5 rounded-xl bg-zinc-900 text-white text-xs font-bold hover:bg-zinc-800 press-fx"
+            className="px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-2xs transition-colors press-fx"
           >
             Today
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIncludeUndatedCalendar(!includeUndatedCalendar)}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors press-fx ${
+              includeUndatedCalendar
+                ? 'bg-amber-50 border-amber-300 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                : 'bg-canvas border-line text-ink-subtle hover:text-ink'
+            }`}
+          >
+            {includeUndatedCalendar ? 'Showing Unscheduled' : 'Include Unscheduled'}
           </button>
           <button
             type="button"
@@ -197,10 +198,10 @@ export const SharedCalendarView: React.FC = () => {
               fetchCalendarApi(dateFrom, dateTo, includeUndatedCalendar);
               fetchRescheduleRequestsApi();
             }}
-            className="p-2 rounded-xl bg-[#F8F9FA] hover:bg-zinc-200 border border-[#ECEEF2] text-zinc-700 press-fx"
+            className="p-2 rounded-xl bg-canvas hover:bg-line-subtle border border-line text-ink-muted press-fx transition-colors"
             aria-label="Refresh calendar"
           >
-            <RefreshCw className={`w-4 h-4 ${isLoadingCalendar ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${isLoadingCalendar ? 'animate-spin text-orange-500' : ''}`} />
           </button>
         </div>
       </div>

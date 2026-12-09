@@ -36,8 +36,30 @@
 }
 
 @layer base {
+  :root {
+    --color-canvas: 243 245 248;       /* #F3F5F8 */
+    --color-surface: 255 255 255;      /* #FFFFFF */
+    --color-line: 223 228 236;         /* #DFE4EC */
+    --color-line-dark: 203 213 225;    /* #CBD5E1 */
+    --color-line-subtle: 238 242 246;  /* #EEF2F6 */
+    --color-ink: 15 23 42;             /* #0F172A */
+    --color-ink-muted: 51 65 85;       /* #334155 */
+    --color-ink-subtle: 71 85 105;     /* #475569 */
+    --color-ink-faint: 100 116 139;    /* #64748B */
+  }
+  .dark {
+    --color-canvas: 15 16 18;          /* #0F1012 */
+    --color-surface: 22 24 29;         /* #16181D */
+    --color-line: 38 41 48;            /* #262930 */
+    --color-line-dark: 52 56 66;       /* #343842 */
+    --color-line-subtle: 30 33 40;     /* #1E2128 */
+    --color-ink: 248 250 252;          /* #F8FAFC */
+    --color-ink-muted: 203 213 225;    /* #CBD5E1 */
+    --color-ink-subtle: 148 163 184;   /* #94A3B8 */
+    --color-ink-faint: 100 116 139;    /* #64748B */
+  }
   * {
-    border-color: #ECEEF2;
+    border-color: rgb(var(--color-line));
   }
   html, body, #root {
     width: 100%;
@@ -46,8 +68,8 @@
   }
   body {
     margin: 0;
-    background-color: #F1F4F8;
-    color: #111827;
+    background-color: rgb(var(--color-canvas));
+    color: rgb(var(--color-ink));
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -55,6 +77,20 @@
   .font-sans {
     font-feature-settings: "cv11", "ss01", "ss02";
   }
+}
+
+/* Smooth Dark Mode surface fallbacks for legacy white/light utility cards */
+.dark .bg-white {
+  background-color: rgb(var(--color-surface)) !important;
+}
+.dark .bg-\[\#F4F6F9\],
+.dark .bg-\[\#F8F9FA\] {
+  background-color: rgb(var(--color-canvas)) !important;
+}
+.dark .border-\[\#ECEEF2\],
+.dark .border-zinc-200,
+.dark .border-zinc-100 {
+  border-color: rgb(var(--color-line)) !important;
 }
 
 @keyframes fade-in {
@@ -69,7 +105,80 @@
 }
 
 .animate-fade-in {
-  animation: fade-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fade-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes fade-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-card-in {
+  animation: fade-slide-up 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.stagger-1 { animation-delay: 35ms; }
+.stagger-2 { animation-delay: 75ms; }
+.stagger-3 { animation-delay: 115ms; }
+.stagger-4 { animation-delay: 155ms; }
+.stagger-5 { animation-delay: 195ms; }
+.stagger-6 { animation-delay: 235ms; }
+
+@keyframes scale-x-in {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-bar-x {
+  transform-origin: left center;
+  animation: scale-x-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes drawer-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-drawer-in {
+  animation: drawer-slide-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.card-hover-lift {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease-out, border-color 180ms ease-out;
+}
+.card-hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -10px rgba(15, 23, 42, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-card-in,
+  .animate-bar-x,
+  .animate-drawer-in {
+    animation: none !important;
+  }
+  .card-hover-lift,
+  .press-fx {
+    transition: none !important;
+    transform: none !important;
+  }
 }
 
 /* "Technician Speed" 8-State & Press Micro-Interactions (emil-design-eng) */

@@ -250,34 +250,29 @@ export const ITWorkbenchBoardView: React.FC = () => {
 
   if (!focusedTicket) {
     return (
-      <div className="space-y-6 pb-8">
-        {/* Hub Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
-              <h1 className="text-xl font-bold text-ink tracking-tight">
-                {isAdmin ? 'Workbench Console' : 'My Active Workbench'}
-              </h1>
-            </div>
-            <p className="text-xs text-zinc-500 mt-0.5">
+      <div className="space-y-4 pb-8 animate-fade-in">
+        {/* Compact Workbench Filter & Navigation Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
+            <span className="text-xs font-bold text-ink-subtle">
               {isAdmin && adminWorkbenchFilter === 'assigned'
-                ? 'Reviewing team-assigned active repairs across technicians.'
-                : 'Select an assigned ticket below to focus your diagnosis, timer, and live chat.'}
-            </p>
+                ? 'Team-assigned active repairs across technicians'
+                : 'Select an assigned ticket below to open repair console & live chat'}
+            </span>
           </div>
 
           <div className="flex items-center gap-2.5">
             {/* Admin Switcher: Claimed Tickets vs Assigned Tickets */}
             {isAdmin && (
-              <div className="inline-flex items-center bg-white p-1 rounded-xl border border-[#ECEEF2] shadow-xs">
+              <div className="inline-flex items-center bg-surface p-1 rounded-xl border border-line shadow-2xs">
                 <button
                   type="button"
                   onClick={() => setAdminWorkbenchFilter('claimed')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
                     adminWorkbenchFilter === 'claimed'
-                      ? 'bg-zinc-900 text-white shadow-xs'
-                      : 'text-zinc-500 hover:text-ink'
+                      ? 'bg-orange-500 text-white shadow-xs'
+                      : 'text-ink-subtle hover:text-ink'
                   }`}
                 >
                   <UserCheck className="w-3.5 h-3.5" />
@@ -286,10 +281,10 @@ export const ITWorkbenchBoardView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setAdminWorkbenchFilter('assigned')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
                     adminWorkbenchFilter === 'assigned'
-                      ? 'bg-zinc-900 text-white shadow-xs'
-                      : 'text-zinc-500 hover:text-ink'
+                      ? 'bg-orange-500 text-white shadow-xs'
+                      : 'text-ink-subtle hover:text-ink'
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
@@ -301,9 +296,9 @@ export const ITWorkbenchBoardView: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveView('tickets')}
-              className={`px-3.5 py-2 rounded-xl bg-white hover:bg-orange-50 text-ink border border-[#ECEEF2] text-xs font-semibold inline-flex items-center gap-1.5 shadow-card transition-colors press-fx ${isIntern ? 'hidden' : ''}`}
+              className={`px-3.5 py-2 rounded-xl bg-surface hover:bg-orange-50 text-ink border border-line text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors press-fx ${isIntern ? 'hidden' : ''}`}
             >
-              <Inbox className="w-3.5 h-3.5 text-sky-500" />
+              <Inbox className="w-3.5 h-3.5 text-orange-500" />
               <span>Browse All Ticket Lists</span>
             </button>
           </div>

@@ -1,6 +1,7 @@
 import type { Config } from 'tailwindcss';
 
 export default {
+  darkMode: "class",
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
@@ -8,18 +9,18 @@ export default {
   theme: {
     extend: {
       colors: {
-        canvas: "#F1F4F8",
-        surface: "#FFFFFF",
+        canvas: "rgb(var(--color-canvas) / <alpha-value>)",
+        surface: "rgb(var(--color-surface) / <alpha-value>)",
         line: {
-          DEFAULT: "#DFE4EC",
-          dark: "#D1D8E4",
-          subtle: "#EAEFF5",
+          DEFAULT: "rgb(var(--color-line) / <alpha-value>)",
+          dark: "rgb(var(--color-line-dark) / <alpha-value>)",
+          subtle: "rgb(var(--color-line-subtle) / <alpha-value>)",
         },
         ink: {
-          DEFAULT: "#111827",
-          muted: "#374151",
-          subtle: "#4B5563",
-          faint: "#6B7280",
+          DEFAULT: "rgb(var(--color-ink) / <alpha-value>)",
+          muted: "rgb(var(--color-ink-muted) / <alpha-value>)",
+          subtle: "rgb(var(--color-ink-subtle) / <alpha-value>)",
+          faint: "rgb(var(--color-ink-faint) / <alpha-value>)",
         },
         brand: {
           DEFAULT: "#13784F",

@@ -104,23 +104,25 @@ export const Sidebar: React.FC = () => {
             setMobileSidebarOpen(false);
           }
         }}
-        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all duration-150 press-fx ${
+        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-all duration-150 press-fx ${
           isActive
-            ? 'bg-gradient-to-r from-orange-500 to-orange-600 text-white font-semibold shadow-md shadow-orange-950/40'
-            : 'text-zinc-400 hover:text-white hover:bg-white/5 font-medium'
+            ? 'bg-orange-50 text-orange-600 border border-orange-200/80 font-semibold shadow-2xs dark:bg-orange-500/15 dark:text-orange-400 dark:border-orange-500/30'
+            : 'text-ink-subtle hover:text-ink hover:bg-canvas font-medium dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/5 border border-transparent'
         }`}
         title={label}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <Icon
-            className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : iconColor}`}
+            className={`w-4 h-4 shrink-0 transition-colors ${isActive ? 'text-orange-500 dark:text-orange-400' : iconColor}`}
           />
           {showText && <span className="truncate">{label}</span>}
         </div>
         {showText && badge !== undefined && (
           <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-              isActive ? 'bg-black/25 text-white' : 'bg-zinc-800 text-zinc-300'
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+              isActive
+                ? 'bg-orange-500 text-white'
+                : 'bg-orange-100 text-orange-700 dark:bg-zinc-800 dark:text-zinc-300'
             }`}
           >
             {badge}
@@ -137,7 +139,7 @@ export const Sidebar: React.FC = () => {
         <>
           <div className="space-y-1.5">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 MY DASHBOARD
               </div>
             )}
@@ -146,7 +148,7 @@ export const Sidebar: React.FC = () => {
 
           <div className="space-y-1.5">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 ACTIVE WORKBENCH
               </div>
             )}
@@ -157,7 +159,7 @@ export const Sidebar: React.FC = () => {
 
           <div className="space-y-1.5">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 KNOWLEDGE &amp; LOGS
               </div>
             )}
@@ -172,7 +174,7 @@ export const Sidebar: React.FC = () => {
         <>
           <div className="space-y-1.5">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 MY DASHBOARD
               </div>
             )}
@@ -182,7 +184,7 @@ export const Sidebar: React.FC = () => {
 
           <div className="space-y-1.5">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 REPAIR OPERATIONS
               </div>
             )}
@@ -195,7 +197,7 @@ export const Sidebar: React.FC = () => {
 
           <div className="space-y-1.5">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 KNOWLEDGE BASE
               </div>
             )}
@@ -209,7 +211,7 @@ export const Sidebar: React.FC = () => {
         <>
           <div className="space-y-1.5">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 OPERATIONAL REPORTS
               </div>
             )}
@@ -221,7 +223,7 @@ export const Sidebar: React.FC = () => {
 
           <div className="space-y-1.5">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 GOVERNANCE &amp; AUDIT
               </div>
             )}
@@ -236,39 +238,39 @@ export const Sidebar: React.FC = () => {
       {/* TIER 4: SYSTEM ADMINISTRATOR */}
       {isAdmin && (
         <>
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 OPERATIONS
               </div>
             )}
-            {renderNavButton('overview', 'Personal KPIs', Home, 'text-orange-400', isDrawer)}
-            {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-400', isDrawer, activeTicketsCount)}
-            {renderNavButton('workbench', 'My Active Workbench', Wrench, 'text-orange-400', isDrawer)}
-            {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-400', isDrawer)}
+            {renderNavButton('overview', 'Personal KPIs', Home, 'text-orange-500', isDrawer)}
+            {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-500', isDrawer, activeTicketsCount)}
+            {renderNavButton('workbench', 'My Active Workbench', Wrench, 'text-orange-500', isDrawer)}
+            {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-500', isDrawer)}
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 INVENTORY &amp; KNOWLEDGE
               </div>
             )}
-            {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-400', isDrawer)}
-            {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
-            {renderNavButton('notes', 'Saved Repair Notes', BookOpen, 'text-amber-400', isDrawer)}
+            {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-500', isDrawer)}
+            {renderNavButton('terminals', 'Locations', Building2, 'text-teal-500', isDrawer)}
+            {renderNavButton('notes', 'Saved Repair Notes', BookOpen, 'text-amber-500', isDrawer)}
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
                 REPORTS &amp; GOVERNANCE
               </div>
             )}
-            {renderNavButton('reports', 'Standard Reports', BarChart3, 'text-amber-400', isDrawer)}
-            {renderNavButton('joblogs', 'Job Logs', FileSpreadsheet, 'text-emerald-400', isDrawer)}
-            {renderNavButton('team', 'IT Team & Accounts', Users, 'text-emerald-400', isDrawer)}
-            {renderNavButton('categories', 'Category Catalog', Tags, 'text-amber-400', isDrawer)}
+            {renderNavButton('reports', 'Standard Reports', BarChart3, 'text-amber-500', isDrawer)}
+            {renderNavButton('joblogs', 'Job Logs', FileSpreadsheet, 'text-emerald-500', isDrawer)}
+            {renderNavButton('team', 'IT Team & Accounts', Users, 'text-emerald-500', isDrawer)}
+            {renderNavButton('categories', 'Category Catalog', Tags, 'text-amber-500', isDrawer)}
           </div>
         </>
       )}
@@ -280,31 +282,44 @@ export const Sidebar: React.FC = () => {
       {/* 1. Desktop & Tablet Static Sidebar (Hidden on mobile < md) */}
       <aside
         className={`hidden md:flex ${
-          sidebarCollapsed ? 'w-[76px]' : 'w-[254px]'
-        } shrink-0 bg-[#111315] text-zinc-300 flex-col justify-between transition-all duration-200 select-none z-20 border-r border-zinc-800/80`}
+          sidebarCollapsed ? 'w-[76px]' : 'w-[248px]'
+        } shrink-0 bg-surface text-ink dark:bg-[#111315] dark:text-zinc-300 flex-col justify-between transition-all duration-200 select-none z-20 border-r border-line dark:border-zinc-800/80`}
       >
-        <div className="p-4 space-y-6 overflow-y-auto flex-1">
-          {/* Nexora-Style Brand Header */}
+        <div className="p-3.5 space-y-5 overflow-y-auto flex-1">
+          {/* Clean Brand Header (no v2.4, no embedded search) */}
           <div
             onClick={handleBrandClick}
-            className="flex items-center gap-3 px-2 pt-1 cursor-pointer group"
+            className="flex items-center gap-2.5 px-2 pt-1 cursor-pointer group"
           >
             {sidebarCollapsed ? (
               <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 hover:scale-105 transition-transform">
-                <img src="/logo-mark.svg" alt="Tiketa" className="w-8 h-8 object-contain drop-shadow" />
+                <img src="/logo-mark.svg" alt="Tiketa" className="w-8 h-8 object-contain" />
               </div>
             ) : (
               <div className="flex items-center gap-2.5 min-w-0 py-0.5">
-                <img src="/logo-dark.svg" alt="Tiketa" className="h-7 w-auto object-contain object-left drop-shadow shrink-0" />
-                <span className="text-[10px] font-mono font-bold text-orange-400 uppercase tracking-wider px-2 py-0.5 rounded-md bg-orange-500/15 border border-orange-500/30 whitespace-nowrap">
-                  {getRoleBadgeLabel(role)}
-                </span>
+                <img src="/logo-light.svg" alt="Tiketa" className="h-7 w-auto object-contain object-left dark:hidden shrink-0" />
+                <img src="/logo-dark.svg" alt="Tiketa" className="h-7 w-auto object-contain object-left hidden dark:block shrink-0" />
               </div>
             )}
           </div>
 
           {renderNavSections(false)}
         </div>
+
+        {/* Bottom Role Footer when expanded */}
+        {!sidebarCollapsed && currentUser && (
+          <div className="px-4 py-3 border-t border-line dark:border-zinc-800/80 flex items-center gap-2.5 bg-canvas/50 dark:bg-zinc-900/40">
+            <div className="w-8 h-8 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400 font-bold text-xs flex items-center justify-center shrink-0">
+              {currentUser.avatar || currentUser.name.slice(0, 2).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-ink truncate">{currentUser.name}</p>
+              <p className="text-[10px] font-medium text-ink-subtle truncate">
+                {getRoleBadgeLabel(role)}
+              </p>
+            </div>
+          </div>
+        )}
       </aside>
 
       {/* 2. Mobile Responsive Slide-Over Drawer (Only rendered on mobile when open) */}
@@ -314,7 +329,7 @@ export const Sidebar: React.FC = () => {
           <div className="md:hidden fixed inset-0 z-[100] flex">
             {/* Dimmed Backdrop Overlay */}
             <div
-              className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-200"
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs transition-opacity duration-200"
               onClick={(e) => {
                 e.stopPropagation();
                 setMobileSidebarOpen(false);
@@ -322,15 +337,15 @@ export const Sidebar: React.FC = () => {
               aria-hidden="true"
             />
 
-            {/* Slide-In Dark Drawer */}
+            {/* Slide-In Responsive Drawer */}
             <aside
-              className="relative w-[280px] max-w-[85vw] h-full bg-[#111315] text-zinc-300 flex flex-col justify-between shadow-2xl border-r border-zinc-800/80 select-none z-[101]"
+              className="relative w-[280px] max-w-[85vw] h-full bg-surface text-ink dark:bg-[#111315] dark:text-zinc-300 flex flex-col justify-between shadow-2xl border-r border-line dark:border-zinc-800/80 select-none z-[101] animate-drawer-in"
               role="dialog"
               aria-modal="true"
               aria-label="Mobile Navigation Drawer"
             >
-              {/* Header with Logo, Role Badge, and Close Button */}
-              <div className="p-4 border-b border-zinc-800/80 flex items-center justify-between shrink-0">
+              {/* Header with Logo and Close Button */}
+              <div className="p-4 border-b border-line dark:border-zinc-800/80 flex items-center justify-between shrink-0">
                 <div
                   onClick={() => {
                     handleBrandClick();
@@ -338,15 +353,13 @@ export const Sidebar: React.FC = () => {
                   }}
                   className="flex items-center gap-2.5 cursor-pointer group"
                 >
-                  <img src="/logo-dark.svg" alt="Tiketa" className="h-7 w-auto object-contain object-left drop-shadow shrink-0" />
-                  <span className="text-[10px] font-mono font-bold text-orange-400 uppercase tracking-wider px-2 py-0.5 rounded-md bg-orange-500/15 border border-orange-500/30 whitespace-nowrap">
-                    {getRoleBadgeLabel(role)}
-                  </span>
+                  <img src="/logo-light.svg" alt="Tiketa" className="h-7 w-auto object-contain object-left dark:hidden shrink-0" />
+                  <img src="/logo-dark.svg" alt="Tiketa" className="h-7 w-auto object-contain object-left hidden dark:block shrink-0" />
                 </div>
                 <button
                   type="button"
                   onClick={() => setMobileSidebarOpen(false)}
-                  className="w-8 h-8 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-400 hover:text-white flex items-center justify-center transition-all active:scale-95"
+                  className="w-8 h-8 rounded-lg bg-canvas hover:bg-line-subtle text-ink-subtle hover:text-ink dark:bg-zinc-800/80 dark:hover:bg-zinc-700 dark:text-zinc-400 dark:hover:text-white flex items-center justify-center transition-all active:scale-95"
                   aria-label="Close Navigation"
                   title="Close Navigation"
                 >
@@ -355,7 +368,7 @@ export const Sidebar: React.FC = () => {
               </div>
 
               {/* Categorized Navigation List */}
-              <div className="p-4 space-y-6 overflow-y-auto flex-1">
+              <div className="p-4 space-y-5 overflow-y-auto flex-1">
                 {renderNavSections(true)}
               </div>
             </aside>

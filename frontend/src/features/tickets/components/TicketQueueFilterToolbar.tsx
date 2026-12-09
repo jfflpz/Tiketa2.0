@@ -38,7 +38,7 @@ export const TicketQueueFilterToolbar: React.FC<TicketQueueFilterToolbarProps> =
   ];
 
   return (
-    <div className="bg-white border border-[#ECEEF2] rounded-2xl p-4 shadow-card flex flex-col md:flex-row md:items-center justify-between gap-3">
+    <div className="bg-surface border border-line rounded-2xl p-3.5 shadow-card flex flex-col md:flex-row md:items-center justify-between gap-3 animate-card-in stagger-1">
       {/* Status Filter Tabs */}
       <div className="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0">
         {tabs.map((tab) => (
@@ -46,16 +46,16 @@ export const TicketQueueFilterToolbar: React.FC<TicketQueueFilterToolbarProps> =
             key={tab.id}
             type="button"
             onClick={() => onSelectFilterTab(tab.id)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap flex items-center gap-1.5 press-fx ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all duration-150 whitespace-nowrap flex items-center gap-1.5 press-fx ${
               filterTab === tab.id
-                ? 'bg-zinc-900 text-white shadow-xs'
-                : 'text-zinc-500 hover:text-zinc-800 hover:bg-zinc-100'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-ink-subtle hover:text-ink hover:bg-canvas'
             }`}
           >
             <span>{tab.label}</span>
             <span
-              className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                filterTab === tab.id ? 'bg-zinc-700 text-white' : 'bg-zinc-100 text-zinc-600'
+              className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono tabular-nums ${
+                filterTab === tab.id ? 'bg-black/20 text-white' : 'bg-canvas text-ink-subtle border border-line'
               }`}
             >
               {tab.count}
@@ -67,20 +67,20 @@ export const TicketQueueFilterToolbar: React.FC<TicketQueueFilterToolbarProps> =
       {/* Search & Location Filter */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1 md:w-60">
-          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-ink-faint absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search code, task, requestor..."
-            className="w-full pl-8 pr-3 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink placeholder:text-zinc-400 focus:outline-none focus:border-orange-500"
+            className="w-full pl-8 pr-3 py-1.5 bg-canvas border border-line rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500"
           />
         </div>
 
         <select
           value={locationFilter}
           onChange={(e) => onLocationFilterChange(e.target.value)}
-          className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
+          className="px-2.5 py-1.5 bg-canvas border border-line rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500"
         >
           <option value="ALL">All 15 Hubs</option>
           {LOCATIONS.map((loc: Location | { code: string; name: string }) => (

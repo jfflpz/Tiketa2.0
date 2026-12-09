@@ -150,28 +150,32 @@ export const TicketListsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 pb-8">
-      {/* Top Header Row with Title, View Switcher & Action Button */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-ink tracking-tight">
-            Active Ticket Lists &amp; Dispatch Queue
-          </h1>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            Manage submitted terminal tickets, claim unassigned dispatches, and track repairs across 15 hubs.
-          </p>
+    <div className="space-y-4 pb-8 animate-fade-in">
+      {/* Slim Action & View Switcher Bar (breadcrumb in TopHeader) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 text-orange-700 dark:text-orange-400 text-[11px] font-bold tabular-nums">
+            <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
+            {openTickets.length} Open Pool
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/80 text-indigo-700 dark:text-indigo-400 text-[11px] font-bold tabular-nums">
+            {progTickets.length} In Progress
+          </span>
+          <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold tabular-nums">
+            {reslTickets.length} Pending Sign-Off
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
           {/* View Mode Switcher: Table vs 3-Col Kanban */}
-          <div className="inline-flex items-center bg-white p-1 rounded-xl border border-[#ECEEF2] shadow-xs">
+          <div className="inline-flex items-center bg-surface p-1 rounded-xl border border-line shadow-2xs">
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
                 viewMode === 'table'
-                  ? 'bg-zinc-900 text-white shadow-xs'
-                  : 'text-zinc-500 hover:text-ink'
+                  ? 'bg-orange-500 text-white shadow-xs'
+                  : 'text-ink-subtle hover:text-ink'
               }`}
             >
               <List className="w-3.5 h-3.5" />
@@ -180,10 +184,10 @@ export const TicketListsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
                 viewMode === 'kanban'
-                  ? 'bg-zinc-900 text-white shadow-xs'
-                  : 'text-zinc-500 hover:text-ink'
+                  ? 'bg-orange-500 text-white shadow-xs'
+                  : 'text-ink-subtle hover:text-ink'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -195,10 +199,10 @@ export const TicketListsView: React.FC = () => {
             type="button"
             disabled={isFetchingQueue}
             onClick={() => fetchQueueApi()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-zinc-50 text-ink border border-[#ECEEF2] text-xs font-bold shadow-xs transition-colors press-fx"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface hover:bg-canvas text-ink border border-line text-xs font-bold shadow-2xs transition-colors press-fx"
             title="Refresh queue from server"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-zinc-500 ${isFetchingQueue ? 'animate-spin text-orange-500' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-ink-subtle ${isFetchingQueue ? 'animate-spin text-orange-500' : ''}`} />
             <span>{isFetchingQueue ? 'Syncing...' : 'Refresh'}</span>
           </button>
 
@@ -206,7 +210,7 @@ export const TicketListsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setQuickIntakeOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-xs transition-colors press-fx"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Walk-in / Viber Intake</span>
