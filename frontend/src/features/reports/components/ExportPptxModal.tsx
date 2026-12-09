@@ -129,10 +129,19 @@ export const ExportPptxModal: React.FC<ExportPptxModalProps> = ({
   }, [isOpen, initialReportId, defaultDates, setActiveExportController]);
 
   useEffect(() => {
+    setSlideDataCache({});
+    setAutoExplanations({});
+  }, [dateFrom, dateTo]);
+
+  useEffect(() => {
     if (!isOpen) return;
 
-    // Fast path: use active report data from store if viewing current report tab
-    if (activeCommentaryTab === initialReportId && activeReportData && activeReportData.length > 0) {
+    const matchesInitialDates =
+      dateFrom === (initialDateRange?.dateFrom ?? defaultDates.dateFrom) &&
+      dateTo === (initialDateRange?.dateTo ?? defaultDates.dateTo);
+
+    // Fast path: use active report data from store only if date range matches the page's active range
+    if (matchesInitialDates && activeCommentaryTab === initialReportId && activeReportData && activeReportData.length > 0) {
       const mapped = mapReportData(activeCommentaryTab, activeReportData);
       setSlideDataCache((prev) => ({ ...prev, [activeCommentaryTab]: mapped }));
       const expl = generateExplanation(activeCommentaryTab, mapped, { dateFrom, dateTo });
@@ -168,7 +177,7 @@ export const ExportPptxModal: React.FC<ExportPptxModalProps> = ({
         isMounted = false;
       };
     }
-  }, [isOpen, activeCommentaryTab, initialReportId, activeReportData, dateFrom, dateTo, filterParams]);
+  }, [isOpen, activeCommentaryTab, initialReportId, activeReportData, dateFrom, dateTo, filterParams, initialDateRange, defaultDates]);
 
   // Keyboard navigation & escape listener for Lightbox
   useEffect(() => {

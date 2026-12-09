@@ -324,14 +324,16 @@ export const JobLogDrawer: React.FC = () => {
                   <Copy className="w-3.5 h-3.5" />
                   <span>Copy Viber Link</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => reopenTicket(ticket.id)}
-                  className="py-1.5 px-3 bg-white hover:bg-zinc-50 text-zinc-700 border border-zinc-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reopen Ticket</span>
-                </button>
+                {!isSupervisor && canMutateTicket && (
+                  <button
+                    type="button"
+                    onClick={() => reopenTicket(ticket.id)}
+                    className="py-1.5 px-3 bg-white hover:bg-zinc-50 text-zinc-700 border border-zinc-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reopen Ticket</span>
+                  </button>
+                )}
               </div>
             </div>
           )}

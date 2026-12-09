@@ -280,6 +280,7 @@ export function useEmployeeIntake() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isMatched || !matchToken || isSubmitting) return;
+    if (isReportingOnBehalf && !actualRequesterEmployeeId.trim()) return;
 
     // Minimum 10 characters description fallback so Pydantic (min_length=10) never fails with 422
     const cleanDesc = description.trim();
@@ -331,7 +332,8 @@ export function useEmployeeIntake() {
     isReportingOnBehalf,
     setIsReportingOnBehalf,
     actualRequesterEmployeeId,
-    setActualRequesterEmployeeId,
+    setActualRequesterEmployeeId: (val: string) =>
+      setActualRequesterEmployeeId(val.replace(/\D/g, '').slice(0, 50)),
     submittedTicket,
     isMatching,
     isMatched,
