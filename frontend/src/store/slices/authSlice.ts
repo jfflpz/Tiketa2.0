@@ -2,7 +2,7 @@
 import axios from 'axios';
 import type { AppSliceCreator } from '../types';
 import type { AuthenticatedUser, StaffRole, ActiveView } from './uiSlice';
-import { authApi, setAccessToken } from '../../api/client';
+import { authApi, setAccessToken, setEmployeeToken, setMatchToken } from '../../api/client';
 import { resolvePathToView, getDefaultHomeForRole, viewToCanonicalPath } from '../../utils/routeUtils';
 import { ROLE_ALLOWED_VIEWS } from '../../App';
 import { normalizeApiError } from '../../utils/errorUtils';
@@ -134,6 +134,8 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
     try {
       const data = await authApi.login({ username, password });
       setAccessToken(data.access_token);
+      setEmployeeToken(null);
+      setMatchToken(null);
 
       const userRole: StaffRole = (data.user.role as StaffRole) || 'it';
 
@@ -224,6 +226,8 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
     const shouldRemember = options?.rememberProfile ?? false;
 
     // F-01: Both exit choices revoke the staff session, clear sensitive domain state, stop polling and return to /report
+    setEmployeeToken(null);
+    setMatchToken(null);
     localStorage.removeItem('tiketa_active_view');
     if (shouldRemember && userToRemember) {
       try {

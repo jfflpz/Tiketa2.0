@@ -75,7 +75,7 @@ export const isPublicEndpoint = (url?: string): boolean => {
 
 // Request Interceptor: Attach Bearer JWT
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig & { isPublic?: boolean }) => {
-    const isPublic = config.isPublic || isPublicEndpoint(config.url);
+    const isPublic = config.isPublic ?? isPublicEndpoint(config.url);
     if (config.headers && !config.headers.Authorization) {
         if (!isPublic && inMemoryAccessToken) {
             config.headers.Authorization = `Bearer ${inMemoryAccessToken}`;
@@ -83,7 +83,7 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig & { isPub
             config.headers.Authorization = `Bearer ${inMemoryEmployeeToken}`;
         }
     }
-    if (config.headers && inMemoryMatchToken && !config.headers['X-Match-Token']) {
+    if ((isPublic || !inMemoryAccessToken) && config.headers && inMemoryMatchToken && !config.headers['X-Match-Token']) {
         config.headers['X-Match-Token'] = inMemoryMatchToken;
     }
     const sessionId = getOrCreateKioskSessionId();
@@ -751,11 +751,13 @@ export const ticketsApi = {
     },
     reopenTicket: async (
     ticketId: string,
-    payload: { reason: string; token?: string }
+    payload: { reason: string; token?: string },
+    options?: { isPublic?: boolean }
     ): Promise<StaffTicketResponse> => {
     const res = await apiClient.post<StaffTicketResponse>(
         `/tickets/${ticketId}/reopen`,
-        payload
+        payload,
+        options ? ({ isPublic: options.isPublic } as any) : undefined
     );
     return res.data;
     },
@@ -1455,28 +1457,28 @@ export const adminApi = {
         name: string;
         address?: string;
     }): Promise<ServerDictionaryItem> => {
-        const res = await apiClient.post<ServerDictionaryItem>('/admin/locations', payload);
+        const res = await apiClient.post<ServerDictionaryItem>('/locations', payload);
         return res.data;
     },
     updateLocation: async (
         id: string,
         payload: { name?: string; address?: string; is_active?: boolean }
     ): Promise<ServerDictionaryItem> => {
-        const res = await apiClient.patch<ServerDictionaryItem>(`/admin/locations/${id}`, payload);
+        const res = await apiClient.patch<ServerDictionaryItem>(`/locations/${id}`, payload);
         return res.data;
     },
     createDepartment: async (payload: {
         code: string;
         name: string;
     }): Promise<ServerDictionaryItem> => {
-        const res = await apiClient.post<ServerDictionaryItem>('/admin/departments', payload);
+        const res = await apiClient.post<ServerDictionaryItem>('/departments', payload);
         return res.data;
     },
     updateDepartment: async (
         id: string,
         payload: { name?: string; is_active?: boolean }
     ): Promise<ServerDictionaryItem> => {
-        const res = await apiClient.patch<ServerDictionaryItem>(`/admin/departments/${id}`, payload);
+        const res = await apiClient.patch<ServerDictionaryItem>(`/departments/${id}`, payload);
         return res.data;
     },
     createCompany: async (payload: {

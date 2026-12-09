@@ -248,9 +248,9 @@ describe('F-07: Admin Governance Security (S5-12 & S5-13)', () => {
     const onLeaveBtn = screen.getByText('On-leave');
     fireEvent.click(onLeaveBtn);
 
-    // Check custom permission (e.g. Create & Edit Saved Repair Guides)
-    const notesPermCheckbox = screen.getByLabelText(/Create & Edit Saved Repair Guides/i);
-    fireEvent.click(notesPermCheckbox);
+    // Check custom permission (e.g. Analytics & Operational KPIs)
+    const analyticsPermCheckbox = screen.getByLabelText(/Analytics & Operational KPIs/i);
+    fireEvent.click(analyticsPermCheckbox);
 
     // Click Save Account Changes to trigger the Authorization modal popup
     const submitBtn = screen.getByText('Save Account Changes');
@@ -269,7 +269,7 @@ describe('F-07: Admin Governance Security (S5-12 & S5-13)', () => {
         'user-uuid-101',
         expect.objectContaining({
           status: 'on_leave',
-          custom_permissions: expect.arrayContaining(['notes:edit']),
+          custom_permissions: expect.arrayContaining(['analytics:view']),
           acting_admin_password: 'AdminSecret123!',
         })
       );

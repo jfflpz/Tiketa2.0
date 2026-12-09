@@ -102,7 +102,7 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     };
     expect(getEffectivePermissions(partTimer)).toEqual(['workbench:access', 'notes:view']);
     expect(hasPermission(partTimer, 'tickets:claim')).toBe(false);
-    expect(getAllowedViewsForUser(partTimer)).toEqual(['calendar', 'overview', 'workbench', 'joblogs', 'notes']);
+    expect(getAllowedViewsForUser(partTimer)).toEqual(['calendar', 'assets', 'overview', 'workbench', 'joblogs', 'notes']);
 
     const promotedIntern = {
       role: 'intern' as const,
