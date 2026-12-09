@@ -965,6 +965,65 @@ export interface ChronicRequesterTicketPage {
     items: ChronicRequesterTicketItem[];
 }
 
+export interface AssetServiceAgeItemOut {
+    asset_id: string;
+    asset_tag: string;
+    serial_number?: string | null;
+    name: string;
+    asset_type: string;
+    status: AssetStatus;
+    company_id: string;
+    company_name?: string | null;
+    location_id: string;
+    location_name?: string | null;
+    department_id: string;
+    department_name?: string | null;
+    acquired_at?: string | null;
+    age_known: boolean;
+    age_days?: number | null;
+    age_months?: number | null;
+    acquisition_cost?: string | number | null;
+    ticket_count: number;
+    completed_ticket_count: number;
+    known_labor_hours?: string | number | null;
+    known_service_cost?: string | number | null;
+    known_cost_ticket_count: number;
+    missing_cost_ticket_count: number;
+    first_service_date?: string | null;
+    last_service_date?: string | null;
+    data_gaps: string[];
+}
+
+export interface AssetServiceAgeSummaryOut {
+    total_assets: number;
+    assets_with_known_age: number;
+    assets_with_unknown_age: number;
+    assets_with_tickets: number;
+    assets_without_tickets: number;
+    assets_with_known_acquisition_cost: number;
+    assets_with_unknown_acquisition_cost: number;
+    total_tickets: number;
+    total_completed_tickets: number;
+    unlinked_tickets_in_window: number;
+    total_known_labor_hours?: string | number | null;
+    total_known_service_cost?: string | number | null;
+    known_service_cost_tickets: number;
+    missing_service_cost_tickets: number;
+}
+
+export interface AssetServiceAgeReportResponse {
+    date_from: string;
+    date_to: string;
+    all_time: boolean;
+    as_of: string;
+    units: Record<string, string>;
+    total: number;
+    offset: number;
+    limit: number;
+    summary: AssetServiceAgeSummaryOut;
+    items: AssetServiceAgeItemOut[];
+}
+
 export const reportsApi = {
     getKPIs: async (params?: {
     date_from?: string;
@@ -1017,6 +1076,29 @@ export const reportsApi = {
     ): Promise<ChronicRequesterTicketPage> => {
     const res = await apiClient.get<ChronicRequesterTicketPage>(
         '/reports/chronic-requestors/tickets',
+        { params, signal }
+    );
+    return res.data;
+    },
+    getAssetServiceAgeReport: async (
+    params?: {
+        date_from?: string;
+        date_to?: string;
+        all_time?: boolean;
+        company_id?: string;
+        location_id?: string;
+        department_id?: string;
+        asset_type?: string;
+        status?: AssetStatus;
+        include_inactive?: boolean;
+        include_unserviced?: boolean;
+        offset?: number;
+        limit?: number;
+    },
+    signal?: AbortSignal
+    ): Promise<AssetServiceAgeReportResponse> => {
+    const res = await apiClient.get<AssetServiceAgeReportResponse>(
+        '/reports/asset-service-age',
         { params, signal }
     );
     return res.data;
