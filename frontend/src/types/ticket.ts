@@ -141,6 +141,8 @@ export interface Ticket {
   activeMinutes?: number;
   elapsedMinutes?: number;
   scheduledDate?: string | null;
+  assetId?: string | null;
+  serviceCost?: number | null;
   requesterId?: string | null;
   reporterEmployeeId?: string | null;
   reporterName?: string | null;

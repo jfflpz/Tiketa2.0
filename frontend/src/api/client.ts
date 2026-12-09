@@ -265,6 +265,8 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     confirmed_by_name?: string | null;
     confirmed_via_delegation_id?: string | null;
     scheduled_date?: string | null;
+    asset_id?: string | null;
+    service_cost?: string | number | null;
     requester_id?: string | null;
     reporter_employee_id?: string | null;
     reporter_name?: string | null;
@@ -621,6 +623,8 @@ export const ticketsApi = {
         location_id?: string;
         department_id?: string;
         requester_name?: string;
+        asset_id?: string | null;
+        service_cost?: number | string | null;
         }
     ) => {
         const res = await apiClient.patch(`/tickets/${ticketId}/service-record`, payload);
@@ -750,6 +754,123 @@ export const ticketsApi = {
     downloadJobLogsXLSX: async (signal?: AbortSignal) => {
     const res = await apiClient.get('/tickets/job-logs/export', {
         responseType: 'blob',
+        signal,
+    });
+    return res.data;
+    },
+};
+
+export type AssetStatus = 'active' | 'maintenance' | 'retired' | 'disposed';
+
+export interface AssetOut {
+    id: string;
+    asset_tag: string;
+    serial_number?: string | null;
+    name: string;
+    asset_type: string;
+    manufacturer?: string | null;
+    model?: string | null;
+    company_id: string;
+    company_name?: string | null;
+    location_id: string;
+    location_name?: string | null;
+    department_id: string;
+    department_name?: string | null;
+    assigned_requester_id?: string | null;
+    assigned_requester_name?: string | null;
+    acquired_at?: string | null;
+    acquisition_cost?: string | number | null;
+    warranty_expires_at?: string | null;
+    status: AssetStatus;
+    is_active: boolean;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface AssetCreateInput {
+    asset_tag: string;
+    serial_number?: string | null;
+    name: string;
+    asset_type: string;
+    manufacturer?: string | null;
+    model?: string | null;
+    company_id: string;
+    location_id: string;
+    department_id: string;
+    assigned_requester_id?: string | null;
+    acquired_at?: string | null;
+    acquisition_cost?: number | string | null;
+    warranty_expires_at?: string | null;
+    status?: AssetStatus;
+}
+
+export type AssetUpdateInput = Partial<AssetCreateInput> & { is_active?: boolean };
+
+export interface AssetServiceRecordOut {
+    ticket_id: string;
+    ticket_code: string;
+    task_code: string;
+    reported_issue_code?: string | null;
+    status: string;
+    mode?: string | null;
+    date_started: string;
+    date_finished?: string | null;
+    duration?: string | number | null;
+    service_cost?: string | number | null;
+    requester_name: string;
+    technician_name?: string | null;
+    created_at: string;
+}
+
+export interface AssetServiceHistoryOut {
+    asset: AssetOut;
+    total_tickets: number;
+    completed_tickets: number;
+    known_cost_ticket_count: number;
+    total_known_service_cost?: string | number | null;
+    total_labor_hours?: string | number | null;
+    offset: number;
+    limit: number;
+    items: AssetServiceRecordOut[];
+}
+
+export const assetsApi = {
+    list: async (
+    params?: {
+        q?: string;
+        company_id?: string;
+        location_id?: string;
+        department_id?: string;
+        asset_type?: string;
+        status?: AssetStatus;
+        include_inactive?: boolean;
+        offset?: number;
+        limit?: number;
+    },
+    signal?: AbortSignal
+    ): Promise<AssetOut[]> => {
+    const res = await apiClient.get<AssetOut[]>('/assets', { params, signal });
+    return res.data;
+    },
+    create: async (payload: AssetCreateInput): Promise<AssetOut> => {
+    const res = await apiClient.post<AssetOut>('/assets', payload);
+    return res.data;
+    },
+    get: async (assetId: string): Promise<AssetOut> => {
+    const res = await apiClient.get<AssetOut>(`/assets/${assetId}`);
+    return res.data;
+    },
+    update: async (assetId: string, payload: AssetUpdateInput): Promise<AssetOut> => {
+    const res = await apiClient.patch<AssetOut>(`/assets/${assetId}`, payload);
+    return res.data;
+    },
+    getHistory: async (
+    assetId: string,
+    params?: { offset?: number; limit?: number },
+    signal?: AbortSignal
+    ): Promise<AssetServiceHistoryOut> => {
+    const res = await apiClient.get<AssetServiceHistoryOut>(`/assets/${assetId}/history`, {
+        params,
         signal,
     });
     return res.data;

@@ -11,6 +11,7 @@ import {
   Users,
   BarChart3,
   CalendarDays,
+  HardDrive,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
@@ -150,6 +151,7 @@ export const Sidebar: React.FC = () => {
             )}
             {renderNavButton('workbench', 'My Assigned Workbench', Wrench, 'text-orange-400', isDrawer)}
             {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-400', isDrawer)}
+            {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-400', isDrawer)}
           </div>
 
           <div className="space-y-1.5">
@@ -186,6 +188,7 @@ export const Sidebar: React.FC = () => {
             {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-400', isDrawer, activeTicketsCount)}
             {renderNavButton('workbench', 'My Active Workbench', Wrench, 'text-orange-400', isDrawer)}
             {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-400', isDrawer)}
+            {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-400', isDrawer)}
             {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
           </div>
 
@@ -212,6 +215,7 @@ export const Sidebar: React.FC = () => {
             {renderNavButton('reports', 'Standard Reports', BarChart3, 'text-amber-400', isDrawer)}
             {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-400', isDrawer, activeTicketsCount)}
             {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-400', isDrawer)}
+            {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-400', isDrawer)}
           </div>
 
           <div className="space-y-1.5">
@@ -258,6 +262,7 @@ export const Sidebar: React.FC = () => {
             {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-400', isDrawer, activeTicketsCount)}
             {renderNavButton('workbench', 'My Active Workbench', Wrench, 'text-orange-400', isDrawer)}
             {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-400', isDrawer)}
+            {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-400', isDrawer)}
             {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
           </div>
 

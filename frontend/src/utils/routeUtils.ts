@@ -43,6 +43,7 @@ export function resolvePathToView(pathname: string): AppRoute {
     'tickets',
     'workbench',
     'calendar',
+    'assets',
     'notes',
     'joblogs',
     'terminals',
