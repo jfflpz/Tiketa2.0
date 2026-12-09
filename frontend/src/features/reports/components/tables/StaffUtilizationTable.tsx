@@ -29,7 +29,7 @@ export const StaffUtilizationTable: React.FC<StaffUtilizationTableProps> = ({ da
               <td className="py-3 px-3 font-mono text-emerald-700 font-semibold align-middle text-right">{r.completed}</td>
               <td className="py-3 px-3 font-mono align-middle text-right">{r.pending}</td>
               <td className="py-3 px-3 font-mono font-semibold align-middle text-right">{r.totalHoursLogged.toFixed(1)} hrs</td>
-              <td className="py-3 px-3 font-mono align-middle text-right">{r.avgTimePerTask} hrs</td>
+              <td className="py-3 px-3 font-mono align-middle text-right">{r.avgTimePerTask != null ? `${r.avgTimePerTask} hrs` : '—'}</td>
               <td className="py-3 px-3 align-middle text-left">{r.primaryLocation}</td>
               <td className="py-3 px-3 font-medium text-ink-subtle align-middle text-left">{r.mostFrequentTask}</td>
             </tr>

@@ -27,10 +27,10 @@ export const TransitLagTable: React.FC<TransitLagTableProps> = ({ data }) => {
               <td className="py-3 px-3 font-bold text-ink align-middle text-left">{r.location}</td>
               <td className="py-3 px-3 font-mono align-middle text-left">{r.supportMode}</td>
               <td className="py-3 px-3 font-mono align-middle text-right">{r.completedTickets}</td>
-              <td className="py-3 px-3 font-mono font-semibold align-middle text-right">{r.meanLaborMins}m</td>
-              <td className="py-3 px-3 font-mono font-bold text-ink align-middle text-right">{r.meanTurnaroundDays}d</td>
-              <td className="py-3 px-3 font-mono font-bold text-emerald-700 align-middle text-right">{r.meanTransitLagDays}d</td>
-              <td className="py-3 px-3 font-mono text-ink-subtle align-middle text-right">{r.lagToLaborRatio}x</td>
+              <td className="py-3 px-3 font-mono font-semibold align-middle text-right">{r.meanLaborMins != null ? `${r.meanLaborMins}m` : '—'}</td>
+              <td className="py-3 px-3 font-mono font-bold text-ink align-middle text-right">{r.meanTurnaroundDays != null ? `${r.meanTurnaroundDays}d` : '—'}</td>
+              <td className="py-3 px-3 font-mono font-bold text-emerald-700 align-middle text-right">{r.meanTransitLagDays != null ? `${r.meanTransitLagDays}d` : '—'}</td>
+              <td className="py-3 px-3 font-mono text-ink-subtle align-middle text-right">{r.lagToLaborRatio != null ? `${r.lagToLaborRatio}x` : '—'}</td>
               <td className="py-3 px-3 text-ink-subtle font-medium align-middle text-left">{r.recommendedAction}</td>
             </tr>
           ))}

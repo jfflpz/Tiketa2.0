@@ -60,14 +60,14 @@ export const StandardizedReportsView: React.FC = () => {
 
   const rawRows = activeReportData || [];
 
-  const report1Data = useMemo(() => mapMonthlySlaRows(rawRows), [rawRows]);
-  const report2Data = useMemo(() => mapStaffUtilizationRows(rawRows), [rawRows]);
-  const report3Data = useMemo(() => mapDeptDemandRows(rawRows), [rawRows]);
-  const report4Data = useMemo(() => mapAgingBacklogRows(rawRows), [rawRows]);
-  const report5Data = useMemo(() => mapTransitLagRows(rawRows), [rawRows]);
-  const report6Data = useMemo(() => mapHardwareVulnerabilityRows(rawRows), [rawRows]);
-  const report7Data = useMemo(() => mapPmsComplianceRows(rawRows), [rawRows]);
-  const report8Data = useMemo(() => mapChronicRequestorRows(rawRows), [rawRows]);
+  const report1Data = useMemo(() => (activeReportId === 1 ? mapMonthlySlaRows(rawRows) : []), [activeReportId, rawRows]);
+  const report2Data = useMemo(() => (activeReportId === 2 ? mapStaffUtilizationRows(rawRows) : []), [activeReportId, rawRows]);
+  const report3Data = useMemo(() => (activeReportId === 3 ? mapDeptDemandRows(rawRows) : []), [activeReportId, rawRows]);
+  const report4Data = useMemo(() => (activeReportId === 4 ? mapAgingBacklogRows(rawRows) : []), [activeReportId, rawRows]);
+  const report5Data = useMemo(() => (activeReportId === 5 ? mapTransitLagRows(rawRows) : []), [activeReportId, rawRows]);
+  const report6Data = useMemo(() => (activeReportId === 6 ? mapHardwareVulnerabilityRows(rawRows) : []), [activeReportId, rawRows]);
+  const report7Data = useMemo(() => (activeReportId === 7 ? mapPmsComplianceRows(rawRows) : []), [activeReportId, rawRows]);
+  const report8Data = useMemo(() => (activeReportId === 8 ? mapChronicRequestorRows(rawRows) : []), [activeReportId, rawRows]);
 
   const handleExportCSV = () => {
     downloadReportCSVApi(currentSlug);
