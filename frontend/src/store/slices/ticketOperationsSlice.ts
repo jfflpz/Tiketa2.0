@@ -472,7 +472,7 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     );
   },
 
-  updateTicketMode: (ticketId, mode) => {
+  updateTicketMode: async (ticketId, mode) => {
     const target = findTargetTicket(get(), ticketId);
     if (!target) return;
     const sessionUser = get().currentUser;
@@ -481,17 +481,14 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
       get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner or supervisor/admin may update support mode.`, 'warning');
       return;
     }
-    set((state) =>
-      updateTicketInState(state, ticketId, (t) => ({
-        ...t,
-        mode,
-      }))
-    );
-    get().addToast(
-      'Support Mode Updated',
-      `${target?.ticketCode ?? 'Ticket'} set to ${mode === 'SITE' ? 'On-Site (SITE)' : 'Remote (REM)'}`,
-      'info'
-    );
+    const ok = await get().updateTicketStatusApi(ticketId, target.status, mode, target.taskCode);
+    if (ok) {
+      get().addToast(
+        'Support Mode Updated',
+        `${target.ticketCode} set to ${mode === 'SITE' ? 'On-Site (SITE)' : 'Remote (REM)'}`,
+        'info'
+      );
+    }
   },
 
   updateTicketTask: (ticketId, taskCode) => {
@@ -519,13 +516,15 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     get().updateTicketStatusApi(ticketId, target.status, target.mode, taskCode);
   },
 
-  updateTicketDescription: (ticketId, description) => {
+  updateTicketDescription: async (ticketId, description) => {
     const target = findTargetTicket(get(), ticketId);
     const sessionUser = get().currentUser;
     if (target && (target.assigned_tech_id || target.workedById) && !canEditTicket(sessionUser, target)) {
       get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner may update notes.`, 'warning');
       return;
     }
+    const prevDescription = target?.description;
+    const prevDiagnosis = target?.technicianDiagnosis;
     set((state) =>
       updateTicketInState(state, ticketId, (t) => ({
         ...t,
@@ -533,6 +532,21 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
         technicianDiagnosis: description,
       }))
     );
+    if (target && !target.id.startsWith('t-') && !target.id.startsWith('tracked-')) {
+      try {
+        await ticketsApi.updateServiceRecord(ticketId, { diagnosis: description });
+      } catch (err: unknown) {
+        set((state) =>
+          updateTicketInState(state, ticketId, (t) => ({
+            ...t,
+            description: prevDescription ?? t.description,
+            technicianDiagnosis: prevDiagnosis,
+          }))
+        );
+        get().addToast('Save Failed', extractApiErrorMessage(err, 'Failed to save job log notes'), 'warning');
+        return;
+      }
+    }
     get().addToast(
       'Job Log Notes Saved',
       'Technical symptoms & repair summary updated',

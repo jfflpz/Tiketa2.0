@@ -66,6 +66,9 @@ export interface TicketQueueSlice {
   invalidateHubSummaries: () => void;
 }
 
+let inspectTicketSeq = 0;
+let workbenchTicketSeq = 0;
+
 export const createTicketQueueSlice: AppSliceCreator<TicketQueueSlice> = (set, get) => ({
   tickets: [],
   selectedTicketId: null,
@@ -108,11 +111,12 @@ export const createTicketQueueSlice: AppSliceCreator<TicketQueueSlice> = (set, g
   fetchInspectedTicketApi: async (id: string) => {
     if (!get().currentUser) return null;
     const sessionAtStart = get().authSessionId;
+    const seq = ++inspectTicketSeq;
     set({ isInspectingTicket: true, inspectTicketError: null });
     try {
       if (!get().serverDictionaries) await get().fetchDictionaries();
       const row = await ticketsApi.getTicket(id);
-      if (get().authSessionId !== sessionAtStart || !get().currentUser) return null;
+      if (seq !== inspectTicketSeq || get().authSessionId !== sessionAtStart || !get().currentUser) return null;
       const itMembers = get().itTeamMembers;
       const dicts = get().serverDictionaries;
       const mapped = mapStaffTicket(
@@ -137,7 +141,7 @@ export const createTicketQueueSlice: AppSliceCreator<TicketQueueSlice> = (set, g
       }
       return mapped;
     } catch (err: unknown) {
-      if (get().authSessionId !== sessionAtStart || !get().currentUser) return null;
+      if (seq !== inspectTicketSeq || get().authSessionId !== sessionAtStart || !get().currentUser) return null;
       const msg = err instanceof Error ? err.message : 'Failed to load ticket details';
       if (get().selectedTicketId === id) {
         set({
@@ -185,11 +189,12 @@ export const createTicketQueueSlice: AppSliceCreator<TicketQueueSlice> = (set, g
 
   fetchWorkbenchTicketApi: async (id: string) => {
     const sessionAtStart = get().authSessionId;
+    const seq = ++workbenchTicketSeq;
     set({ isWorkbenchLoading: true, workbenchError: null });
     try {
       if (!get().serverDictionaries) await get().fetchDictionaries();
       const row = await ticketsApi.getTicket(id);
-      if (get().authSessionId !== sessionAtStart || !get().currentUser) return null;
+      if (seq !== workbenchTicketSeq || get().authSessionId !== sessionAtStart || !get().currentUser) return null;
       const itMembers = get().itTeamMembers;
       const dicts = get().serverDictionaries;
       const mapped = mapStaffTicket(
@@ -214,7 +219,7 @@ export const createTicketQueueSlice: AppSliceCreator<TicketQueueSlice> = (set, g
       }
       return mapped;
     } catch (err: unknown) {
-      if (get().authSessionId !== sessionAtStart || !get().currentUser) return null;
+      if (seq !== workbenchTicketSeq || get().authSessionId !== sessionAtStart || !get().currentUser) return null;
       const msg = err instanceof Error ? err.message : 'Failed to load ticket for workbench';
       if (get().activeWorkbenchTicketId === id) {
         set({
