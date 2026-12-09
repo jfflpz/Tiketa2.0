@@ -73,6 +73,8 @@ async def generate_unique_username(db: DB, full_name: str) -> str:
 @router.post("", status_code=201, response_model=AccountRequestOut)
 async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admin):
     """Admin proposes account creation or deactivation. Decisions reserved for Supervisor."""
+    admin_id = admin.id
+    admin_full_name = admin.full_name
     if body.request_type == "create":
         clean_email = str(body.email).strip().lower()
         existing_email_user = await db.scalar(
@@ -100,8 +102,6 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             loc = await db.get(Location, body.location_id)
 
         # Capture scalars before retry loop: db.rollback() expires ORM instances on AsyncSession
-        admin_id = admin.id
-        admin_full_name = admin.full_name
         loc_name = loc.name if loc else None
 
         max_attempts = 1 if body.username else 5
@@ -217,6 +217,7 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             )
 
         loc = await db.get(Location, target.location_id) if target.location_id else None
+        loc_name = loc.name if loc else None
 
         req = AccountRequest(
             request_type="deactivate",
@@ -226,7 +227,7 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             full_name=target.full_name,
             role=target.role,
             location_id=target.location_id,
-            requested_by_id=admin.id,
+            requested_by_id=admin_id,
             status="pending",
         )
         db.add(req)
