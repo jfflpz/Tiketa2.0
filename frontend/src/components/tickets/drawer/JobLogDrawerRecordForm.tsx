@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Edit2, Check, Pause, Play, Clock } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
-import { ticketsApi, assetsApi, type AssetOut } from '../../../api/client';
+import { ticketsApi, assetsApi, type AssetOut, type RiskLevel } from '../../../api/client';
 import { canEditTicket } from '../../../store/slices/ticketOperationsSlice';
 import type { Ticket, SupportMode, TicketStatus } from '../../../types/ticket';
 import type { TeamMember } from '../../../types/team';
@@ -94,6 +94,9 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   const [editServiceCost, setEditServiceCost] = useState(
     ticket.serviceCost != null ? String(ticket.serviceCost) : ''
   );
+  const [editResolvedRisk, setEditResolvedRisk] = useState<RiskLevel | ''>(
+    ticket.riskSource === 'override' && ticket.resolvedRisk ? ticket.resolvedRisk : ''
+  );
   const [companyAssets, setCompanyAssets] = useState<AssetOut[]>([]);
   const [isSavingInfo, setIsSavingInfo] = useState(false);
 
@@ -114,6 +117,9 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
     setEditRequestor(ticket.requestor === 'Unspecified' ? '' : ticket.requestor);
     setEditAssetId(ticket.assetId || '');
     setEditServiceCost(ticket.serviceCost != null ? String(ticket.serviceCost) : '');
+    setEditResolvedRisk(
+      ticket.riskSource === 'override' && ticket.resolvedRisk ? ticket.resolvedRisk : ''
+    );
     setEditDiagnosis(ticket.technicianDiagnosis || ticket.description || '');
     setIsEditingInfo(false);
     setIsEditingDiagnosis(false);
@@ -139,6 +145,10 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   const handleSaveInfo = async () => {
     setIsSavingInfo(true);
     try {
+      const initialOverride =
+        ticket.riskSource === 'override' && ticket.resolvedRisk ? ticket.resolvedRisk : '';
+      const riskChanged =
+        currentUser?.role !== 'intern' && editResolvedRisk !== initialOverride;
       await ticketsApi.updateServiceRecord(ticket.id, {
         company_id: editCompanyId || undefined,
         location_id: editLocationId || undefined,
@@ -146,6 +156,9 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
         requester_name: editRequestor.trim() || 'Unspecified',
         asset_id: editAssetId || null,
         service_cost: editServiceCost.trim() ? Number(editServiceCost) : null,
+        ...(riskChanged
+          ? { resolved_risk: editResolvedRisk ? editResolvedRisk : null }
+          : {}),
       });
       addToast('Record Updated', 'Terminal and requestor details updated successfully', 'success');
       setIsEditingInfo(false);
@@ -430,6 +443,34 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                   onChange={(e) => setEditServiceCost(e.target.value)}
                   className="px-2.5 py-1 bg-surface border border-line rounded-lg text-xs font-semibold text-ink focus:border-orange-500 focus:outline-none w-32 text-right font-mono"
                 />
+              )}
+            </div>
+
+            {/* Resolved Risk & Override */}
+            <div className="px-3.5 py-2 flex items-center justify-between gap-4 text-xs">
+              <span className="text-ink-subtle font-medium">Resolved Risk</span>
+              {!isEditingInfo || currentUser?.role === 'intern' ? (
+                <span className="font-semibold text-ink text-right">
+                  {ticket.resolvedRisk || ticket.priority}
+                  {ticket.riskSource && (
+                    <span className="ml-1.5 text-[10px] font-mono text-ink-subtle">
+                      ({ticket.riskSource})
+                    </span>
+                  )}
+                </span>
+              ) : (
+                <select
+                  aria-label="Risk Override"
+                  value={editResolvedRisk}
+                  onChange={(e) => setEditResolvedRisk(e.target.value as RiskLevel | '')}
+                  className="px-2 py-1 bg-surface border border-line rounded-lg text-xs font-semibold text-ink focus:border-orange-500 focus:outline-none"
+                >
+                  <option value="">Use Category Default</option>
+                  <option value="Low">Low (Override)</option>
+                  <option value="Medium">Medium (Override)</option>
+                  <option value="High">High (Override)</option>
+                  <option value="Critical">Critical (Override)</option>
+                </select>
               )}
             </div>
           </div>

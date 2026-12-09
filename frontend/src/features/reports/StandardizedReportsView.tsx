@@ -27,6 +27,7 @@ import { HardwareVulnerabilityTable } from './components/tables/HardwareVulnerab
 import { PmsComplianceTable } from './components/tables/PmsComplianceTable';
 import { ChronicRequestorDrilldownSection } from './components/tables/ChronicRequestorDrilldownSection';
 import { AssetServiceAgeReportSection } from './components/tables/AssetServiceAgeReportSection';
+import { ClassificationRiskReportSection } from './components/tables/ClassificationRiskReportSection';
 import { ExportPptxModal } from './components/ExportPptxModal';
 import { ExecutiveSummaryKpiCards } from '../analytics/components/ExecutiveSummaryKpiCards';
 import { formatPeriodDisplay } from './export/pmsDateValidation';
@@ -44,7 +45,7 @@ export const StandardizedReportsView: React.FC = () => {
   const reportFilters = useAppStore((state) => state.reportFilters);
 
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
-  const [reportSectionMode, setReportSectionMode] = useState<'standard' | 'asset_age'>('standard');
+  const [reportSectionMode, setReportSectionMode] = useState<'standard' | 'asset_age' | 'classification_risk'>('standard');
 
   const activeTabMeta = REPORT_TABS.find((t) => t.id === activeReportId) || REPORT_TABS[0];
   const currentSlug = REPORT_SLUGS[activeReportId] || 'monthly-sla';
@@ -144,10 +145,23 @@ export const StandardizedReportsView: React.FC = () => {
         >
           Asset Service-Age &amp; Cost
         </button>
+        <button
+          type="button"
+          onClick={() => setReportSectionMode('classification_risk')}
+          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+            reportSectionMode === 'classification_risk'
+              ? 'bg-zinc-900 text-white'
+              : 'text-ink-subtle hover:text-ink'
+          }`}
+        >
+          Classification &amp; Risk
+        </button>
       </div>
 
       {reportSectionMode === 'asset_age' ? (
         <AssetServiceAgeReportSection filters={reportFilters} />
+      ) : reportSectionMode === 'classification_risk' ? (
+        <ClassificationRiskReportSection filters={reportFilters} />
       ) : (
         <>
 

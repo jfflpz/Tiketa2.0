@@ -16,6 +16,7 @@ import {
   Compass,
 } from 'lucide-react';
 import type { TaskCategoryCode } from '../../../types/ticket';
+import { categoriesApi, type CategoryTreeNodeOut } from '../../../api/client';
 import {
   formatRemainingTime,
   type LocationObservationState,
@@ -121,6 +122,30 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
   onSubmit,
 }) => {
   const isCooldown = cooldownSeconds > 0;
+  const [publicTree, setPublicTree] = React.useState<CategoryTreeNodeOut[]>([]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    categoriesApi
+      .listPublic()
+      .then((nodes) => {
+        if (!cancelled && Array.isArray(nodes)) setPublicTree(nodes);
+      })
+      .catch(() => {
+        // Fallback silently to static ISSUE_OPTIONS when offline/unmocked
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const activeParentNode = React.useMemo(
+    () =>
+      publicTree.find(
+        (p) => p.code === selectedTask || p.children.some((c) => c.code === selectedTask)
+      ) || null,
+    [publicTree, selectedTask]
+  );
 
   const renderIcon = (name: string) => {
     switch (name) {
@@ -435,6 +460,43 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
             </p>
           )}
         </div>
+
+        {activeParentNode && activeParentNode.children.length > 0 && (
+          <div className="pt-2 border-t border-line/60 space-y-2">
+            <span className="block text-[11px] font-semibold text-ink-subtle">
+              Specific Subcategory (Optional)
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!isMatched}
+                onClick={() => onSelectTask(activeParentNode.code as TaskCategoryCode)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                  selectedTask === activeParentNode.code
+                    ? 'bg-zinc-900 text-white border-zinc-900'
+                    : 'bg-canvas text-ink border-line hover:border-zinc-300'
+                }`}
+              >
+                General ({activeParentNode.name})
+              </button>
+              {activeParentNode.children.map((sub) => (
+                <button
+                  key={sub.code}
+                  type="button"
+                  disabled={!isMatched}
+                  onClick={() => onSelectTask(sub.code as TaskCategoryCode)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                    selectedTask === sub.code
+                      ? 'bg-zinc-900 text-white border-zinc-900'
+                      : 'bg-canvas text-ink border-line hover:border-zinc-300'
+                  }`}
+                >
+                  {sub.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Step 2: 6 Visual Issue Buttons */}
@@ -459,7 +521,13 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {ISSUE_OPTIONS.map((item) => {
-            const isSelected = selectedTask === item.code;
+            const isSelected =
+              selectedTask === item.code ||
+              Boolean(
+                publicTree
+                  .find((p) => p.code === item.code)
+                  ?.children.some((c) => c.code === selectedTask)
+              );
             return (
               <button
                 key={item.code}
@@ -498,6 +566,43 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
             );
           })}
         </div>
+
+        {activeParentNode && activeParentNode.children.length > 0 && (
+          <div className="pt-2 border-t border-line/60 space-y-2">
+            <span className="block text-[11px] font-semibold text-ink-subtle">
+              Specific Subcategory (Optional)
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!isMatched}
+                onClick={() => onSelectTask(activeParentNode.code as TaskCategoryCode)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                  selectedTask === activeParentNode.code
+                    ? 'bg-zinc-900 text-white border-zinc-900'
+                    : 'bg-canvas text-ink border-line hover:border-zinc-300'
+                }`}
+              >
+                General ({activeParentNode.name})
+              </button>
+              {activeParentNode.children.map((sub) => (
+                <button
+                  key={sub.code}
+                  type="button"
+                  disabled={!isMatched}
+                  onClick={() => onSelectTask(sub.code as TaskCategoryCode)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                    selectedTask === sub.code
+                      ? 'bg-zinc-900 text-white border-zinc-900'
+                      : 'bg-canvas text-ink border-line hover:border-zinc-300'
+                  }`}
+                >
+                  {sub.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Step 3: Optional Extra Description & Submit Button */}

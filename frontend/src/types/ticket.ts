@@ -143,6 +143,11 @@ export interface Ticket {
   scheduledDate?: string | null;
   assetId?: string | null;
   serviceCost?: number | null;
+  parentCategoryCode?: string | null;
+  resolvedRisk?: 'Low' | 'Medium' | 'High' | 'Critical' | null;
+  riskSource?: 'explicit' | 'inherited' | 'missing' | 'override' | null;
+  riskOverriddenById?: string | null;
+  riskOverriddenAt?: string | null;
   requesterId?: string | null;
   reporterEmployeeId?: string | null;
   reporterName?: string | null;
