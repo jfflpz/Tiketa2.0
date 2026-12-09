@@ -104,7 +104,7 @@ export const Sidebar: React.FC = () => {
             setMobileSidebarOpen(false);
           }
         }}
-        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all press-fx ${
+        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all duration-150 press-fx ${
           isActive
             ? 'bg-gradient-to-r from-orange-500 to-orange-600 text-white font-semibold shadow-md shadow-orange-950/40'
             : 'text-zinc-400 hover:text-white hover:bg-white/5 font-medium'
@@ -238,53 +238,37 @@ export const Sidebar: React.FC = () => {
         <>
           <div className="space-y-1.5">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
-                MY DASHBOARD
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                OPERATIONS
               </div>
             )}
             {renderNavButton('overview', 'Personal KPIs', Home, 'text-orange-400', isDrawer)}
+            {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-400', isDrawer, activeTicketsCount)}
+            {renderNavButton('workbench', 'My Active Workbench', Wrench, 'text-orange-400', isDrawer)}
+            {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-400', isDrawer)}
           </div>
 
           <div className="space-y-1.5">
             {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
-                EXECUTIVE REPORTS
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                INVENTORY &amp; KNOWLEDGE
+              </div>
+            )}
+            {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-400', isDrawer)}
+            {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
+            {renderNavButton('notes', 'Saved Repair Notes', BookOpen, 'text-amber-400', isDrawer)}
+          </div>
+
+          <div className="space-y-1.5">
+            {(isDrawer || !sidebarCollapsed) && (
+              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-400">
+                REPORTS &amp; GOVERNANCE
               </div>
             )}
             {renderNavButton('reports', 'Standard Reports', BarChart3, 'text-amber-400', isDrawer)}
             {renderNavButton('joblogs', 'Job Logs', FileSpreadsheet, 'text-emerald-400', isDrawer)}
-          </div>
-
-          <div className="space-y-1.5">
-            {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
-                OPERATIONS &amp; QUEUE TRIAGE
-              </div>
-            )}
-            {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-400', isDrawer, activeTicketsCount)}
-            {renderNavButton('workbench', 'My Active Workbench', Wrench, 'text-orange-400', isDrawer)}
-            {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-400', isDrawer)}
-            {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-400', isDrawer)}
-            {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
-          </div>
-
-          <div className="space-y-1.5">
-            {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
-                STAFF GOVERNANCE
-              </div>
-            )}
             {renderNavButton('team', 'IT Team & Accounts', Users, 'text-emerald-400', isDrawer)}
             {renderNavButton('categories', 'Category Catalog', Tags, 'text-amber-400', isDrawer)}
-          </div>
-
-          <div className="space-y-1.5">
-            {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
-                KNOWLEDGE BASE
-              </div>
-            )}
-            {renderNavButton('notes', 'Saved Repair Notes', BookOpen, 'text-amber-400', isDrawer)}
           </div>
         </>
       )}

@@ -39,6 +39,15 @@ export const CategoryCatalogView: React.FC = () => {
   // Create / Edit modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<CategoryOut | null>(null);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isModalOpen]);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [parentCode, setParentCode] = useState('');
@@ -344,7 +353,7 @@ export const CategoryCatalogView: React.FC = () => {
 
       {/* Create / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fade-in">
           <form
             onSubmit={handleSave}
             className="bg-surface border border-line rounded-3xl p-5 w-full max-w-md shadow-xl space-y-3"

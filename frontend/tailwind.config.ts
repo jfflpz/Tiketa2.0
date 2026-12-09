@@ -8,18 +8,18 @@ export default {
   theme: {
     extend: {
       colors: {
-        canvas: "#F7F8FA",
+        canvas: "#F1F4F8",
         surface: "#FFFFFF",
         line: {
-          DEFAULT: "#ECEEF2",
-          dark: "#DCDFE5",
-          subtle: "#F3F4F6",
+          DEFAULT: "#DFE4EC",
+          dark: "#D1D8E4",
+          subtle: "#EAEFF5",
         },
         ink: {
           DEFAULT: "#111827",
           muted: "#374151",
-          subtle: "#6B7280",
-          faint: "#9CA3AF",
+          subtle: "#4B5563",
+          faint: "#6B7280",
         },
         brand: {
           DEFAULT: "#13784F",

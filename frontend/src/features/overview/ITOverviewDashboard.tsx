@@ -436,10 +436,10 @@ export const ITOverviewDashboard: React.FC = () => {
           <div className="xl:col-span-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 h-full">
               {/* Personal KPI 1: My Resolved Tickets */}
-              <div className="bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card flex flex-col justify-between space-y-3">
+              <div className="bg-white border border-line rounded-2xl p-5 shadow-card flex flex-col justify-between space-y-3">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-xs font-medium text-zinc-400">
+                    <p className="text-xs font-semibold text-ink-subtle">
                       My Resolved Tickets ({currentMonthName})
                     </p>
                     <h3 className="text-2xl font-extrabold text-ink mt-1 tabular-nums">
@@ -461,7 +461,7 @@ export const ITOverviewDashboard: React.FC = () => {
                           </linearGradient>
                         </defs>
                         {/* Ground Zero Baseline */}
-                        <line x1="2" y1="28" x2="98" y2="28" stroke="#E2E8F0" strokeWidth="1" strokeDasharray="2 2" />
+                        <line x1="2" y1="28" x2="98" y2="28" stroke="#D1D8E4" strokeWidth="1" strokeDasharray="2 2" />
                         {/* Midline Target Guideline */}
                         <line x1="2" y1="14" x2="98" y2="14" stroke="#FDBA74" strokeWidth="1" strokeDasharray="3 3" opacity={0.65} />
                         {myResolvedCount > 0 ? (
@@ -483,30 +483,30 @@ export const ITOverviewDashboard: React.FC = () => {
                             <circle cx="98" cy="12" r="2.8" fill="#F97316" stroke="#FFFFFF" strokeWidth="1.5" />
                           </>
                         ) : (
-                          <circle cx="98" cy="28" r="2.5" fill="#CBD5E1" />
+                          <circle cx="98" cy="28" r="2.5" fill="#94A3B8" />
                         )}
                       </svg>
                     </div>
                     <div className="text-right">
-                      <span className={`text-xs font-bold ${momResolution.hasData ? (momResolution.isPositive ? 'text-emerald-600' : 'text-zinc-500') : 'text-zinc-400'}`}>
+                      <span className={`text-xs font-bold ${momResolution.hasData ? (momResolution.isPositive ? 'text-emerald-600' : 'text-ink-subtle') : 'text-ink-faint'}`}>
                         {momResolution.label}
                       </span>
-                      <p className="text-[11px] text-zinc-400">personal output</p>
+                      <p className="text-[11px] text-ink-subtle">personal output</p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between text-[9px] text-zinc-400 font-mono pt-1 px-0.5 border-t border-zinc-100">
+                  <div className="flex items-center justify-between text-[9px] text-ink-faint font-mono pt-1 px-0.5 border-t border-line-subtle">
                     <span>W1</span>
-                    <span className="text-orange-500 font-sans font-semibold">Tgt 40+</span>
+                    <span className="text-orange-600 font-sans font-semibold">Tgt 40+</span>
                     <span>W4</span>
                   </div>
                 </div>
               </div>
 
               {/* Personal KPI 2: My Active Repairs */}
-              <div className="bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card flex flex-col justify-between space-y-3">
+              <div className="bg-white border border-line rounded-2xl p-5 shadow-card flex flex-col justify-between space-y-3">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-xs font-medium text-zinc-400">
+                    <p className="text-xs font-semibold text-ink-subtle">
                       My Active Bench Repairs
                     </p>
                     <h3 className="text-2xl font-extrabold text-ink mt-1 tabular-nums">
@@ -528,7 +528,7 @@ export const ITOverviewDashboard: React.FC = () => {
                           </linearGradient>
                         </defs>
                         {/* Ground Zero Baseline */}
-                        <line x1="2" y1="28" x2="98" y2="28" stroke="#E2E8F0" strokeWidth="1" strokeDasharray="2 2" />
+                        <line x1="2" y1="28" x2="98" y2="28" stroke="#D1D8E4" strokeWidth="1" strokeDasharray="2 2" />
                         {/* Safe Capacity Guideline */}
                         <line x1="2" y1="12" x2="98" y2="12" stroke="#FDBA74" strokeWidth="1" strokeDasharray="3 3" opacity={0.65} />
                         {myActiveRepairs.length > 0 ? (
@@ -550,18 +550,18 @@ export const ITOverviewDashboard: React.FC = () => {
                             <circle cx="98" cy="8" r="2.8" fill="#EA580C" stroke="#FFFFFF" strokeWidth="1.5" />
                           </>
                         ) : (
-                          <circle cx="98" cy="28" r="2.5" fill="#CBD5E1" />
+                          <circle cx="98" cy="28" r="2.5" fill="#94A3B8" />
                         )}
                       </svg>
                     </div>
                     <div className="text-right">
-                      <span className="text-xs font-bold text-orange-600">
+                      <span className="text-xs font-bold text-orange-600 tabular-nums">
                         {openPoolCount} in open pool
                       </span>
-                      <p className="text-[11px] text-zinc-400">ready to claim</p>
+                      <p className="text-[11px] text-ink-subtle">ready to claim</p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between text-[9px] text-zinc-400 font-mono pt-1 px-0.5 border-t border-zinc-100">
+                  <div className="flex items-center justify-between text-[9px] text-ink-faint font-mono pt-1 px-0.5 border-t border-line-subtle">
                     <span>W1</span>
                     <span className="text-orange-600 font-sans font-semibold">Cap ≤ 5</span>
                     <span>W4</span>
@@ -570,10 +570,10 @@ export const ITOverviewDashboard: React.FC = () => {
               </div>
 
               {/* Personal KPI 3: My Mean Time To Resolve (MTTR) */}
-              <div className="bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card flex flex-col justify-between space-y-3">
+              <div className="bg-white border border-line rounded-2xl p-5 shadow-card flex flex-col justify-between space-y-3">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-xs font-medium text-zinc-400">
+                    <p className="text-xs font-semibold text-ink-subtle">
                       My Avg. Repair Speed
                     </p>
                     <h3 className="text-2xl font-extrabold text-ink mt-1 tabular-nums">
@@ -581,7 +581,7 @@ export const ITOverviewDashboard: React.FC = () => {
                     </h3>
                   </div>
                   <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-                    speedMetric.hasData ? 'bg-emerald-50 text-emerald-600 border border-emerald-200/60' : 'bg-zinc-50 text-zinc-400 border border-zinc-200/60'
+                    speedMetric.hasData ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80' : 'bg-canvas text-ink-faint border border-line'
                   }`}>
                     <span className="font-mono text-xs font-extrabold">
                       {speedMetric.hasData ? '#11' : '—'}
@@ -599,7 +599,7 @@ export const ITOverviewDashboard: React.FC = () => {
                           </linearGradient>
                         </defs>
                         {/* Ground Zero Baseline */}
-                        <line x1="2" y1="28" x2="98" y2="28" stroke="#E2E8F0" strokeWidth="1" strokeDasharray="2 2" />
+                        <line x1="2" y1="28" x2="98" y2="28" stroke="#D1D8E4" strokeWidth="1" strokeDasharray="2 2" />
                         {/* SLA Target Guideline: 45m */}
                         <line x1="2" y1="16" x2="98" y2="16" stroke="#6EE7B7" strokeWidth="1" strokeDasharray="3 3" opacity={0.8} />
                         {speedMetric.hasData ? (
@@ -621,18 +621,18 @@ export const ITOverviewDashboard: React.FC = () => {
                             <circle cx="98" cy="10" r="2.8" fill="#10B981" stroke="#FFFFFF" strokeWidth="1.5" />
                           </>
                         ) : (
-                          <circle cx="98" cy="28" r="2.5" fill="#CBD5E1" />
+                          <circle cx="98" cy="28" r="2.5" fill="#94A3B8" />
                         )}
                       </svg>
                     </div>
                     <div className="text-right">
-                      <span className={`text-xs font-bold ${speedMetric.hasData ? 'text-emerald-600' : 'text-zinc-400'}`}>
+                      <span className={`text-xs font-bold ${speedMetric.hasData ? 'text-emerald-600' : 'text-ink-faint'}`}>
                         {speedMetric.label}
                       </span>
-                      <p className="text-[11px] text-zinc-400">{speedMetric.sub}</p>
+                      <p className="text-[11px] text-ink-subtle">{speedMetric.sub}</p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between text-[9px] text-zinc-400 font-mono pt-1 px-0.5 border-t border-zinc-100">
+                  <div className="flex items-center justify-between text-[9px] text-ink-faint font-mono pt-1 px-0.5 border-t border-line-subtle">
                     <span>W1</span>
                     <span className="text-emerald-600 font-sans font-semibold">Target 45m</span>
                     <span>W4</span>
@@ -641,10 +641,10 @@ export const ITOverviewDashboard: React.FC = () => {
               </div>
 
               {/* Personal KPI 4: My Employee Satisfaction */}
-              <div className="bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card flex flex-col justify-between space-y-3">
+              <div className="bg-white border border-line rounded-2xl p-5 shadow-card flex flex-col justify-between space-y-3">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-xs font-medium text-zinc-400">
+                    <p className="text-xs font-semibold text-ink-subtle">
                       Employee Sign-Off Rate
                     </p>
                     <h3 className="text-2xl font-extrabold text-ink mt-1 tabular-nums">
@@ -652,7 +652,7 @@ export const ITOverviewDashboard: React.FC = () => {
                     </h3>
                   </div>
                   <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-                    signOffMetric.hasData ? 'bg-sky-50 text-sky-600 border border-sky-200/60' : 'bg-zinc-50 text-zinc-400 border border-zinc-200/60'
+                    signOffMetric.hasData ? 'bg-sky-50 text-sky-700 border border-sky-200/80' : 'bg-canvas text-ink-faint border border-line'
                   }`}>
                     <span className="font-mono text-xs font-extrabold">
                       {signOffMetric.hasData ? '#13' : '—'}
@@ -670,7 +670,7 @@ export const ITOverviewDashboard: React.FC = () => {
                           </linearGradient>
                         </defs>
                         {/* Ground Zero Baseline */}
-                        <line x1="2" y1="28" x2="98" y2="28" stroke="#E2E8F0" strokeWidth="1" strokeDasharray="2 2" />
+                        <line x1="2" y1="28" x2="98" y2="28" stroke="#D1D8E4" strokeWidth="1" strokeDasharray="2 2" />
                         {/* 95% Quality Threshold Guideline */}
                         <line x1="2" y1="12" x2="98" y2="12" stroke="#7DD3FC" strokeWidth="1" strokeDasharray="3 3" opacity={0.8} />
                         {signOffMetric.hasData ? (
@@ -692,18 +692,18 @@ export const ITOverviewDashboard: React.FC = () => {
                             <circle cx="98" cy="6" r="2.8" fill="#0284C7" stroke="#FFFFFF" strokeWidth="1.5" />
                           </>
                         ) : (
-                          <circle cx="98" cy="28" r="2.5" fill="#CBD5E1" />
+                          <circle cx="98" cy="28" r="2.5" fill="#94A3B8" />
                         )}
                       </svg>
                     </div>
                     <div className="text-right">
-                      <span className={`text-xs font-bold ${signOffMetric.hasData ? 'text-sky-600' : 'text-zinc-400'}`}>
+                      <span className={`text-xs font-bold ${signOffMetric.hasData ? 'text-sky-600' : 'text-ink-faint'}`}>
                         {signOffMetric.label}
                       </span>
-                      <p className="text-[11px] text-zinc-400">{signOffMetric.sub}</p>
+                      <p className="text-[11px] text-ink-subtle">{signOffMetric.sub}</p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between text-[9px] text-zinc-400 font-mono pt-1 px-0.5 border-t border-zinc-100">
+                  <div className="flex items-center justify-between text-[9px] text-ink-faint font-mono pt-1 px-0.5 border-t border-line-subtle">
                     <span>W1</span>
                     <span className="text-sky-600 font-sans font-semibold">SLA 95%</span>
                     <span>W4</span>
@@ -715,7 +715,7 @@ export const ITOverviewDashboard: React.FC = () => {
 
           {/* RIGHT: Support Mode Donut Chart */}
           <div className="xl:col-span-3">
-            <div className="bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card flex flex-col justify-between h-full space-y-4">
+            <div className="bg-white border border-line rounded-2xl p-5 shadow-card flex flex-col justify-between h-full space-y-4">
               <div className="flex items-center gap-2">
                 <span className="w-1 h-4 rounded-full bg-orange-500" />
                 <h3 className="text-sm font-bold text-ink">My Support Mode (#02)</h3>
@@ -750,12 +750,12 @@ export const ITOverviewDashboard: React.FC = () => {
                   <span className="text-xl font-extrabold text-ink tabular-nums">
                     {modeCounts.total}
                   </span>
-                  <span className="text-[10px] text-zinc-400">Total Logged</span>
+                  <span className="text-[10px] font-medium text-ink-subtle">Total Logged</span>
                 </div>
               </div>
 
               {/* Donut Legend */}
-              <div className="space-y-2 pt-1 border-t border-[#ECEEF2]">
+              <div className="space-y-2 pt-1 border-t border-line">
                 {dynamicModeDonutData.map((item, idx) => (
                   <div key={idx} className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
@@ -763,7 +763,7 @@ export const ITOverviewDashboard: React.FC = () => {
                         className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: item.color }}
                       />
-                      <span className="text-zinc-600 font-medium">{item.name}</span>
+                      <span className="text-ink-muted font-medium">{item.name}</span>
                     </div>
                     <span className="font-bold text-ink tabular-nums">
                       {item.value} ({modeCounts.total > 0 ? Math.round((item.value / modeCounts.total) * 100) : 0}%)
@@ -779,7 +779,7 @@ export const ITOverviewDashboard: React.FC = () => {
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
           {/* Area Chart: My Personal Monthly Ticket Output (Expanded Full Width) */}
           <div className="col-span-12 xl:col-span-12">
-            <div className="bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card flex flex-col justify-between h-full space-y-4">
+            <div className="bg-white border border-line rounded-2xl p-5 shadow-card flex flex-col justify-between h-full space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <span className="w-1 h-4 rounded-full bg-orange-500" />
@@ -787,7 +787,7 @@ export const ITOverviewDashboard: React.FC = () => {
                     <h3 className="text-sm font-bold text-ink">
                       My Monthly Output Trend (2026)
                     </h3>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="text-[11px] text-ink-subtle">
                       Resolved terminal tickets split between Remote AnyDesk and On-Site
                     </p>
                   </div>
@@ -805,12 +805,12 @@ export const ITOverviewDashboard: React.FC = () => {
               </div>
 
               {totalResolvedInYear === 0 ? (
-                <div className="h-60 w-full flex flex-col items-center justify-center text-center p-6 bg-zinc-50/50 rounded-xl border border-dashed border-zinc-200">
-                  <Inbox className="w-8 h-8 text-zinc-300 mb-2" />
-                  <p className="text-xs font-semibold text-zinc-600">
+                <div className="h-60 w-full flex flex-col items-center justify-center text-center p-6 bg-canvas/70 rounded-xl border border-dashed border-line-dark">
+                  <Inbox className="w-8 h-8 text-ink-faint mb-2" />
+                  <p className="text-xs font-semibold text-ink-muted">
                     No ticket resolution activity recorded for 2026
                   </p>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                  <p className="text-[11px] text-ink-subtle mt-0.5">
                     Resolved Remote and On-Site tickets will appear in this trend breakdown.
                   </p>
                 </div>
@@ -834,18 +834,18 @@ export const ITOverviewDashboard: React.FC = () => {
                       <CartesianGrid
                         strokeDasharray="3 3"
                         vertical={false}
-                        stroke="#F4F6F9"
+                        stroke="#DFE4EC"
                       />
                       <XAxis
                         dataKey="month"
                         tickLine={false}
                         axisLine={false}
-                        tick={{ fontSize: 11, fill: '#71717A' }}
+                        tick={{ fontSize: 11, fill: '#4B5563' }}
                       />
                       <YAxis
                         tickLine={false}
                         axisLine={false}
-                        tick={{ fontSize: 11, fill: '#71717A' }}
+                        tick={{ fontSize: 11, fill: '#4B5563' }}
                         allowDecimals={false}
                       />
                       <Tooltip
@@ -882,8 +882,8 @@ export const ITOverviewDashboard: React.FC = () => {
 
           {/* RIGHT: Saved Repair Notes & Quick Guides Card */}
           <div className="col-span-12 xl:col-span-12">
-            <div className="bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card flex flex-col justify-between h-full space-y-3.5">
-              <div className="flex items-center justify-between pb-2 border-b border-[#ECEEF2]">
+            <div className="bg-white border border-line rounded-2xl p-5 shadow-card flex flex-col justify-between h-full space-y-3.5">
+              <div className="flex items-center justify-between pb-2 border-b border-line">
                 <div className="flex items-center gap-2">
                   <BookOpen className="w-4 h-4 text-orange-500" />
                   <h3 className="text-sm font-bold text-ink">
@@ -903,8 +903,8 @@ export const ITOverviewDashboard: React.FC = () => {
               {/* Note items preview (showing top 2 for perfect row alignment) */}
               <div className="space-y-2.5">
                 {savedRepairNotes.length === 0 ? (
-                  <div className="text-center py-6 text-zinc-400 space-y-1">
-                    <BookOpen className="w-6 h-6 mx-auto text-zinc-300" />
+                  <div className="text-center py-6 text-ink-subtle space-y-1">
+                    <BookOpen className="w-6 h-6 mx-auto text-ink-faint" />
                     <p className="text-xs">No saved repair notes yet</p>
                   </div>
                 ) : (
@@ -912,20 +912,20 @@ export const ITOverviewDashboard: React.FC = () => {
                     <div
                       key={note.id}
                       onClick={() => setActiveView('notes')}
-                      className="p-3 rounded-xl bg-[#F4F6F9] hover:bg-orange-50/60 border border-[#ECEEF2] hover:border-orange-200 cursor-pointer transition-all space-y-1.5 group"
+                      className="p-3 rounded-xl bg-canvas hover:bg-orange-50/70 border border-line hover:border-orange-200 cursor-pointer transition-all duration-150 space-y-1.5 group"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-zinc-200 text-zinc-700">
+                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-line-dark text-ink-muted">
                           {note.taskCode}
                         </span>
-                        <span className="text-[10px] text-zinc-400 font-medium">
+                        <span className="text-[10px] text-ink-subtle font-medium tabular-nums">
                           {note.checklistSteps.length} SOP steps
                         </span>
                       </div>
                       <h4 className="text-xs font-bold text-ink group-hover:text-orange-600 transition-colors line-clamp-1">
                         {note.title}
                       </h4>
-                      <p className="text-[11px] text-zinc-500 line-clamp-2 leading-relaxed">
+                      <p className="text-[11px] text-ink-subtle line-clamp-2 leading-relaxed">
                         {note.symptomAndFixNote}
                       </p>
                     </div>
@@ -938,11 +938,11 @@ export const ITOverviewDashboard: React.FC = () => {
                   type="button"
                   disabled={isFetchingQueue}
                   onClick={() => fetchQueueApi()}
-                  className="px-3 py-2 rounded-xl bg-[#F4F6F9] hover:bg-zinc-100 text-ink border border-[#ECEEF2] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors press-fx"
+                  className="px-3 py-2 rounded-xl bg-canvas hover:bg-line-subtle text-ink border border-line text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-150 press-fx"
                   title="Refresh queue and stats"
                 >
                   <RefreshCw
-                    className={`w-3.5 h-3.5 text-zinc-500 ${
+                    className={`w-3.5 h-3.5 text-ink-subtle ${
                       isFetchingQueue ? 'animate-spin text-orange-500' : ''
                     }`}
                   />

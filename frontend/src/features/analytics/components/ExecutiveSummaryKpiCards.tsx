@@ -107,7 +107,7 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
           </p>
         </div>
         <div className="mt-3 pt-2.5 border-t border-line/60 flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-zinc-500">
+          <span className="text-[11px] font-semibold text-ink-subtle">
             Staff Productivity
           </span>
           <span className="text-[11px] font-bold text-orange-600 group-hover:translate-x-0.5 transition-transform">
@@ -153,7 +153,7 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
           </p>
         </div>
         <div className="mt-3 pt-2.5 border-t border-line/60 flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-zinc-500">
+          <span className="text-[11px] font-semibold text-ink-subtle">
             Aging Exceptions
           </span>
           <span className="text-[11px] font-bold text-orange-600 group-hover:translate-x-0.5 transition-transform">
