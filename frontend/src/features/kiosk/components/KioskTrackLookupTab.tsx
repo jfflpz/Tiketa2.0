@@ -57,21 +57,21 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
   const [error, setError] = useState<string | null>(null);
   const [activeTicket, setActiveTicket] = useState<Ticket | null>(null);
   const [copied, setCopied] = useState(false);
+  const lastAutoFetchedCodeRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    if (initialCode && !activeTicket) {
-      const clean = initialCode.trim().toUpperCase();
-      if (!clean) return;
-      setIsLoading(true);
-      trackTicketApi(clean)
-        .then((ticket) => {
-          if (ticket) setActiveTicket(ticket);
-          else setError(`Ticket "${clean}" was not found on the server.`);
-        })
-        .catch(() => setError('Unable to reach central IT server.'))
-        .finally(() => setIsLoading(false));
-    }
-  }, [initialCode, trackTicketApi, activeTicket]);
+    const clean = (initialCode || '').trim().toUpperCase();
+    if (!clean || lastAutoFetchedCodeRef.current === clean) return;
+    lastAutoFetchedCodeRef.current = clean;
+    setIsLoading(true);
+    trackTicketApi(clean)
+      .then((ticket) => {
+        if (ticket) setActiveTicket(ticket);
+        else setError(`Ticket "${clean}" was not found on the server.`);
+      })
+      .catch(() => setError('Unable to reach central IT server.'))
+      .finally(() => setIsLoading(false));
+  }, [initialCode, trackTicketApi]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

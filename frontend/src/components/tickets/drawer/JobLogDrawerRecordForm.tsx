@@ -40,6 +40,8 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   const updateTicketMode = useAppStore((state) => state.updateTicketMode);
   const reopenTicket = useAppStore((state) => state.reopenTicket);
   const confirmClosure = useAppStore((state) => state.confirmClosure);
+  const fetchQueueApi = useAppStore((state) => state.fetchQueueApi);
+  const fetchInspectedTicketApi = useAppStore((state) => state.fetchInspectedTicketApi);
 
   const [isTogglingPause, setIsTogglingPause] = useState(false);
   const [pauseError, setPauseError] = useState<string | null>(null);
@@ -162,7 +164,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
       });
       addToast('Record Updated', 'Terminal and requestor details updated successfully', 'success');
       setIsEditingInfo(false);
-      window.location.reload();
+      await Promise.all([fetchQueueApi(), fetchInspectedTicketApi(ticket.id)]);
     } catch (err) {
       addToast('Update Failed', err instanceof Error ? err.message : 'Failed to save record info', 'warning');
     } finally {
@@ -178,7 +180,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
       });
       addToast('Record Updated', 'Diagnosis & resolution updated successfully', 'success');
       setIsEditingDiagnosis(false);
-      window.location.reload();
+      await Promise.all([fetchQueueApi(), fetchInspectedTicketApi(ticket.id)]);
     } catch (err) {
       addToast('Update Failed', err instanceof Error ? err.message : 'Failed to update diagnosis', 'warning');
     } finally {

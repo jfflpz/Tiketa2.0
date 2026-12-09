@@ -387,7 +387,11 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
                         pattern="[0-9]{1,50}"
                         maxLength={50}
                         value={actualRequesterEmployeeId}
-                        onChange={(e) => onActualRequesterEmployeeIdChange(e.target.value)}
+                        onChange={(e) =>
+                          onActualRequesterEmployeeIdChange?.(
+                            e.target.value.replace(/\D/g, '').slice(0, 50)
+                          )
+                        }
                         placeholder="Enter affected employee ID (e.g. 2099)"
                         className="w-full px-3 py-2 bg-canvas border border-line rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
                       />
@@ -460,43 +464,6 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
             </p>
           )}
         </div>
-
-        {activeParentNode && activeParentNode.children.length > 0 && (
-          <div className="pt-2 border-t border-line/60 space-y-2">
-            <span className="block text-[11px] font-semibold text-ink-subtle">
-              Specific Subcategory (Optional)
-            </span>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={!isMatched}
-                onClick={() => onSelectTask(activeParentNode.code as TaskCategoryCode)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                  selectedTask === activeParentNode.code
-                    ? 'bg-zinc-900 text-white border-zinc-900'
-                    : 'bg-canvas text-ink border-line hover:border-zinc-300'
-                }`}
-              >
-                General ({activeParentNode.name})
-              </button>
-              {activeParentNode.children.map((sub) => (
-                <button
-                  key={sub.code}
-                  type="button"
-                  disabled={!isMatched}
-                  onClick={() => onSelectTask(sub.code as TaskCategoryCode)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                    selectedTask === sub.code
-                      ? 'bg-zinc-900 text-white border-zinc-900'
-                      : 'bg-canvas text-ink border-line hover:border-zinc-300'
-                  }`}
-                >
-                  {sub.name}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Step 2: 6 Visual Issue Buttons */}
@@ -648,7 +615,11 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
 
         <button
           type="submit"
-          disabled={isSubmitting || !isMatched}
+          disabled={
+            isSubmitting ||
+            !isMatched ||
+            (isReportingOnBehalf && !actualRequesterEmployeeId.trim())
+          }
           className="w-full py-4 px-6 rounded-2xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-all press-fx"
         >
           {isSubmitting ? (
