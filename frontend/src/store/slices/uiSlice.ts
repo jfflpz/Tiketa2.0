@@ -14,6 +14,7 @@ export type ActiveView =
   | 'joblogs' // Screen 5: 15-Column Master Job Log Spreadsheet & AI Importer
   | 'terminals' // Screen 6: 15 Bus Terminal Hubs Monitor
   | 'team' // Admin Screen: IT Team Roster & Governance
+  | 'categories' // Admin Screen: Hierarchical Category Catalog & Default Risks
   | 'analytics' // Admin Screen: Executive Analytics Overview
   | 'reports'; // Admin Screen: Dedicated 8 Standardized Reports Suite
 

@@ -12,6 +12,7 @@ import {
   BarChart3,
   CalendarDays,
   HardDrive,
+  Tags,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
@@ -226,6 +227,7 @@ export const Sidebar: React.FC = () => {
             )}
             {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
             {renderNavButton('team', 'IT Team & Accounts', Users, 'text-emerald-400', isDrawer)}
+            {renderNavButton('categories', 'Category Catalog', Tags, 'text-amber-400', isDrawer)}
             {renderNavButton('joblogs', 'Job Logs', FileSpreadsheet, 'text-emerald-400', isDrawer)}
           </div>
         </>
@@ -273,6 +275,7 @@ export const Sidebar: React.FC = () => {
               </div>
             )}
             {renderNavButton('team', 'IT Team & Accounts', Users, 'text-emerald-400', isDrawer)}
+            {renderNavButton('categories', 'Category Catalog', Tags, 'text-amber-400', isDrawer)}
           </div>
 
           <div className="space-y-1.5">

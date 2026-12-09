@@ -877,6 +877,89 @@ export const assetsApi = {
     },
 };
 
+export type RiskLevel = 'Low' | 'Medium' | 'High' | 'Critical';
+export type RiskSource = 'explicit' | 'inherited' | 'missing';
+
+export interface CategoryOut {
+    code: string;
+    name: string;
+    parent_code?: string | null;
+    default_risk?: RiskLevel | null;
+    effective_risk?: RiskLevel | null;
+    risk_source: RiskSource;
+    is_active: boolean;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface CategoryTreeNodeOut extends CategoryOut {
+    children: CategoryOut[];
+}
+
+export interface CategoryCreateInput {
+    code: string;
+    name: string;
+    parent_code?: string | null;
+    default_risk?: RiskLevel | null;
+}
+
+export interface CategoryUpdateInput {
+    name?: string;
+    parent_code?: string | null;
+    default_risk?: RiskLevel | null;
+    is_active?: boolean;
+}
+
+export interface CategoryEventOut {
+    id: string;
+    category_code: string;
+    actor_id?: string | null;
+    actor_name: string;
+    actor_role: string;
+    event_type: string;
+    changes: Record<string, unknown>;
+    created_at: string;
+}
+
+export const categoriesApi = {
+    listPublic: async (): Promise<CategoryTreeNodeOut[]> => {
+    const res = await apiClient.get<CategoryTreeNodeOut[]>('/categories/public');
+    return res.data;
+    },
+    getTree: async (includeInactive = false): Promise<CategoryTreeNodeOut[]> => {
+    const res = await apiClient.get<CategoryTreeNodeOut[]>('/categories/tree', {
+        params: { include_inactive: includeInactive },
+    });
+    return res.data;
+    },
+    list: async (params?: {
+    include_inactive?: boolean;
+    parent_code?: string;
+    top_level_only?: boolean;
+    }): Promise<CategoryOut[]> => {
+    const res = await apiClient.get<CategoryOut[]>('/categories', { params });
+    return res.data;
+    },
+    create: async (payload: CategoryCreateInput): Promise<CategoryOut> => {
+    const res = await apiClient.post<CategoryOut>('/categories', payload);
+    return res.data;
+    },
+    update: async (code: string, payload: CategoryUpdateInput): Promise<CategoryOut> => {
+    const res = await apiClient.patch<CategoryOut>(`/categories/${encodeURIComponent(code)}`, payload);
+    return res.data;
+    },
+    getAudit: async (
+    code: string,
+    params?: { offset?: number; limit?: number }
+    ): Promise<CategoryEventOut[]> => {
+    const res = await apiClient.get<CategoryEventOut[]>(
+        `/categories/${encodeURIComponent(code)}/audit`,
+        { params }
+    );
+    return res.data;
+    },
+};
+
 export interface ReportKPIs {
     total_tickets: number;
     active_tickets: number;
