@@ -88,11 +88,11 @@ export const TopHeader: React.FC = () => {
 
   return (
     <header className="h-12 bg-surface border-b border-line px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-30 relative transition-colors duration-200">
-      {/* Left: Compact Hamburger Toggle + Slim Breadcrumb ("Tiketa > Dashboard") */}
+      {/* Left: Mobile-only Drawer Toggle + Slim Breadcrumb ("Tiketa > Dashboard") */}
       <div className="flex items-center gap-2.5 min-w-0">
         <button
           onClick={handleNavToggle}
-          className="w-8 h-8 rounded-lg bg-orange-500 hover:bg-orange-600 active:scale-95 text-white flex items-center justify-center shadow-xs transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-orange-500/50 shrink-0"
+          className="md:hidden w-8 h-8 rounded-lg bg-orange-500 hover:bg-orange-600 active:scale-95 text-white flex items-center justify-center shadow-xs transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-orange-500/50 shrink-0"
           aria-label="Toggle Navigation"
           title="Toggle Navigation"
         >

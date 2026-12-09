@@ -13,7 +13,7 @@ import {
   Wrench,
   CheckCircle2,
   ArrowRight,
-  RefreshCw,
+  CalendarDays,
   Inbox,
   BookOpen,
   Plus,
@@ -51,7 +51,6 @@ export const ITOverviewDashboard: React.FC = () => {
   const setActiveView = useAppStore((state) => state.setActiveView);
   const setQuickIntakeOpen = useAppStore((state) => state.setQuickIntakeOpen);
   const fetchQueueApi = useAppStore((state) => state.fetchQueueApi);
-  const isFetchingQueue = useAppStore((state) => state.isFetchingQueue);
   const activeOfficeLocationCode = useAppStore((state) => state.activeOfficeLocationCode) || 'CMA';
   const kpis = useAppStore((state) => state.kpis);
   const fetchKPIsApi = useAppStore((state) => state.fetchKPIsApi);
@@ -275,10 +274,10 @@ export const ITOverviewDashboard: React.FC = () => {
 
   return (
     <div className="space-y-5 pb-8">
-      {/* 2-Zone Asymmetric Desktop Layout: 8-Col Main Analytics + 4-Col Right Operations Rail */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      {/* Upper 2-Zone Desktop Layout: 8-Col Main Content + 4-Col Right Operations Rail (aligned bottoms) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         {/* LEFT MAIN CONTENT AREA (8 Columns) */}
-        <div className="xl:col-span-8 space-y-5">
+        <div className="xl:col-span-8 flex flex-col gap-5">
           {/* ROW 1: 3 Hero KPI Cards (1 Orange Gradient Focal Card + 2 Crisp Surface Cards) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {/* KPI 1: Hero Orange Gradient Focal Card */}
@@ -573,92 +572,91 @@ export const ITOverviewDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* ROW 4: GitHub Contributions Activity Heatmap */}
-          <ActivityHeatmapCard tickets={myTickets} />
-
-          {/* ROW 5: Recent Activities Table */}
-          <div className="bg-white border border-line rounded-2xl p-5 shadow-card space-y-3.5 animate-card-in stagger-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="w-1 h-4 rounded-full bg-orange-500" />
-                <h3 className="text-sm font-bold text-ink">Recent Activities</h3>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={recentQuery}
-                    onChange={(e) => setRecentQuery(e.target.value)}
-                    placeholder="Search activities..."
-                    className="pl-8 pr-3 py-1.5 rounded-xl bg-canvas border border-line text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500 w-44 sm:w-52"
-                  />
+          {/* ROW 4: Recent Activities Table (Aligned with Right Rail's Saved Repair Notes) */}
+          <div className="bg-white border border-line rounded-2xl p-5 shadow-card space-y-3.5 animate-card-in stagger-5 flex-1 flex flex-col justify-between">
+            <div className="space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="w-1 h-4 rounded-full bg-orange-500" />
+                  <h3 className="text-sm font-bold text-ink">Recent Activities</h3>
                 </div>
-                <select
-                  aria-label="Filter recent activity status"
-                  value={recentStatusFilter}
-                  onChange={(e) => setRecentStatusFilter(e.target.value as any)}
-                  className="px-2.5 py-1.5 rounded-xl bg-canvas border border-line text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
-                >
-                  <option value="ALL">All Status</option>
-                  <option value="OPEN">Open</option>
-                  <option value="PROG">In Progress</option>
-                  <option value="RESL">Resolved</option>
-                  <option value="CLSD">Closed</option>
-                </select>
-              </div>
-            </div>
 
-            {recentActivities.length === 0 ? (
-              <div className="py-6 text-center text-xs text-ink-subtle bg-canvas/60 rounded-xl border border-dashed border-line">
-                No matching ticket activity found.
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-ink-faint absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={recentQuery}
+                      onChange={(e) => setRecentQuery(e.target.value)}
+                      placeholder="Search activities..."
+                      className="pl-8 pr-3 py-1.5 rounded-xl bg-canvas border border-line text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500 w-44 sm:w-52"
+                    />
+                  </div>
+                  <select
+                    aria-label="Filter recent activity status"
+                    value={recentStatusFilter}
+                    onChange={(e) => setRecentStatusFilter(e.target.value as any)}
+                    className="px-2.5 py-1.5 rounded-xl bg-canvas border border-line text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
+                  >
+                    <option value="ALL">All Status</option>
+                    <option value="OPEN">Open</option>
+                    <option value="PROG">In Progress</option>
+                    <option value="RESL">Resolved</option>
+                    <option value="CLSD">Closed</option>
+                  </select>
+                </div>
               </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-line text-[10px] font-bold uppercase tracking-wider text-ink-faint">
-                      <th className="py-2 pr-3">Ticket</th>
-                      <th className="py-2 px-3">Issue / Task</th>
-                      <th className="py-2 px-3">Location Hub</th>
-                      <th className="py-2 px-3">Assignee</th>
-                      <th className="py-2 pl-3 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line-subtle">
-                    {recentActivities.map((t) => (
-                      <tr
-                        key={t.id}
-                        onClick={() => setSelectedTicketId(t.id)}
-                        className="hover:bg-canvas/70 cursor-pointer transition-colors group"
-                      >
-                        <td className="py-2.5 pr-3 font-mono font-bold text-ink whitespace-nowrap">
-                          {t.ticketCode}
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold text-ink group-hover:text-orange-600 transition-colors max-w-[260px] truncate">
-                          {t.task}
-                        </td>
-                        <td className="py-2.5 px-3 text-ink-subtle whitespace-nowrap">
-                          {t.locationCode || t.location}
-                        </td>
-                        <td className="py-2.5 px-3 text-ink-subtle whitespace-nowrap">
-                          {t.workedBy || 'Unassigned'}
-                        </td>
-                        <td className="py-2.5 pl-3 text-right whitespace-nowrap">
-                          <StatusBadge status={t.status} size="sm" />
-                        </td>
+
+              {recentActivities.length === 0 ? (
+                <div className="py-6 text-center text-xs text-ink-subtle bg-canvas/60 rounded-xl border border-dashed border-line">
+                  No matching ticket activity found.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-line text-[10px] font-bold uppercase tracking-wider text-ink-faint">
+                        <th className="py-2 pr-3">Ticket</th>
+                        <th className="py-2 px-3">Issue / Task</th>
+                        <th className="py-2 px-3">Location Hub</th>
+                        <th className="py-2 px-3">Assignee</th>
+                        <th className="py-2 pl-3 text-right">Status</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    </thead>
+                    <tbody className="divide-y divide-line-subtle">
+                      {recentActivities.map((t) => (
+                        <tr
+                          key={t.id}
+                          onClick={() => setSelectedTicketId(t.id)}
+                          className="hover:bg-canvas/70 cursor-pointer transition-colors group"
+                        >
+                          <td className="py-2.5 pr-3 font-mono font-bold text-ink whitespace-nowrap">
+                            {t.ticketCode}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-ink group-hover:text-orange-600 transition-colors max-w-[260px] truncate">
+                            {t.task}
+                          </td>
+                          <td className="py-2.5 px-3 text-ink-subtle whitespace-nowrap">
+                            {t.locationCode || t.location}
+                          </td>
+                          <td className="py-2.5 px-3 text-ink-subtle whitespace-nowrap">
+                            {t.workedBy || 'Unassigned'}
+                          </td>
+                          <td className="py-2.5 pl-3 text-right whitespace-nowrap">
+                            <StatusBadge status={t.status} size="sm" />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* RIGHT OPERATIONS RAIL (4 Columns) */}
-        <div className="xl:col-span-4 space-y-4">
+        {/* RIGHT OPERATIONS RAIL (4 Columns, aligned to Recent Activities bottom) */}
+        <div className="xl:col-span-4 flex flex-col gap-4">
           {/* 1. Shift Status & Quick Intake Primary CTA */}
           <div className="bg-white border border-line rounded-2xl p-3.5 shadow-card flex items-center justify-between gap-2 animate-card-in stagger-1">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-canvas border border-line text-xs font-semibold text-ink">
@@ -732,7 +730,7 @@ export const ITOverviewDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* 3. Quick Actions Pill Row */}
+          {/* 3. Quick Actions Pill Row (Replaces redundant Intake & Sync with actionable views) */}
           <div className="bg-white border border-line rounded-2xl p-3.5 shadow-card space-y-2.5 animate-card-in stagger-3">
             <p className="text-[10px] font-bold uppercase tracking-wider text-ink-faint px-0.5">
               Quick Actions
@@ -740,11 +738,11 @@ export const ITOverviewDashboard: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setQuickIntakeOpen?.(true)}
+                onClick={() => setActiveView('tickets')}
                 className="px-3 py-2 rounded-xl bg-canvas hover:bg-orange-50 hover:border-orange-200 border border-line text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors press-fx"
               >
-                <Plus className="w-3.5 h-3.5 text-orange-500" />
-                <span>Intake</span>
+                <Inbox className="w-3.5 h-3.5 text-orange-500" />
+                <span>Ticket Queue</span>
               </button>
               <button
                 type="button"
@@ -756,23 +754,19 @@ export const ITOverviewDashboard: React.FC = () => {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveView('calendar')}
+                className="px-3 py-2 rounded-xl bg-canvas hover:bg-orange-50 hover:border-orange-200 border border-line text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors press-fx"
+              >
+                <CalendarDays className="w-3.5 h-3.5 text-orange-500" />
+                <span>Calendar</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveView('notes')}
                 className="px-3 py-2 rounded-xl bg-canvas hover:bg-orange-50 hover:border-orange-200 border border-line text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors press-fx"
               >
                 <BookOpen className="w-3.5 h-3.5 text-orange-500" />
                 <span>Log Note</span>
-              </button>
-              <button
-                type="button"
-                disabled={isFetchingQueue}
-                onClick={() => fetchQueueApi()}
-                className="px-3 py-2 rounded-xl bg-canvas hover:bg-orange-50 hover:border-orange-200 border border-line text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors press-fx"
-                title="Refresh queue and stats"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 text-orange-500 ${isFetchingQueue ? 'animate-spin' : ''}`}
-                />
-                <span>{isFetchingQueue ? 'Syncing' : 'Sync'}</span>
               </button>
             </div>
           </div>
@@ -828,53 +822,55 @@ export const ITOverviewDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* 5. Saved Repair Notes Mini-Feed */}
-          <div className="bg-white border border-line rounded-2xl p-5 shadow-card space-y-3 animate-card-in stagger-5">
-            <div className="flex items-center justify-between pb-2 border-b border-line-subtle">
-              <div className="flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-orange-500" />
-                <h3 className="text-sm font-bold text-ink">
-                  Saved Repair Notes ({savedRepairNotes.length})
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveView('notes')}
-                className="w-7 h-7 rounded-lg bg-canvas hover:bg-orange-50 text-ink-subtle hover:text-orange-600 border border-line flex items-center justify-center transition-colors press-fx"
-                aria-label="Open Saved Repair Notes"
-                title="Open Saved Repair Notes"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              {savedRepairNotes.length === 0 ? (
-                <div className="text-center py-5 text-ink-subtle space-y-1">
-                  <BookOpen className="w-5 h-5 mx-auto text-ink-faint" />
-                  <p className="text-xs">No saved repair notes yet</p>
+          {/* 5. Saved Repair Notes Mini-Feed (Stretches to align cleanly with Recent Activities) */}
+          <div className="bg-white border border-line rounded-2xl p-5 shadow-card flex-1 flex flex-col justify-between gap-3 animate-card-in stagger-5">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-line-subtle">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-orange-500" />
+                  <h3 className="text-sm font-bold text-ink">
+                    Saved Repair Notes ({savedRepairNotes.length})
+                  </h3>
                 </div>
-              ) : (
-                savedRepairNotes.slice(0, 2).map((note) => (
-                  <div
-                    key={note.id}
-                    onClick={() => setActiveView('notes')}
-                    className="p-3 rounded-xl bg-canvas hover:bg-orange-50/70 border border-line hover:border-orange-200 cursor-pointer transition-all duration-150 space-y-1 group"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-line-dark text-ink-muted">
-                        {note.taskCode}
-                      </span>
-                      <span className="text-[10px] text-ink-subtle font-medium tabular-nums">
-                        {note.checklistSteps.length} SOP steps
-                      </span>
-                    </div>
-                    <h4 className="text-xs font-bold text-ink group-hover:text-orange-600 transition-colors line-clamp-1">
-                      {note.title}
-                    </h4>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('notes')}
+                  className="w-7 h-7 rounded-lg bg-canvas hover:bg-orange-50 text-ink-subtle hover:text-orange-600 border border-line flex items-center justify-center transition-colors press-fx"
+                  aria-label="Open Saved Repair Notes"
+                  title="Open Saved Repair Notes"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {savedRepairNotes.length === 0 ? (
+                  <div className="text-center py-5 text-ink-subtle space-y-1">
+                    <BookOpen className="w-5 h-5 mx-auto text-ink-faint" />
+                    <p className="text-xs">No saved repair notes yet</p>
                   </div>
-                ))
-              )}
+                ) : (
+                  savedRepairNotes.slice(0, 3).map((note) => (
+                    <div
+                      key={note.id}
+                      onClick={() => setActiveView('notes')}
+                      className="p-3 rounded-xl bg-canvas hover:bg-orange-50/70 border border-line hover:border-orange-200 cursor-pointer transition-all duration-150 space-y-1 group"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-line-dark text-ink-muted">
+                          {note.taskCode}
+                        </span>
+                        <span className="text-[10px] text-ink-subtle font-medium tabular-nums">
+                          {note.checklistSteps.length} SOP steps
+                        </span>
+                      </div>
+                      <h4 className="text-xs font-bold text-ink group-hover:text-orange-600 transition-colors line-clamp-1">
+                        {note.title}
+                      </h4>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
 
             <button
@@ -888,6 +884,9 @@ export const ITOverviewDashboard: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* LOWER FULL-WIDTH ROW: GitHub Contributions Activity Heatmap spanning across both columns */}
+      <ActivityHeatmapCard tickets={myTickets} />
     </div>
   );
 };

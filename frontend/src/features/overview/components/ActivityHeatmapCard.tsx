@@ -131,11 +131,11 @@ export const ActivityHeatmapCard: React.FC<ActivityHeatmapCardProps> = ({ ticket
         </div>
       </div>
 
-      {/* Heatmap Matrix */}
+      {/* Full-Width Responsive Heatmap Matrix */}
       <div className="overflow-x-auto pb-1">
-        <div className="min-w-[660px]">
+        <div className="min-w-[720px] w-full">
           {/* Month Headers */}
-          <div className="relative h-4 mb-1 ml-7 text-[10px] font-semibold text-ink-faint">
+          <div className="relative h-4 mb-1.5 ml-8 text-[10px] font-semibold text-ink-faint">
             {monthLabels.map((m, idx) => (
               <span
                 key={`${m.label}-${idx}`}
@@ -147,29 +147,29 @@ export const ActivityHeatmapCard: React.FC<ActivityHeatmapCardProps> = ({ ticket
             ))}
           </div>
 
-          <div className="flex items-start gap-1.5">
+          <div className="flex items-stretch gap-2">
             {/* Weekday Labels */}
-            <div className="grid grid-rows-7 gap-[3px] text-[10px] font-medium text-ink-faint pr-1 pt-[1px] shrink-0">
-              <span className="h-[11px] leading-[11px]">&nbsp;</span>
-              <span className="h-[11px] leading-[11px]">Mon</span>
-              <span className="h-[11px] leading-[11px]">&nbsp;</span>
-              <span className="h-[11px] leading-[11px]">Wed</span>
-              <span className="h-[11px] leading-[11px]">&nbsp;</span>
-              <span className="h-[11px] leading-[11px]">Fri</span>
-              <span className="h-[11px] leading-[11px]">&nbsp;</span>
+            <div className="grid grid-rows-7 gap-1 text-[10px] font-medium text-ink-faint pr-1 items-center shrink-0">
+              <span>&nbsp;</span>
+              <span>Mon</span>
+              <span>&nbsp;</span>
+              <span>Wed</span>
+              <span>&nbsp;</span>
+              <span>Fri</span>
+              <span>&nbsp;</span>
             </div>
 
-            {/* 52-Week Grid */}
-            <div className="grid grid-flow-col gap-[3px] flex-1">
+            {/* 52-Week Grid stretching cleanly edge-to-edge */}
+            <div className="grid grid-flow-col auto-cols-fr gap-1 flex-1">
               {weeks.map((week, wIdx) => (
-                <div key={wIdx} className="grid grid-rows-7 gap-[3px]">
+                <div key={wIdx} className="grid grid-rows-7 gap-1">
                   {week.map((day) => (
                     <div
                       key={day.iso}
                       onMouseEnter={() => setHoveredCell(day)}
                       onMouseLeave={() => setHoveredCell(null)}
                       title={`${day.count} ticket${day.count === 1 ? '' : 's'} on ${day.label}`}
-                      className={`w-[11px] h-[11px] rounded-[2.5px] border transition-transform duration-150 hover:scale-125 cursor-pointer ${
+                      className={`w-full aspect-square max-h-4 rounded-[3px] border transition-transform duration-150 hover:scale-125 cursor-pointer ${
                         day.inRange ? getIntensityClass(day.count) : 'opacity-25 bg-canvas border-transparent'
                       }`}
                     />

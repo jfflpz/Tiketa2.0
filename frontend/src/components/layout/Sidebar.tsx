@@ -14,6 +14,9 @@ import {
   HardDrive,
   Tags,
   X,
+  PanelLeftClose,
+  PanelLeftOpen,
+  LogOut,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { StaffRole, ActiveView } from '../../store/slices/uiSlice';
@@ -24,8 +27,10 @@ export const Sidebar: React.FC = () => {
   const activeView = useAppStore((state) => state.activeView);
   const setActiveView = useAppStore((state) => state.setActiveView);
   const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed);
+  const toggleSidebar = useAppStore((state) => state.toggleSidebar);
   const mobileSidebarOpen = useAppStore((state) => state.mobileSidebarOpen);
   const setMobileSidebarOpen = useAppStore((state) => state.setMobileSidebarOpen);
+  const openLogoutModal = useAppStore((state) => state.openLogoutModal);
   const tickets = useAppStore((state) => state.tickets);
 
   const role: StaffRole = currentUser?.role ?? 'it';
@@ -69,25 +74,11 @@ export const Sidebar: React.FC = () => {
     }
   };
 
-  const getRoleBadgeLabel = (r: StaffRole): string => {
-    switch (r) {
-      case 'admin':
-        return 'ADMIN';
-      case 'supervisor':
-        return 'SUPERVISOR';
-      case 'intern':
-        return 'INTERN';
-      case 'it':
-      default:
-        return 'IT SUPPORT';
-    }
-  };
-
   const renderNavButton = (
     view: ActiveView,
     label: string,
     Icon: React.ElementType,
-    iconColor: string,
+    _iconColor: string,
     isDrawer: boolean = false,
     badge?: number | string
   ) => {
@@ -113,7 +104,11 @@ export const Sidebar: React.FC = () => {
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <Icon
-            className={`w-4 h-4 shrink-0 transition-colors ${isActive ? 'text-orange-500 dark:text-orange-400' : iconColor}`}
+            className={`w-4 h-4 shrink-0 transition-colors ${
+              isActive
+                ? 'text-orange-600 dark:text-orange-400'
+                : 'text-zinc-600 dark:text-zinc-400'
+            }`}
           />
           {showText && <span className="truncate">{label}</span>}
         </div>
@@ -286,40 +281,61 @@ export const Sidebar: React.FC = () => {
         } shrink-0 bg-surface text-ink dark:bg-[#111315] dark:text-zinc-300 flex-col justify-between transition-all duration-200 select-none z-20 border-r border-line dark:border-zinc-800/80`}
       >
         <div className="p-3.5 space-y-5 overflow-y-auto flex-1">
-          {/* Clean Brand Header (no v2.4, no embedded search) */}
+          {/* Clean Brand Header + Embedded Minimize/Maximize Toggle */}
           <div
-            onClick={handleBrandClick}
-            className="flex items-center gap-2.5 px-2 pt-1 cursor-pointer group"
+            className={`flex items-center pt-1 ${
+              sidebarCollapsed ? 'flex-col gap-2.5' : 'justify-between gap-2 px-1.5'
+            }`}
           >
-            {sidebarCollapsed ? (
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 hover:scale-105 transition-transform">
-                <img src="/logo-mark.svg" alt="Tiketa" className="w-8 h-8 object-contain" />
-              </div>
-            ) : (
-              <div className="flex items-center gap-2.5 min-w-0 py-0.5">
-                <img src="/logo-light.svg" alt="Tiketa" className="h-7 w-auto object-contain object-left dark:hidden shrink-0" />
-                <img src="/logo-dark.svg" alt="Tiketa" className="h-7 w-auto object-contain object-left hidden dark:block shrink-0" />
-              </div>
-            )}
+            <div
+              onClick={handleBrandClick}
+              className="flex items-center gap-2 cursor-pointer group min-w-0"
+            >
+              {sidebarCollapsed ? (
+                <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 hover:scale-105 transition-transform">
+                  <img src="/logo-mark.svg" alt="Tiketa" className="w-8 h-8 object-contain" />
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 min-w-0 py-0.5">
+                  <img src="/logo-light.svg" alt="Tiketa" className="h-7 w-auto object-contain object-left dark:hidden shrink-0" />
+                  <img src="/logo-dark.svg" alt="Tiketa" className="h-7 w-auto object-contain object-left hidden dark:block shrink-0" />
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+              title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+              className="w-7 h-7 rounded-lg bg-canvas hover:bg-line-subtle border border-line text-zinc-600 dark:text-zinc-300 flex items-center justify-center transition-colors press-fx shrink-0"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-3.5 h-3.5" />
+              ) : (
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              )}
+            </button>
           </div>
 
           {renderNavSections(false)}
         </div>
 
-        {/* Bottom Role Footer when expanded */}
-        {!sidebarCollapsed && currentUser && (
-          <div className="px-4 py-3 border-t border-line dark:border-zinc-800/80 flex items-center gap-2.5 bg-canvas/50 dark:bg-zinc-900/40">
-            <div className="w-8 h-8 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400 font-bold text-xs flex items-center justify-center shrink-0">
-              {currentUser.avatar || currentUser.name.slice(0, 2).toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-ink truncate">{currentUser.name}</p>
-              <p className="text-[10px] font-medium text-ink-subtle truncate">
-                {getRoleBadgeLabel(role)}
-              </p>
-            </div>
-          </div>
-        )}
+        {/* Bottom Logout Footer (replaces IT Admin profile card) */}
+        <div className="p-3 border-t border-line dark:border-zinc-800/80">
+          <button
+            type="button"
+            onClick={() => openLogoutModal?.()}
+            className={`w-full flex items-center ${
+              sidebarCollapsed ? 'justify-center px-2' : 'justify-center gap-2 px-3'
+            } py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900/50 text-xs font-bold transition-colors press-fx`}
+            title="Log Out"
+            aria-label="Log Out"
+          >
+            <LogOut className="w-3.5 h-3.5 shrink-0" />
+            {!sidebarCollapsed && <span>Log Out</span>}
+          </button>
+        </div>
       </aside>
 
       {/* 2. Mobile Responsive Slide-Over Drawer (Only rendered on mobile when open) */}
@@ -370,6 +386,20 @@ export const Sidebar: React.FC = () => {
               {/* Categorized Navigation List */}
               <div className="p-4 space-y-5 overflow-y-auto flex-1">
                 {renderNavSections(true)}
+              </div>
+
+              <div className="p-3 border-t border-line dark:border-zinc-800/80">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileSidebarOpen(false);
+                    openLogoutModal?.();
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200/70 text-xs font-bold transition-colors press-fx"
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  <span>Log Out</span>
+                </button>
               </div>
             </aside>
           </div>,

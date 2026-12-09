@@ -13,7 +13,7 @@ function getCleanRoleTitle(role?: string): string {
 }
 // @spec F-02: Header Profile Popover with Deterministic Initials & Self-Photo Profile Modal
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, LogOut, User, Check, Loader2 } from 'lucide-react';
+import { ChevronDown, User, Check, Loader2 } from 'lucide-react';
 import { useAppStore, type AuthenticatedUser } from '../../../store/useAppStore';
 import type { AvailabilityStatus } from '../../../types/team';
 import { AVAILABILITY_OPTIONS, getAvailabilityMeta } from '../../../utils/availability';
@@ -22,12 +22,11 @@ import { MyProfileModal } from '../../../features/profile/MyProfileModal';
 
 export interface HeaderProfilePopoverProps {
   currentUser: AuthenticatedUser | null;
-  onSignOut: () => void;
+  onSignOut?: () => void;
 }
 
 export const HeaderProfilePopover: React.FC<HeaderProfilePopoverProps> = ({
   currentUser,
-  onSignOut,
 }) => {
   const [profileOpen, setProfileOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -74,7 +73,7 @@ export const HeaderProfilePopover: React.FC<HeaderProfilePopoverProps> = ({
           type="button"
           onClick={() => setProfileOpen(!profileOpen)}
           className="flex items-center gap-2.5 p-1 rounded-lg hover:bg-zinc-100 active:scale-95 transition-all text-left"
-          title="User Profile & Sign Out"
+          title="User Profile & Availability"
           aria-label="User Profile"
         >
           <StaffAvatar
@@ -203,20 +202,6 @@ export const HeaderProfilePopover: React.FC<HeaderProfilePopoverProps> = ({
                   <span>My Profile</span>
                 </button>
               )}
-            </div>
-
-            <div className="pt-2 border-t border-zinc-100">
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileOpen(false);
-                  onSignOut();
-                }}
-                className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition-colors press-fx"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out to Employee Kiosk</span>
-              </button>
             </div>
           </div>
         )}
