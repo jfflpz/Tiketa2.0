@@ -25,7 +25,7 @@ import { AgingBacklogTable } from './components/tables/AgingBacklogTable';
 import { TransitLagTable } from './components/tables/TransitLagTable';
 import { HardwareVulnerabilityTable } from './components/tables/HardwareVulnerabilityTable';
 import { PmsComplianceTable } from './components/tables/PmsComplianceTable';
-import { ChronicRequestorTable } from './components/tables/ChronicRequestorTable';
+import { ChronicRequestorDrilldownSection } from './components/tables/ChronicRequestorDrilldownSection';
 import { ExportPptxModal } from './components/ExportPptxModal';
 import { ExecutiveSummaryKpiCards } from '../analytics/components/ExecutiveSummaryKpiCards';
 import { formatPeriodDisplay } from './export/pmsDateValidation';
@@ -177,7 +177,7 @@ export const StandardizedReportsView: React.FC = () => {
           </div>
         )}
 
-        {!isFetchingReport && rawRows.length === 0 && (
+        {!isFetchingReport && activeReportId !== 8 && rawRows.length === 0 && (
           <div className="py-10 text-center space-y-2">
             <p className="text-xs font-bold text-zinc-500">No records found for this period</p>
             <p className="text-[11px] text-zinc-400">
@@ -186,7 +186,11 @@ export const StandardizedReportsView: React.FC = () => {
           </div>
         )}
 
-        {!isFetchingReport && rawRows.length > 0 && (
+        {activeReportId === 8 && (
+          <ChronicRequestorDrilldownSection filters={reportFilters} />
+        )}
+
+        {!isFetchingReport && activeReportId !== 8 && rawRows.length > 0 && (
           <>
             {activeReportId === 1 && <MonthlySlaTable data={report1Data} />}
             {activeReportId === 2 && <StaffUtilizationTable data={report2Data} />}
@@ -195,7 +199,6 @@ export const StandardizedReportsView: React.FC = () => {
             {activeReportId === 5 && <TransitLagTable data={report5Data} />}
             {activeReportId === 6 && <HardwareVulnerabilityTable data={report6Data} />}
             {activeReportId === 7 && <PmsComplianceTable data={report7Data} />}
-            {activeReportId === 8 && <ChronicRequestorTable data={report8Data} />}
           </>
         )}
       </div>

@@ -766,6 +766,84 @@ export interface ReportKPIs {
     sla_compliance_pct: number | null;
 }
 
+export interface ChronicLocationDepartmentGroup {
+    company_id: string;
+    company: string;
+    location_id: string;
+    location: string;
+    department_id: string;
+    department: string;
+    total_tickets: number;
+    repeat_incidents: number;
+    completed_tickets: number;
+    dominant_task: string;
+    remote_resolution_pct: number | null;
+}
+
+export interface ChronicRequesterPersonOut {
+    identity_key: string;
+    identity_kind: 'employee' | 'nonemployee' | 'legacy_unverified';
+    is_verified_identity: boolean;
+    requester_id?: string | null;
+    employee_id?: string | null;
+    requester_name: string;
+    total_tickets: number;
+    repeat_incidents: number;
+    dominant_task: string;
+    remote_resolution_pct: number | null;
+    training_suggestion: string;
+    location_departments: ChronicLocationDepartmentGroup[];
+}
+
+export interface ChronicRequesterDrilldownResponse {
+    date_from: string;
+    date_to: string;
+    all_time: boolean;
+    threshold: number;
+    total: number;
+    offset: number;
+    limit: number;
+    reconciled_total_tickets: number;
+    items: ChronicRequesterPersonOut[];
+}
+
+export interface ChronicRequesterTicketItem {
+    id: string;
+    ticket_code: string;
+    task_code: string;
+    status: string;
+    mode?: string | null;
+    date_started: string;
+    date_finished?: string | null;
+    duration?: string | number | null;
+    company_id: string;
+    company: string;
+    location_id: string;
+    location: string;
+    department_id: string;
+    department: string;
+    requester_id?: string | null;
+    employee_id?: string | null;
+    requester_name: string;
+    reporter_name?: string | null;
+    technician?: string | null;
+    confirmed_by_name?: string | null;
+    closure_reason?: string | null;
+    created_at: string;
+}
+
+export interface ChronicRequesterTicketPage {
+    identity_key: string;
+    date_from: string;
+    date_to: string;
+    all_time: boolean;
+    threshold: number;
+    total: number;
+    offset: number;
+    limit: number;
+    items: ChronicRequesterTicketItem[];
+}
+
 export const reportsApi = {
     getKPIs: async (params?: {
     date_from?: string;
@@ -775,6 +853,51 @@ export const reportsApi = {
     department_id?: string;
     }): Promise<ReportKPIs> => {
     const res = await apiClient.get<ReportKPIs>('/reports/kpis', { params });
+    return res.data;
+    },
+    getChronicRequestersDrilldown: async (
+    params?: {
+        date_from?: string;
+        date_to?: string;
+        all_time?: boolean;
+        company_id?: string;
+        location_id?: string;
+        department_id?: string;
+        min_tickets?: number;
+        include_legacy?: boolean;
+        offset?: number;
+        limit?: number;
+    },
+    signal?: AbortSignal
+    ): Promise<ChronicRequesterDrilldownResponse> => {
+    const res = await apiClient.get<ChronicRequesterDrilldownResponse>(
+        '/reports/chronic-requestors/drilldown',
+        { params, signal }
+    );
+    return res.data;
+    },
+    getChronicRequesterTickets: async (
+    params: {
+        identity_key: string;
+        date_from?: string;
+        date_to?: string;
+        all_time?: boolean;
+        company_id?: string;
+        location_id?: string;
+        department_id?: string;
+        group_company_id?: string;
+        group_location_id?: string;
+        group_department_id?: string;
+        min_tickets?: number;
+        offset?: number;
+        limit?: number;
+    },
+    signal?: AbortSignal
+    ): Promise<ChronicRequesterTicketPage> => {
+    const res = await apiClient.get<ChronicRequesterTicketPage>(
+        '/reports/chronic-requestors/tickets',
+        { params, signal }
+    );
     return res.data;
     },
     getReport: async (
