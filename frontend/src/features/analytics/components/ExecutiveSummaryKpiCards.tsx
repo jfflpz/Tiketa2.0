@@ -20,35 +20,35 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      {/* Card 1: Monthly SLA Compliance */}
+      {/* Card 1: Monthly SLA Compliance (Hero Orange Accent Card) */}
       <div
         role="button"
         tabIndex={0}
         onClick={() => onSelectReport(1)}
         onKeyDown={(e) => handleKeyDown(e, 1)}
         aria-label="View Monthly SLA & Resolution Summary"
-        className="bg-surface border border-line rounded-2xl p-4 shadow-card hover:border-orange-500/50 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-orange-500"
+        className="rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 text-white p-4 shadow-md transition-all cursor-pointer group flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-orange-500 animate-card-in stagger-1 card-hover-lift"
         title="Click to view Monthly SLA & Volume Summary"
       >
         <div>
           <div className="flex items-center justify-between mb-3">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center">
               <CheckCircle2 className="w-4 h-4" />
             </div>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200/60">
+            <span className="px-2 py-0.5 rounded-full bg-black/20 text-orange-50 text-[10px] font-bold">
               Target: &gt;80%
             </span>
           </div>
-          <p className="text-xs font-semibold text-ink-subtle uppercase tracking-wider">
+          <p className="text-xs font-semibold text-orange-100 uppercase tracking-wider">
             Overall Resolution Rate
           </p>
           <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-bold tracking-tight text-ink tabular-nums">
+            <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums">
               {kpis?.sla_compliance_pct != null
                 ? `${kpis.sla_compliance_pct.toFixed(1)}%`
                 : '--'}
             </span>
-            <span className="text-xs text-emerald-600 font-semibold">
+            <span className="text-xs text-orange-100 font-semibold">
               {kpis?.total_tickets != null
                 ? kpis.total_tickets > 0
                   ? `${kpis.completed ?? 0} / ${kpis.total_tickets} Done`
@@ -56,15 +56,15 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
                 : '--'}
             </span>
           </div>
-          <p className="text-[11px] text-ink-subtle mt-1.5 line-clamp-2">
+          <p className="text-[11px] text-orange-100/90 mt-1.5 line-clamp-2">
             Authoritative monthly resolution rate across transit terminals without hardcoded fallbacks.
           </p>
         </div>
-        <div className="mt-3 pt-2.5 border-t border-line/60 flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-zinc-500">
+        <div className="mt-3 pt-2.5 border-t border-white/15 flex items-center justify-between">
+          <span className="text-[11px] font-semibold text-orange-100">
             Monthly SLA
           </span>
-          <span className="text-[11px] font-bold text-orange-600 group-hover:translate-x-0.5 transition-transform">
+          <span className="text-[11px] font-bold text-white group-hover:translate-x-0.5 transition-transform">
             View Report &rarr;
           </span>
         </div>
@@ -77,7 +77,7 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
         onClick={() => onSelectReport(2)}
         onKeyDown={(e) => handleKeyDown(e, 2)}
         aria-label="View Staff Labor & Bench Utilization"
-        className="bg-surface border border-line rounded-2xl p-4 shadow-card hover:border-orange-500/50 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-orange-500"
+        className="bg-surface border border-line rounded-2xl p-4 shadow-card hover:border-orange-500/50 transition-all cursor-pointer group flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-orange-500 animate-card-in stagger-2 card-hover-lift"
         title="Click to view Staff Labor & Transit Disaggregation"
       >
         <div>
@@ -107,7 +107,7 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
           </p>
         </div>
         <div className="mt-3 pt-2.5 border-t border-line/60 flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-zinc-500">
+          <span className="text-[11px] font-semibold text-ink-subtle">
             Staff Productivity
           </span>
           <span className="text-[11px] font-bold text-orange-600 group-hover:translate-x-0.5 transition-transform">
@@ -153,7 +153,7 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
           </p>
         </div>
         <div className="mt-3 pt-2.5 border-t border-line/60 flex items-center justify-between">
-          <span className="text-[11px] font-semibold text-zinc-500">
+          <span className="text-[11px] font-semibold text-ink-subtle">
             Aging Exceptions
           </span>
           <span className="text-[11px] font-bold text-orange-600 group-hover:translate-x-0.5 transition-transform">

@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Tags,
   Plus,
@@ -39,6 +40,15 @@ export const CategoryCatalogView: React.FC = () => {
   // Create / Edit modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<CategoryOut | null>(null);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isModalOpen]);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [parentCode, setParentCode] = useState('');
@@ -51,6 +61,7 @@ export const CategoryCatalogView: React.FC = () => {
   const [auditCode, setAuditCode] = useState<string | null>(null);
   const [auditEvents, setAuditEvents] = useState<CategoryEventOut[]>([]);
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
+  const activeAuditRef = useRef<string | null>(null);
 
   const loadTree = useCallback(async () => {
     setIsLoading(true);
@@ -127,21 +138,27 @@ export const CategoryCatalogView: React.FC = () => {
   };
 
   const handleOpenAudit = async (catCode: string) => {
+    activeAuditRef.current = catCode;
     setAuditCode(catCode);
+    setAuditEvents([]);
     setIsLoadingAudit(true);
     try {
       const events = await categoriesApi.getAudit(catCode, { offset: 0, limit: 50 });
+      if (activeAuditRef.current !== catCode) return;
       setAuditEvents(events);
     } catch (err) {
+      if (activeAuditRef.current !== catCode) return;
       addToast('Audit Load Failed', extractApiErrorMessage(err, 'Failed to load audit trail'), 'warning');
       setAuditEvents([]);
     } finally {
-      setIsLoadingAudit(false);
+      if (activeAuditRef.current === catCode) {
+        setIsLoadingAudit(false);
+      }
     }
   };
 
   const renderCategoryRow = (cat: CategoryOut, isChild = false) => (
-    <tr key={cat.code} className="hover:bg-zinc-50/60">
+    <tr key={cat.code} className="hover:bg-canvas/70 transition-colors">
       <td className="py-2.5 px-3 font-mono font-bold text-ink">
         <div className={`flex items-center gap-1.5 ${isChild ? 'pl-5' : ''}`}>
           {isChild && <CornerDownRight className="w-3.5 h-3.5 text-ink-subtle shrink-0" />}
@@ -181,7 +198,7 @@ export const CategoryCatalogView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openCreateModal(cat.code)}
-                className="px-2 py-1 rounded-lg border border-line bg-canvas hover:bg-surface text-[11px] font-semibold"
+                className="px-2 py-1 rounded-lg border border-line bg-canvas hover:bg-surface text-[11px] font-semibold transition-colors press-fx"
               >
                 + Subcategory
               </button>
@@ -190,7 +207,7 @@ export const CategoryCatalogView: React.FC = () => {
               type="button"
               onClick={() => openEditModal(cat)}
               aria-label={`Edit ${cat.code}`}
-              className="p-1.5 rounded-lg border border-line bg-canvas hover:bg-surface text-ink-subtle hover:text-ink"
+              className="p-1.5 rounded-lg border border-line bg-canvas hover:bg-surface text-ink-subtle hover:text-ink transition-colors press-fx"
             >
               <Pencil className="w-3 h-3" />
             </button>
@@ -198,7 +215,7 @@ export const CategoryCatalogView: React.FC = () => {
               type="button"
               onClick={() => handleOpenAudit(cat.code)}
               aria-label={`Audit ${cat.code}`}
-              className="px-2 py-1 rounded-lg border border-line bg-canvas hover:bg-surface text-[11px] font-semibold inline-flex items-center gap-1"
+              className="px-2 py-1 rounded-lg border border-line bg-canvas hover:bg-surface text-[11px] font-semibold inline-flex items-center gap-1 transition-colors press-fx"
             >
               <History className="w-3 h-3" />
               <span>Audit</span>
@@ -211,7 +228,7 @@ export const CategoryCatalogView: React.FC = () => {
 
   return (
     <div data-testid="category-catalog-view" className="space-y-5 pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase tracking-wider">
@@ -252,7 +269,7 @@ export const CategoryCatalogView: React.FC = () => {
         </div>
       </div>
 
-      <div className="bg-surface border border-line rounded-3xl p-4 shadow-card">
+      <div className="bg-surface border border-line rounded-3xl p-4 shadow-card animate-card-in stagger-1">
         {isLoading ? (
           <div className="py-8 flex items-center justify-center gap-2 text-xs text-ink-subtle font-mono">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -294,7 +311,7 @@ export const CategoryCatalogView: React.FC = () => {
       {auditCode && (
         <div
           data-testid="category-audit-panel"
-          className="bg-surface border border-line rounded-3xl p-4 shadow-card space-y-3 animate-fade-in"
+          className="bg-surface border border-line rounded-3xl p-4 shadow-card space-y-3 animate-card-in"
         >
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold text-ink uppercase tracking-wider">
@@ -343,115 +360,132 @@ export const CategoryCatalogView: React.FC = () => {
       )}
 
       {/* Create / Edit Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <form
-            onSubmit={handleSave}
-            className="bg-surface border border-line rounded-3xl p-5 w-full max-w-md shadow-xl space-y-3"
+      {isModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fade-in overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="category-modal-title"
+            onClick={() => !isSaving && setIsModalOpen(false)}
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-ink">
-                {editingCategory ? `Edit Category ${editingCategory.code}` : 'Create Category'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-canvas text-ink-subtle"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <form
+              onSubmit={handleSave}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-surface border border-line rounded-3xl p-5 w-full max-w-md max-h-[90vh] overflow-y-auto shadow-xl space-y-3 my-auto"
+            >
+              <div className="flex items-center justify-between">
+                <h3 id="category-modal-title" className="text-sm font-bold text-ink">
+                  {editingCategory ? `Edit Category ${editingCategory.code}` : 'Create Category'}
+                </h3>
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  aria-label="Close category modal"
+                  onClick={() => setIsModalOpen(false)}
+                  className="p-1 rounded-lg hover:bg-canvas text-ink-subtle disabled:opacity-50"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-            <div className="space-y-2.5 text-xs">
-              <div>
-                <label className="block font-semibold text-ink mb-1">Code *</label>
-                <input
-                  type="text"
-                  value={code}
-                  disabled={Boolean(editingCategory)}
-                  onChange={(e) => setCode(e.target.value.toUpperCase())}
-                  placeholder="PRN-THERMAL"
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-canvas border border-line font-mono disabled:opacity-60"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-ink mb-1">Name *</label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Thermal Receipt Printer"
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-canvas border border-line"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-ink mb-1">Parent Category</label>
-                <select
-                  aria-label="Parent Category"
-                  value={parentCode}
-                  onChange={(e) => setParentCode(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-canvas border border-line"
-                >
-                  <option value="">None (Top-Level Category)</option>
-                  {tree
-                    .filter((p) => p.code !== editingCategory?.code)
-                    .map((p) => (
-                      <option key={p.code} value={p.code}>
-                        {p.code} — {p.name}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-ink mb-1">Default Risk</label>
-                <select
-                  aria-label="Default Risk"
-                  value={defaultRisk}
-                  onChange={(e) => setDefaultRisk(e.target.value as RiskLevel | '')}
-                  className="w-full px-2.5 py-1.5 rounded-xl bg-canvas border border-line"
-                >
-                  <option value="">None (Inherit from Parent)</option>
-                  <option value="Low">Low</option>
-                  <option value="Medium">Medium</option>
-                  <option value="High">High</option>
-                  <option value="Critical">Critical</option>
-                </select>
-              </div>
-              {editingCategory && (
-                <label className="inline-flex items-center gap-2 cursor-pointer pt-1">
+              <div className="space-y-2.5 text-xs">
+                <div>
+                  <label htmlFor="cat-code-input" className="block font-semibold text-ink mb-1">Code *</label>
                   <input
-                    type="checkbox"
-                    checked={isActive}
-                    onChange={(e) => setIsActive(e.target.checked)}
-                    className="rounded border-line"
+                    id="cat-code-input"
+                    type="text"
+                    value={code}
+                    disabled={Boolean(editingCategory)}
+                    onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    placeholder="PRN-THERMAL"
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-canvas border border-line font-mono disabled:opacity-60"
                   />
-                  <span>Active Category</span>
-                </label>
-              )}
-            </div>
+                </div>
+                <div>
+                  <label htmlFor="cat-name-input" className="block font-semibold text-ink mb-1">Name *</label>
+                  <input
+                    id="cat-name-input"
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Thermal Receipt Printer"
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-canvas border border-line"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cat-parent-select" className="block font-semibold text-ink mb-1">Parent Category</label>
+                  <select
+                    id="cat-parent-select"
+                    aria-label="Parent Category"
+                    value={parentCode}
+                    onChange={(e) => setParentCode(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-canvas border border-line"
+                  >
+                    <option value="">None (Top-Level Category)</option>
+                    {tree
+                      .filter((p) => p.code !== editingCategory?.code)
+                      .map((p) => (
+                        <option key={p.code} value={p.code}>
+                          {p.code} — {p.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="cat-risk-select" className="block font-semibold text-ink mb-1">Default Risk</label>
+                  <select
+                    id="cat-risk-select"
+                    aria-label="Default Risk"
+                    value={defaultRisk}
+                    onChange={(e) => setDefaultRisk(e.target.value as RiskLevel | '')}
+                    className="w-full px-2.5 py-1.5 rounded-xl bg-canvas border border-line"
+                  >
+                    <option value="">None (Inherit from Parent)</option>
+                    <option value="Low">Low</option>
+                    <option value="Medium">Medium</option>
+                    <option value="High">High</option>
+                    <option value="Critical">Critical</option>
+                  </select>
+                </div>
+                {editingCategory && (
+                  <label className="inline-flex items-center gap-2 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={isActive}
+                      onChange={(e) => setIsActive(e.target.checked)}
+                      className="rounded border-line"
+                    />
+                    <span>Active Category</span>
+                  </label>
+                )}
+              </div>
 
-            {formError && <p className="text-xs text-rose-600 font-medium">{formError}</p>}
+              {formError && <p className="text-xs text-rose-600 font-medium">{formError}</p>}
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="px-3.5 py-1.5 rounded-xl border border-line text-xs font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="px-4 py-1.5 rounded-xl bg-zinc-900 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{editingCategory ? 'Save Changes' : 'Create Category'}</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-3.5 py-1.5 rounded-xl border border-line text-xs font-semibold disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="px-4 py-1.5 rounded-xl bg-zinc-900 dark:bg-orange-500 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{editingCategory ? 'Save Changes' : 'Create Category'}</span>
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

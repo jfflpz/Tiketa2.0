@@ -1,5 +1,6 @@
 // @spec F-02: Staff Profile Modal with Photo Upload, Initials Fallback & Object URL Revocation
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Upload, Trash2, Loader2, AlertCircle, CheckCircle2, User, KeyRound } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { StaffAvatar } from '../../components/common/StaffAvatar';
@@ -237,7 +238,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({ isOpen, onClose 
   const currentDisplayAvatarUrl = previewUrl || currentUser.avatarUrl || null;
   const username = currentUser.username || currentUser.email.split('@')[0];
 
-  return (
+  const modalContent = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto animate-fade-in"
       role="dialog"
@@ -465,4 +466,6 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({ isOpen, onClose 
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

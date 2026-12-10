@@ -53,59 +53,68 @@ export const HeaderMessagesPopover: React.FC<HeaderMessagesPopoverProps> = ({
       <button
         type="button"
         onClick={() => setMailOpen(!mailOpen)}
-        className={`relative p-2 rounded-lg transition-colors active:scale-95 ${
-          mailOpen ? 'bg-orange-50 text-orange-600' : 'hover:bg-zinc-100 text-zinc-600'
+        className={`relative p-2 rounded-xl border transition-all duration-150 active:scale-95 ${
+          mailOpen
+            ? 'bg-orange-50 border-orange-200 text-orange-600 dark:bg-orange-950/40 dark:border-orange-800'
+            : 'bg-surface border-transparent hover:border-line hover:bg-canvas text-ink-subtle hover:text-ink'
         }`}
         title="Messages & Unassigned Dispatch Pool"
         aria-label="Messages and Dispatches"
       >
         <Mail className="w-4 h-4" />
         {totalMailCount > 0 && (
-          <span className="px-1 min-w-[16px] h-4 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center absolute -top-0.5 -right-0.5 shadow-sm">
+          <span className="px-1 min-w-[16px] h-4 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center absolute -top-0.5 -right-0.5 shadow-xs tabular-nums">
             {totalMailCount}
           </span>
         )}
       </button>
 
       {mailOpen && (
-        <div className="fixed left-3 right-3 top-[68px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-96 max-w-none sm:max-w-[92vw] bg-white rounded-2xl shadow-2xl border border-zinc-200/90 overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-100">
-          <div className="px-4 py-3 bg-zinc-50 border-b border-zinc-100 flex items-center justify-between">
-            <span className="text-xs font-bold text-ink">Messages &amp; Dispatches</span>
-            <span className="text-[11px] text-zinc-400">Click to reply</span>
+        <div className="fixed left-3 right-3 top-[56px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-96 max-w-none sm:max-w-[92vw] bg-surface rounded-2xl shadow-2xl border border-line overflow-hidden z-50 animate-fade-in">
+          <div className="px-4 py-3 bg-canvas border-b border-line flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="w-1 h-3.5 rounded-full bg-orange-500" />
+              <span className="text-xs font-bold text-ink">Messages &amp; Dispatches</span>
+            </div>
+            <span className="text-[11px] font-medium text-ink-faint">Click to reply</span>
           </div>
 
-          <div className="grid grid-cols-2 p-1.5 bg-zinc-100/70 border-b border-zinc-200/70 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setMailTab('chats')}
-              className={`py-1.5 rounded-lg text-center transition-all ${
-                mailTab === 'chats'
-                  ? 'bg-white text-ink shadow-sm'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              Active Chats ({ticketsWithMessages.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setMailTab('unassigned')}
-              className={`py-1.5 rounded-lg text-center transition-all ${
-                mailTab === 'unassigned'
-                  ? 'bg-white text-ink shadow-sm'
-                  : 'text-zinc-500 hover:text-zinc-800'
-              }`}
-            >
-              Unassigned ({unassignedTickets.length})
-            </button>
+          <div className="p-2 bg-surface border-b border-line-subtle">
+            <div className="grid grid-cols-2 p-1 bg-canvas rounded-xl border border-line text-xs font-semibold gap-1">
+              <button
+                type="button"
+                onClick={() => setMailTab('chats')}
+                className={`py-1.5 rounded-lg text-center transition-all duration-150 ${
+                  mailTab === 'chats'
+                    ? 'bg-orange-500 text-white shadow-2xs font-bold'
+                    : 'text-ink-subtle hover:text-ink'
+                }`}
+              >
+                Active Chats ({ticketsWithMessages.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMailTab('unassigned')}
+                className={`py-1.5 rounded-lg text-center transition-all duration-150 ${
+                  mailTab === 'unassigned'
+                    ? 'bg-orange-500 text-white shadow-2xs font-bold'
+                    : 'text-ink-subtle hover:text-ink'
+                }`}
+              >
+                Unassigned ({unassignedTickets.length})
+              </button>
+            </div>
           </div>
 
-          <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100">
+          <div className="max-h-80 overflow-y-auto p-2 space-y-1.5">
             {mailTab === 'chats' ? (
               ticketsWithMessages.length === 0 ? (
-                <div className="p-8 text-center">
-                  <MessageSquare className="w-8 h-8 text-zinc-300 mx-auto mb-2" />
+                <div className="p-7 text-center">
+                  <div className="w-10 h-10 rounded-xl bg-canvas border border-line text-ink-faint flex items-center justify-center mx-auto mb-2.5">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
                   <p className="text-xs font-bold text-ink">No active chat messages</p>
-                  <p className="text-[11px] text-zinc-500 mt-0.5">
+                  <p className="text-[11px] text-ink-subtle mt-0.5">
                     Employee conversations will appear here in real-time.
                   </p>
                 </div>
@@ -114,47 +123,50 @@ export const HeaderMessagesPopover: React.FC<HeaderMessagesPopoverProps> = ({
                   const lastMsg = t.messages![t.messages!.length - 1];
                   const isEmployee = lastMsg.senderRole === 'employee';
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={t.id}
                       onClick={() => {
                         onSelectTicket(t.id);
                         setMailOpen(false);
                       }}
-                      className="p-3 hover:bg-orange-50/40 transition-colors cursor-pointer flex items-start gap-3 group"
+                      className="w-full text-left p-2.5 rounded-xl bg-canvas/50 hover:bg-orange-50/50 dark:hover:bg-zinc-800/60 border border-line hover:border-orange-200 transition-all duration-150 cursor-pointer flex items-start gap-2.5 group"
                     >
-                      <div className="w-8 h-8 rounded-full bg-zinc-100 border border-zinc-200 flex items-center justify-center shrink-0 mt-0.5">
-                        <span className="text-xs font-bold text-zinc-700">
+                      <div className="w-8 h-8 rounded-xl bg-surface border border-line flex items-center justify-center shrink-0 mt-0.5">
+                        <span className="text-xs font-bold text-ink-muted">
                           {lastMsg.senderName.slice(0, 2).toUpperCase()}
                         </span>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
+                        <div className="flex items-center justify-between gap-1.5">
                           <span className="text-xs font-bold text-ink truncate">
                             {lastMsg.senderName}
                           </span>
-                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-zinc-100 text-zinc-700 shrink-0 whitespace-nowrap">
+                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-surface border border-line text-ink group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-500 transition-colors shrink-0 whitespace-nowrap">
                             {t.ticketCode}
                           </span>
                         </div>
-                        <p className="text-[11px] text-zinc-600 mt-0.5 line-clamp-2">
+                        <p className="text-[11px] text-ink-muted mt-0.5 line-clamp-2">
                           {lastMsg.message}
                         </p>
-                        <div className="flex items-center justify-between gap-1 mt-1 text-[10px] text-zinc-400">
+                        <div className="flex items-center justify-between gap-1 mt-1 text-[10px] text-ink-faint">
                           <span>
-                            {isEmployee ? '👤 Requestor' : '🛠️ IT Tech'} • {t.location}
+                            {isEmployee ? 'Requestor' : 'IT Support'} • {t.location}
                           </span>
                           <span>{lastMsg.timestamp}</span>
                         </div>
                       </div>
-                    </div>
+                    </button>
                   );
                 })
               )
             ) : unassignedTickets.length === 0 ? (
-              <div className="p-8 text-center">
-                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
+              <div className="p-7 text-center">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center mx-auto mb-2.5">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
                 <p className="text-xs font-bold text-ink">Queue is clear</p>
-                <p className="text-[11px] text-zinc-500 mt-0.5">
+                <p className="text-[11px] text-ink-subtle mt-0.5">
                   All submitted tickets have been claimed by technicians.
                 </p>
               </div>
@@ -162,35 +174,36 @@ export const HeaderMessagesPopover: React.FC<HeaderMessagesPopoverProps> = ({
               unassignedTickets.map((t) => (
                 <div
                   key={t.id}
-                  className="p-3 hover:bg-orange-50/40 transition-colors flex items-start justify-between gap-2"
+                  className="p-2.5 rounded-xl bg-canvas/50 hover:bg-orange-50/50 dark:hover:bg-zinc-800/60 border border-line hover:border-orange-200 transition-all duration-150 flex items-start justify-between gap-2 group"
                 >
-                  <div
-                    className="min-w-0 flex-1 cursor-pointer"
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 cursor-pointer text-left"
                     onClick={() => {
                       onSelectTicket(t.id);
                       setMailOpen(false);
                     }}
                   >
                     <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-zinc-900 text-white shrink-0 whitespace-nowrap">
+                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-surface border border-line text-ink group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-500 transition-colors shrink-0 whitespace-nowrap">
                         {t.ticketCode}
                       </span>
                       <span className="font-bold text-xs text-ink truncate">{t.task}</span>
                     </div>
-                    <p className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                    <p className="text-[11px] text-ink-subtle mt-1 truncate">
                       {t.requestor} • {t.location} ({t.department})
                     </p>
-                    <p className="text-[10px] text-zinc-400 mt-0.5">
+                    <p className="text-[10px] text-ink-faint mt-0.5">
                       Opened at {formatStandardTime(t.timeStarted)} • {t.priority} Priority
                     </p>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     onClick={(e) => {
                       onClaimAndChat(e, t);
                       setMailOpen(false);
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-[11px] font-bold shrink-0 transition-all shadow-sm"
+                    className="px-2.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-[11px] font-bold shrink-0 transition-all shadow-2xs"
                   >
                     Claim &amp; Chat
                   </button>

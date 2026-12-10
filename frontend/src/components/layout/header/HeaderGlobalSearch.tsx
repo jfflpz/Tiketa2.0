@@ -97,7 +97,7 @@ export const HeaderGlobalSearch: React.FC<HeaderGlobalSearchProps> = ({
   return (
     <div className="relative hidden sm:block" ref={searchRef}>
       <div className="relative flex items-center">
-        <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 pointer-events-none" />
+        <Search className="w-3.5 h-3.5 text-ink-faint absolute left-3 pointer-events-none" />
         <input
           ref={searchInputRef}
           type="text"
@@ -108,7 +108,8 @@ export const HeaderGlobalSearch: React.FC<HeaderGlobalSearchProps> = ({
             setSearchOpen(true);
           }}
           placeholder="Search tickets, names, hubs... ( / )"
-          className="pl-9 pr-8 py-1.5 bg-[#F4F6F9] border border-transparent focus:border-orange-400 focus:bg-white rounded-lg text-xs text-ink placeholder:text-zinc-400 focus:outline-none w-64 lg:w-72 transition-all"
+          aria-label="Search tickets, names, and hubs"
+          className="pl-9 pr-8 py-1.5 bg-canvas border border-line focus:border-orange-500 focus:bg-surface rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none w-64 lg:w-72 transition-all duration-150"
         />
         {searchQuery && (
           <button
@@ -117,8 +118,9 @@ export const HeaderGlobalSearch: React.FC<HeaderGlobalSearchProps> = ({
               onSearchChange('');
               searchInputRef.current?.focus();
             }}
-            className="absolute right-2.5 text-zinc-400 hover:text-zinc-600 p-0.5 rounded transition-colors"
+            className="absolute right-2.5 text-ink-faint hover:text-ink p-0.5 rounded-md transition-colors"
             title="Clear search"
+            aria-label="Clear search"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -126,22 +128,28 @@ export const HeaderGlobalSearch: React.FC<HeaderGlobalSearchProps> = ({
       </div>
 
       {searchOpen && (
-        <div className="absolute left-0 top-full mt-2 w-96 max-w-[90vw] bg-white rounded-xl shadow-2xl border border-zinc-200/90 overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-100">
-          <div className="px-3.5 py-2.5 bg-zinc-50 border-b border-zinc-100 flex items-center justify-between text-[11px] font-semibold text-zinc-600">
-            <span>
-              {searchQuery.trim()
-                ? `Results for "${searchQuery}" (${searchResults.length})`
-                : 'Recent Active Tickets'}
+        <div className="absolute right-0 sm:left-0 top-full mt-2 w-[400px] max-w-[92vw] bg-surface rounded-2xl shadow-2xl border border-line overflow-hidden z-50 animate-fade-in">
+          <div className="px-4 py-2.5 bg-canvas border-b border-line flex items-center justify-between text-[11px] font-semibold text-ink-subtle">
+            <div className="flex items-center gap-2">
+              <span className="w-1 h-3 rounded-full bg-orange-500" />
+              <span>
+                {searchQuery.trim()
+                  ? `Results for "${searchQuery}" (${searchResults.length})`
+                  : 'Recent Active Tickets'}
+              </span>
+            </div>
+            <span className="px-1.5 py-0.5 rounded bg-surface border border-line text-[10px] text-ink-faint font-mono">
+              ESC
             </span>
-            <span className="text-zinc-400 font-normal">Esc to close</span>
           </div>
 
-          <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100">
+          <div className="max-h-80 overflow-y-auto p-2 space-y-1.5">
             {searchResults.length === 0 ? (
-              <div className="p-6 text-center text-xs text-zinc-500">
-                <p className="font-semibold text-zinc-700">No matching tickets found</p>
-                <p className="text-[11px] mt-1 text-zinc-400">
-                  Try searching by ticket code (e.g. T-261042), requestor, or terminal hub.
+              <div className="p-6 text-center text-xs text-ink-subtle">
+                <Search className="w-6 h-6 mx-auto mb-2 text-ink-faint" />
+                <p className="font-bold text-ink">No matching tickets found</p>
+                <p className="text-[11px] mt-1 text-ink-subtle">
+                  Try searching by ticket code (e.g. T-2610), requestor, or terminal hub.
                 </p>
               </div>
             ) : (
@@ -153,58 +161,58 @@ export const HeaderGlobalSearch: React.FC<HeaderGlobalSearchProps> = ({
                     onSelectTicket(ticket.id);
                     setSearchOpen(false);
                   }}
-                  className="w-full text-left p-3 hover:bg-orange-50/50 active:bg-orange-50 transition-colors flex items-start gap-3 group"
+                  className="w-full text-left p-2.5 rounded-xl bg-canvas/50 hover:bg-orange-50/50 dark:hover:bg-zinc-800/60 border border-line hover:border-orange-200 transition-all duration-150 flex items-start gap-2.5 group"
                 >
                   <div className="mt-0.5 shrink-0">
-                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-zinc-900 text-white group-hover:bg-orange-600 transition-colors shrink-0 whitespace-nowrap">
+                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-surface border border-line text-ink group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-500 transition-colors shrink-0 whitespace-nowrap">
                       {ticket.ticketCode}
                     </span>
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-bold text-ink truncate">
+                      <span className="text-xs font-bold text-ink truncate group-hover:text-orange-600 transition-colors">
                         {ticket.task}
                       </span>
                       <span
-                        className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${getStatusBadge(
+                        className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md border ${getStatusBadge(
                           ticket.status
                         )}`}
                       >
                         {ticket.status}
                       </span>
                       <span
-                        className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${getPriorityBadge(
+                        className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md border ${getPriorityBadge(
                           ticket.priority
                         )}`}
                       >
                         {ticket.priority}
                       </span>
                     </div>
-                    <p className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                    <p className="text-[11px] text-ink-subtle mt-0.5 truncate">
                       {ticket.requestor} • {ticket.location} • {ticket.department}
                     </p>
                     {ticket.description && (
-                      <p className="text-[11px] text-zinc-400 mt-1 line-clamp-1 italic">
-                        "{ticket.description}"
+                      <p className="text-[11px] text-ink-faint mt-1 line-clamp-1">
+                        {ticket.description}
                       </p>
                     )}
                   </div>
-                  <ChevronRight className="w-4 h-4 text-zinc-300 group-hover:text-orange-500 shrink-0 self-center transition-colors" />
+                  <ChevronRight className="w-4 h-4 text-ink-faint group-hover:text-orange-500 shrink-0 self-center transition-colors" />
                 </button>
               ))
             )}
           </div>
 
           {searchQuery.trim() && (
-            <div className="p-2 bg-zinc-50 border-t border-zinc-100 flex items-center justify-between text-[11px]">
-              <span className="text-zinc-500">Showing top matches</span>
+            <div className="px-4 py-2.5 bg-canvas border-t border-line flex items-center justify-between text-[11px]">
+              <span className="text-ink-subtle">Showing top matches</span>
               <button
                 type="button"
                 onClick={() => {
                   onViewQueue();
                   setSearchOpen(false);
                 }}
-                className="text-orange-600 hover:text-orange-700 font-bold flex items-center gap-1"
+                className="text-orange-600 hover:text-orange-700 font-bold flex items-center gap-1 press-fx"
               >
                 View in Ticket Queue <ArrowRight className="w-3 h-3" />
               </button>

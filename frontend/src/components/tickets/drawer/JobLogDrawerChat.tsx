@@ -39,8 +39,10 @@ export const JobLogDrawerChat: React.FC<JobLogDrawerChatProps> = ({
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [hasUnseenNewMessage, setHasUnseenNewMessage] = useState(false);
+  const [quickReplyPulse, setQuickReplyPulse] = useState(false);
 
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+  const composerInputRef = useRef<HTMLInputElement | null>(null);
   const isFetchingRef = useRef(false);
   const activeTicketIdRef = useRef(ticket.id);
   const previousMessageCountRef = useRef(ticket.messages?.length ?? 0);
@@ -152,6 +154,9 @@ export const JobLogDrawerChat: React.FC<JobLogDrawerChatProps> = ({
     if (readOnly) return;
     onSendMessage(replyText, false);
     scrollToBottom();
+    composerInputRef.current?.focus();
+    setQuickReplyPulse(true);
+    window.setTimeout(() => setQuickReplyPulse(false), 450);
   };
 
   return (
@@ -335,6 +340,7 @@ export const JobLogDrawerChat: React.FC<JobLogDrawerChatProps> = ({
           <form onSubmit={handleSend} className="space-y-2">
             <div className="flex items-center gap-2">
               <input
+                ref={composerInputRef}
                 type="text"
                 value={chatDraft}
                 onChange={(e) => {
@@ -346,7 +352,9 @@ export const JobLogDrawerChat: React.FC<JobLogDrawerChatProps> = ({
                     ? 'Add confidential note visible only to IT staff...'
                     : `Message ${ticket.requestor} as ${techSenderName}...`
                 }
-                className={`flex-1 min-w-0 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs text-ink focus:outline-none transition-colors ${
+                className={`flex-1 min-w-0 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs text-ink focus:outline-none transition-all duration-150 ${
+                  quickReplyPulse ? 'ring-2 ring-orange-400/60 border-orange-500 ' : ''
+                }${
                   isInternalMode
                     ? 'bg-amber-50/60 border border-amber-300 focus:border-amber-600 placeholder:text-amber-700/60'
                     : 'bg-canvas border border-line focus:border-zinc-900'

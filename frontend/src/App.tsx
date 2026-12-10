@@ -33,7 +33,14 @@ export default function App() {
   const currentUser = useAppStore((state) => state.currentUser);
   const activeView = useAppStore((state) => state.activeView);
   const setActiveView = useAppStore((state) => state.setActiveView);
+  const theme = useAppStore((state) => state.theme);
   const verifyTicketCode = useAppStore((state) => state.verifyTicketCode);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+    }
+  }, [theme]);
   const isHydratingAuth = useAppStore((state) => state.isHydratingAuth);
   const fetchQueueApi = useAppStore((state) => state.fetchQueueApi);
   const hydrateAuthApi = useAppStore((state) => state.hydrateAuthApi);
@@ -170,14 +177,14 @@ export default function App() {
     : (allowedViews[0] ?? getDefaultHomeForRole(userRole));
 
   return (
-    <div className="flex h-screen w-full max-w-full overflow-hidden bg-[#F4F6F9] text-ink font-sans">
+    <div className="flex h-screen w-full max-w-full overflow-hidden bg-canvas text-ink font-sans transition-colors duration-200">
       <Sidebar />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <TopHeader />
 
-        <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-5">
-          <div className="max-w-[1440px] mx-auto">
+        <main className="flex-1 overflow-y-auto px-3 sm:px-5 py-3.5 sm:py-4">
+          <div className="max-w-[1600px] mx-auto">
             <Suspense
               fallback={
                 <div className="flex items-center justify-center min-h-[350px]">

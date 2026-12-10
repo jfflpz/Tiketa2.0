@@ -1,4 +1,4 @@
-// @spec SR-03 & F-08: Authoritative IT Specialist Job Logs Sheet & Safe CSV Export
+// @spec SR-03 & F-08: Authoritative IT Specialist Job Logs Sheet & Safe XLSX Export
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   FileSpreadsheet,
@@ -7,6 +7,8 @@ import {
   UserCheck,
   Loader2,
   AlertCircle,
+  RefreshCw,
+  X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { COMPANIES } from '../../constants/domain';
@@ -16,13 +18,17 @@ import { mapStaffTicket } from '../../utils/mapStaffTicket';
 import { formatStandardTime } from '../../utils/timeFormat';
 import type { Ticket } from '../../types/ticket';
 
+const MODE_OPTIONS: Array<{ value: 'ALL' | 'SITE' | 'REM'; label: string }> = [
+  { value: 'ALL', label: 'All Modes' },
+  { value: 'SITE', label: 'On-Site (SITE)' },
+  { value: 'REM', label: 'Remote (REM)' },
+];
+
 export const JobLogSheetView: React.FC = () => {
   const currentUser = useAppStore((state) => state.currentUser);
   const queueTickets = useAppStore((state) => state.tickets);
   const setSelectedTicketId = useAppStore((state) => state.setSelectedTicketId);
   const addToast = useAppStore((state) => state.addToast);
-  const serverDictionaries = useAppStore((state) => state.serverDictionaries);
-  const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
 
   const [historyTickets, setHistoryTickets] = useState<Ticket[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
@@ -34,14 +40,12 @@ export const JobLogSheetView: React.FC = () => {
   const isSupervisorOrAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
   const accountEmployeeName = currentUser?.name ?? 'IT Specialist';
 
-  // @spec F-08 & F-04: Load authoritative job history ledger via GET /api/v1/tickets/history
-  // Supervisors and Admins view overall history (technician_id: undefined)
   const loadAuthoritativeHistory = useCallback(async () => {
     setIsLoadingHistory(true);
     setHistoryError(null);
     try {
-      if (!serverDictionaries) {
-        await fetchDictionaries();
+      if (!useAppStore.getState().serverDictionaries) {
+        await useAppStore.getState().fetchDictionaries();
       }
 
       const dicts = useAppStore.getState().serverDictionaries;
@@ -59,7 +63,7 @@ export const JobLogSheetView: React.FC = () => {
           mapStaffTicket(
             row,
             dicts,
-            (currentStaff || []).find((m: any) => m.id === row.assigned_tech_id)?.name
+            (currentStaff || []).find((m: { id: string; name: string }) => m.id === row.assigned_tech_id)?.name
           )
         );
         setHistoryTickets(mapped);
@@ -73,13 +77,16 @@ export const JobLogSheetView: React.FC = () => {
     } finally {
       setIsLoadingHistory(false);
     }
-  }, [isSupervisorOrAdmin, currentUser?.id, serverDictionaries, fetchDictionaries]);
+  }, [isSupervisorOrAdmin, currentUser?.id]);
 
   useEffect(() => {
-    loadAuthoritativeHistory();
+    if (!isSupervisorOrAdmin && currentUser?.id) {
+      loadAuthoritativeHistory();
+    } else if (isSupervisorOrAdmin) {
+      loadAuthoritativeHistory();
+    }
   }, [loadAuthoritativeHistory]);
 
-  // @spec F-04 & F-08: Authoritative history ledger with queue deduplication fallback
   const candidateTickets = useMemo(() => {
     const list = historyTickets.length > 0 ? historyTickets : queueTickets;
     const map = new Map<string, Ticket>();
@@ -98,10 +105,7 @@ export const JobLogSheetView: React.FC = () => {
     }
     return combined.filter((t) => {
       if (!currentUser?.id) return false;
-      return (
-        t.workedById === currentUser.id ||
-        t.assigned_tech_id === currentUser.id
-      );
+      return t.workedById === currentUser.id || t.assigned_tech_id === currentUser.id;
     });
   }, [isSupervisorOrAdmin, currentUser?.id, historyTickets, queueTickets]);
 
@@ -116,13 +120,24 @@ export const JobLogSheetView: React.FC = () => {
         t.requestor.toLowerCase().includes(q) ||
         t.task.toLowerCase().includes(q) ||
         t.location.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q)
+        t.description.toLowerCase().includes(q) ||
+        (t.workedBy && t.workedBy.toLowerCase().includes(q))
       );
     });
   }, [candidateTickets, companyFilter, modeFilter, sheetSearch]);
 
+  const ledgerSummary = useMemo(() => {
+    let totalHours = 0;
+    let siteCount = 0;
+    let remCount = 0;
+    for (const t of filteredLogs) {
+      if (t.duration != null && !Number.isNaN(t.duration)) totalHours += t.duration;
+      if (t.mode === 'SITE') siteCount++;
+      else if (t.mode === 'REM') remCount++;
+    }
+    return { totalHours, siteCount, remCount };
+  }, [filteredLogs]);
 
-  // @spec F-08 & B-07: Executive Styled XLSX Export with 15 Canonical Columns
   const exportJobLogsXlsx = async () => {
     try {
       const blob = await ticketsApi.downloadJobLogsXLSX();
@@ -131,55 +146,73 @@ export const JobLogSheetView: React.FC = () => {
       link.href = url;
       const fileName = isSupervisorOrAdmin
         ? `all_staff_job_logs_${Date.now()}.xlsx`
-        : `${(currentUser?.username || 'my')}_job_logs.xlsx`;
+        : `${currentUser?.username || 'my'}_job_logs.xlsx`;
       link.setAttribute('download', fileName);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       window.URL.revokeObjectURL(url);
 
-      addToast(
-        'Export Complete',
-        `Exported verified job log records to ${fileName}`,
-        'success'
-      );
-    } catch (err: any) {
-      addToast(
-        'Export Failed',
-        err.response?.data?.detail || 'Failed to download Excel job logs',
-        'warning'
-      );
+      addToast('Export Complete', `Exported verified job log records to ${fileName}`, 'success');
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      addToast('Export Failed', detail || 'Failed to download Excel job logs', 'warning');
     }
   };
 
   return (
-    <div className="space-y-5 pb-8">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl font-bold text-ink tracking-tight">
+    <div className="space-y-4 pb-8 animate-fade-in">
+      {/* Slim Top Header & Primary Export Strip */}
+      <div className="bg-surface border border-line rounded-2xl p-3.5 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-3 animate-card-in stagger-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <span className="w-1 h-4 rounded-full bg-orange-500" />
+            <h1 className="text-sm font-bold text-ink tracking-tight">
               {isSupervisorOrAdmin ? 'All Staff Job Logs Ledger' : `My Job Logs — ${accountEmployeeName}`}
             </h1>
-            {!isSupervisorOrAdmin && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200/70 text-xs font-bold">
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Account: {accountEmployeeName}</span>
-              </span>
-            )}
           </div>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            {isSupervisorOrAdmin
-              ? 'Authoritative 15-column IT service job log ledger across all terminals (includes closed & resolved work).'
-              : `Personal 15-column job log sheet scoped to UUID ${currentUser?.id || 'active account'} (includes closed work).`}
-          </p>
+
+          {!isSupervisorOrAdmin && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-300 border border-orange-200 dark:border-orange-500/30 text-[11px] font-bold">
+              <UserCheck className="w-3 h-3" />
+              <span>Account: {accountEmployeeName}</span>
+            </span>
+          )}
+
+          <span className="px-2.5 py-0.5 rounded-full bg-canvas border border-line text-[11px] font-semibold text-ink-subtle tabular-nums">
+            {filteredLogs.length} Record{filteredLogs.length === 1 ? '' : 's'}
+          </span>
+
+          {filteredLogs.length > 0 && (
+            <span className="hidden xl:inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-canvas border border-line text-[11px] font-mono text-ink-subtle tabular-nums">
+              <span>SITE {ledgerSummary.siteCount}</span>
+              <span>•</span>
+              <span>REM {ledgerSummary.remCount}</span>
+              <span>•</span>
+              <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                {ledgerSummary.totalHours.toFixed(2)} hrs
+              </span>
+            </span>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
+            onClick={loadAuthoritativeHistory}
+            disabled={isLoadingHistory}
+            className="py-1.5 px-3 rounded-xl bg-canvas hover:bg-orange-50 dark:hover:bg-orange-500/15 text-ink hover:text-orange-600 border border-line text-xs font-semibold inline-flex items-center gap-1.5 transition-colors press-fx"
+            title="Refresh job logs"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingHistory ? 'animate-spin text-orange-500' : ''}`} />
+            <span>Refresh</span>
+          </button>
+
+          <button
+            type="button"
             onClick={exportJobLogsXlsx}
             disabled={filteredLogs.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white text-xs font-bold shadow-sm transition-colors press-fx tabular-nums"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export Filtered Job Logs (XLSX) • {filteredLogs.length} Records</span>
@@ -187,43 +220,70 @@ export const JobLogSheetView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Personal Job Logs Spreadsheet Container */}
-      <div className="bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card space-y-4">
-        {/* Filter Bar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-2 border-b border-[#ECEEF2]">
-          <div className="flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4 text-orange-500" />
-            <span className="text-sm font-bold text-ink">
-              {isSupervisorOrAdmin
-                ? `All Job Log Records (${filteredLogs.length})`
-                : `${accountEmployeeName}'s Job Log Sheet (${filteredLogs.length} Records)`}
-            </span>
-            {isLoadingHistory && (
-              <span className="flex items-center gap-1 text-[11px] text-zinc-400 font-mono">
-                <Loader2 className="w-3 h-3 animate-spin text-orange-500" />
-                Loading ledger...
+      {/* Main 15-Column Ledger Surface */}
+      <div className="bg-surface border border-line rounded-2xl p-4 shadow-card space-y-3.5 animate-card-in stagger-2">
+        {/* Filter Strip */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-line">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2 mr-1">
+              <FileSpreadsheet className="w-4 h-4 text-orange-500" />
+              <span className="text-xs font-bold uppercase tracking-wider text-ink">
+                {isSupervisorOrAdmin
+                  ? `All Job Log Records (${filteredLogs.length})`
+                  : `${accountEmployeeName}'s Job Log Sheet (${filteredLogs.length} Records)`}
               </span>
-            )}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Filter by support mode"
+              className="inline-flex items-center gap-1 p-1 rounded-xl bg-canvas border border-line"
+            >
+              {MODE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setModeFilter(opt.value)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all duration-150 press-fx ${
+                    modeFilter === opt.value
+                      ? 'bg-orange-500 text-white shadow-xs'
+                      : 'text-ink-subtle hover:text-ink'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 sm:w-56 min-w-[180px]">
+              <Search className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
+                aria-label="Search job logs"
                 value={sheetSearch}
                 onChange={(e) => setSheetSearch(e.target.value)}
                 placeholder="Filter job logs..."
-                className="pl-8 pr-3 py-1.5 bg-[#F4F6F9] rounded-lg text-xs text-ink focus:outline-none focus:bg-white focus:ring-1
-                focus:ring-orange-400 w-48"
+                className="w-full pl-8 pr-7 py-1.5 bg-canvas border border-line rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500 transition-colors"
               />
+              {sheetSearch && (
+                <button
+                  type="button"
+                  aria-label="Clear job log search"
+                  onClick={() => setSheetSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-ink-subtle hover:text-ink"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
 
             <select
               aria-label="Filter by company"
               value={companyFilter}
               onChange={(e) => setCompanyFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg bg-[#F4F6F9] border border-[#ECEEF2] text-xs font-semibold text-ink"
+              className="px-3 py-1.5 rounded-xl bg-canvas border border-line text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
             >
               <option value="ALL">All 11 Companies</option>
               {COMPANIES.map((c) => (
@@ -232,27 +292,14 @@ export const JobLogSheetView: React.FC = () => {
                 </option>
               ))}
             </select>
-
-            <select
-              aria-label="Filter by support mode"
-              value={modeFilter}
-              onChange={(e) =>
-                setModeFilter(e.target.value as 'ALL' | 'SITE' | 'REM')
-              }
-              className="px-3 py-1.5 rounded-lg bg-[#F4F6F9] border border-[#ECEEF2] text-xs font-semibold text-ink"
-            >
-              <option value="ALL">Mode: All (SITE &amp; REM)</option>
-              <option value="SITE">On-Site (SITE)</option>
-              <option value="REM">Remote (REM)</option>
-            </select>
           </div>
         </div>
 
         {/* Horizontally Scrollable 15-Column Job Log Table */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto rounded-xl border border-line">
           <table className="w-full text-left border-collapse whitespace-nowrap text-xs">
             <thead>
-              <tr className="bg-[#F4F6F9] text-zinc-600 text-[11px] font-bold border-y border-[#ECEEF2]">
+              <tr className="bg-canvas text-ink-subtle text-[11px] font-bold uppercase tracking-wider border-b border-line">
                 <th className="py-2.5 px-3">Ticket ID</th>
                 <th className="py-2.5 px-3">Company</th>
                 <th className="py-2.5 px-3">Mode</th>
@@ -272,24 +319,26 @@ export const JobLogSheetView: React.FC = () => {
                 <th className="py-2.5 px-3 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#ECEEF2]">
+            <tbody className="divide-y divide-line">
               {isLoadingHistory && candidateTickets.length === 0 ? (
                 <tr>
-                  <td colSpan={16} className="py-12 text-center text-xs">
+                  <td colSpan={17} className="py-12 text-center text-xs">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
                       <span className="font-bold text-ink">Loading authoritative job logs...</span>
-                      <span className="text-zinc-400 text-[11px]">Fetching official records from server history ledger</span>
+                      <span className="text-ink-subtle text-[11px]">
+                        Fetching official records from server history ledger
+                      </span>
                     </div>
                   </td>
                 </tr>
               ) : historyError ? (
                 <tr>
-                  <td colSpan={16} className="py-12 text-center text-xs">
-                    <div className="flex flex-col items-center justify-center gap-2 text-rose-600">
+                  <td colSpan={17} className="py-12 text-center text-xs">
+                    <div className="flex flex-col items-center justify-center gap-2 text-rose-600 dark:text-rose-400">
                       <AlertCircle className="w-6 h-6 text-rose-500" />
                       <span className="font-bold text-sm">Failed to load job history</span>
-                      <span className="text-zinc-500 max-w-md">{historyError}</span>
+                      <span className="text-ink-subtle max-w-md">{historyError}</span>
                       <button
                         type="button"
                         onClick={loadAuthoritativeHistory}
@@ -302,11 +351,11 @@ export const JobLogSheetView: React.FC = () => {
                 </tr>
               ) : filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={16} className="py-12 text-center text-xs">
+                  <td colSpan={17} className="py-12 text-center text-xs">
                     <div className="flex flex-col items-center justify-center gap-2">
-                      <FileSpreadsheet className="w-8 h-8 text-zinc-300" />
+                      <FileSpreadsheet className="w-8 h-8 text-ink-faint" />
                       <span className="font-bold text-ink">No Job Logs Found</span>
-                      <span className="text-zinc-400 text-[11px] max-w-sm">
+                      <span className="text-ink-subtle text-[11px] max-w-sm">
                         {candidateTickets.length === 0
                           ? 'No job logs recorded in the ledger yet.'
                           : 'No job log records matched the current filter criteria.'}
@@ -319,63 +368,62 @@ export const JobLogSheetView: React.FC = () => {
                   <tr
                     key={t.id}
                     onClick={() => setSelectedTicketId(t.id)}
-                    className="hover:bg-orange-50/40 cursor-pointer transition-colors"
+                    className="hover:bg-orange-50/50 dark:hover:bg-orange-500/10 cursor-pointer transition-colors"
                   >
-                    <td className="py-3 px-3 font-mono font-bold text-orange-600">
+                    <td className="py-2.5 px-3 font-mono font-bold text-orange-600 dark:text-orange-400">
                       {t.ticketCode}
                     </td>
-                    <td className="py-3 px-3 font-semibold text-ink">
+                    <td className="py-2.5 px-3 font-semibold text-ink">
                       {t.companyCode} — {t.company}
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-2.5 px-3">
                       <span
-                        className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded ${
+                        className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md border ${
                           t.mode === 'SITE'
-                            ? 'bg-orange-100 text-orange-700'
-                            : 'bg-sky-100 text-sky-700'
+                            ? 'bg-orange-50 dark:bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-500/30'
+                            : 'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30'
                         }`}
                       >
                         {t.mode}
                       </span>
                     </td>
-                    <td className="py-3 px-3">{t.department}</td>
-                    <td className="py-3 px-3 font-semibold text-ink">
-                      {t.requestor}
-                    </td>
-                    <td className="py-3 px-3 font-medium text-ink">{t.task}</td>
-                    <td className="py-3 px-3 max-w-[260px] truncate text-zinc-500">
+                    <td className="py-2.5 px-3 text-ink-muted">{t.department}</td>
+                    <td className="py-2.5 px-3 font-semibold text-ink">{t.requestor}</td>
+                    <td className="py-2.5 px-3 font-medium text-ink">{t.task}</td>
+                    <td className="py-2.5 px-3 max-w-[260px] truncate text-ink-subtle">
                       {t.description}
                     </td>
-                    <td className="py-3 px-3 text-zinc-500">{t.month}</td>
-                    <td className="py-3 px-3 font-mono">{t.dateStarted}</td>
-                    <td className="py-3 px-3 font-mono">{formatStandardTime(t.timeStarted)}</td>
-                    <td className="py-3 px-3 font-mono text-zinc-500">
+                    <td className="py-2.5 px-3 text-ink-subtle">{t.month}</td>
+                    <td className="py-2.5 px-3 font-mono tabular-nums text-ink">{t.dateStarted}</td>
+                    <td className="py-2.5 px-3 font-mono tabular-nums text-ink">
+                      {formatStandardTime(t.timeStarted)}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono tabular-nums text-ink-subtle">
                       {formatStandardTime(t.timeFinished)}
                     </td>
-                    <td className="py-3 px-3 font-mono font-bold text-emerald-700">
+                    <td className="py-2.5 px-3 font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
                       {t.duration !== undefined ? `${t.duration.toFixed(2)} hrs` : '—'}
                     </td>
-                    <td className="py-3 px-3 font-mono text-zinc-500">
+                    <td className="py-2.5 px-3 font-mono tabular-nums text-ink-subtle">
                       {t.dateFinished ?? '—'}
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-2.5 px-3">
                       <StatusBadge status={t.status} size="sm" />
                     </td>
-                    <td className="py-3 px-3 font-semibold text-ink">
+                    <td className="py-2.5 px-3 font-semibold text-ink">
                       {t.location} ({t.locationCode})
                     </td>
-                    <td className="py-3 px-3 font-semibold text-ink">
+                    <td className="py-2.5 px-3 font-semibold text-ink">
                       {t.workedBy?.trim() ? t.workedBy : 'Unassigned'}
                     </td>
-                    <td className="py-3 px-3 text-right">
+                    <td className="py-2.5 px-3 text-right">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedTicketId(t.id);
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-xs
-                        font-semibold transition-colors press-fx"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-canvas border border-line hover:bg-orange-500 hover:text-white hover:border-orange-500 text-ink text-xs font-semibold transition-colors press-fx"
                       >
                         Edit
                       </button>
@@ -390,4 +438,3 @@ export const JobLogSheetView: React.FC = () => {
     </div>
   );
 };
-

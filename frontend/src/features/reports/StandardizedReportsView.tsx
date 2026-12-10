@@ -78,21 +78,45 @@ export const StandardizedReportsView: React.FC = () => {
     : 'Active Period';
 
   return (
-    <div className="space-y-5 pb-8">
-      {/* Header Row */}
+    <div className="space-y-4 pb-8 animate-fade-in">
+      <h1 className="sr-only">Standard Reports</h1>
+      {/* Slim Mode Switcher & Export Bar (breadcrumb sits in TopHeader) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[10px] font-bold uppercase tracking-wider">
-              Management Suite
-            </span>
-          </div>
-          <h1 className="text-xl font-bold tracking-tight text-ink mt-1">
-            Standard Reports
-          </h1>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            Consolidated executive metrics, verified monthly labor distributions, and hardware vulnerability matrices with visual charts.
-          </p>
+        {/* Mode Switcher: Standard 8 Reports vs Asset Service-Age & Cost (F-F2) vs Classification & Risk */}
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-surface border border-line rounded-2xl shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setReportSectionMode('standard')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all duration-150 press-fx ${
+              reportSectionMode === 'standard'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-ink-subtle hover:text-ink'
+            }`}
+          >
+            Standard 8 Reports
+          </button>
+          <button
+            type="button"
+            onClick={() => setReportSectionMode('asset_age')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all duration-150 press-fx ${
+              reportSectionMode === 'asset_age'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-ink-subtle hover:text-ink'
+            }`}
+          >
+            Asset Service-Age &amp; Cost
+          </button>
+          <button
+            type="button"
+            onClick={() => setReportSectionMode('classification_risk')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all duration-150 press-fx ${
+              reportSectionMode === 'classification_risk'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-ink-subtle hover:text-ink'
+            }`}
+          >
+            Classification &amp; Risk
+          </button>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -100,8 +124,7 @@ export const StandardizedReportsView: React.FC = () => {
             <button
               type="button"
               onClick={handleExportCSV}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#ECEEF2] text-xs font-semibold text-zinc-700
-              shadow-sm hover:bg-zinc-50 transition-colors press-fx"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface border border-line text-xs font-semibold text-ink shadow-2xs hover:bg-canvas transition-colors press-fx"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
               <span>Export XLSX</span>
@@ -110,7 +133,7 @@ export const StandardizedReportsView: React.FC = () => {
           <button
             type="button"
             onClick={() => setIsExportModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold shadow-sm transition-colors press-fx"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-orange-500 dark:hover:bg-orange-600 text-white text-xs font-semibold shadow-sm transition-colors press-fx"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export Executive PPTX</span>
@@ -120,43 +143,6 @@ export const StandardizedReportsView: React.FC = () => {
 
       {/* Synchronized Month/Year Period Selector (F-05) */}
       <ReportPeriodSelector />
-
-      {/* Mode Switcher: Standard 8 Reports vs Asset Service-Age & Cost (F-F2) */}
-      <div className="inline-flex items-center gap-1 p-1 bg-surface border border-line rounded-2xl">
-        <button
-          type="button"
-          onClick={() => setReportSectionMode('standard')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-            reportSectionMode === 'standard'
-              ? 'bg-zinc-900 text-white'
-              : 'text-ink-subtle hover:text-ink'
-          }`}
-        >
-          Standard 8 Reports
-        </button>
-        <button
-          type="button"
-          onClick={() => setReportSectionMode('asset_age')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-            reportSectionMode === 'asset_age'
-              ? 'bg-zinc-900 text-white'
-              : 'text-ink-subtle hover:text-ink'
-          }`}
-        >
-          Asset Service-Age &amp; Cost
-        </button>
-        <button
-          type="button"
-          onClick={() => setReportSectionMode('classification_risk')}
-          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-            reportSectionMode === 'classification_risk'
-              ? 'bg-zinc-900 text-white'
-              : 'text-ink-subtle hover:text-ink'
-          }`}
-        >
-          Classification &amp; Risk
-        </button>
-      </div>
 
       {reportSectionMode === 'asset_age' ? (
         <AssetServiceAgeReportSection filters={reportFilters} />
@@ -179,16 +165,17 @@ export const StandardizedReportsView: React.FC = () => {
       />
 
       {/* Active Report Header & Description Banner */}
-      <div className="bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="bg-surface border border-line rounded-2xl p-4 sm:p-5 shadow-card flex flex-col md:flex-row md:items-center justify-between gap-3 animate-card-in stagger-3">
         <div>
           <div className="flex items-center gap-2">
+            <span className="w-1 h-4 rounded-full bg-orange-500" />
             <h2 className="text-base font-bold text-ink">{activeTabMeta.title}</h2>
           </div>
-          <p className="text-xs text-zinc-500 mt-1">{activeTabMeta.description}</p>
+          <p className="text-xs text-ink-subtle mt-1">{activeTabMeta.description}</p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-zinc-400 font-mono">
-          <Layers className="w-4 h-4 text-orange-500" />
+        <div className="flex items-center gap-2 text-xs text-ink-subtle font-mono bg-canvas px-3 py-1.5 rounded-xl border border-line">
+          <Layers className="w-4 h-4 text-orange-500 shrink-0" />
           <span>Active Data Window: {activePeriodText}</span>
         </div>
       </div>
@@ -208,12 +195,12 @@ export const StandardizedReportsView: React.FC = () => {
       />
 
       {/* Data Table Section for Active Report */}
-      <div className="bg-white border border-[#ECEEF2] rounded-3xl p-5 shadow-card space-y-4">
+      <div className="bg-surface border border-line rounded-3xl p-5 shadow-card space-y-4 animate-card-in stagger-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
              Audit Table
           </h3>
-          <span className="text-xs text-zinc-400 font-mono"> Job Log Records</span>
+          <span className="text-xs text-ink-subtle font-mono"> Job Log Records</span>
         </div>
 
         <BarcodeDivider count={85} />

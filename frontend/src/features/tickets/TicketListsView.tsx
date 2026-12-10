@@ -5,6 +5,10 @@ import {
   LayoutGrid,
   Plus,
   RefreshCw,
+  Inbox,
+  Wrench,
+  Clock,
+  CheckCircle2,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { Ticket } from '../../types/ticket';
@@ -67,22 +71,10 @@ export const TicketListsView: React.FC = () => {
 
   const myActiveCount = progTickets.filter(isMyActiveTicket).length;
 
-  // Filtered tickets for Table View
-  const filteredTickets = tickets.filter((t) => {
-    // 1. Tab filter
-    if (queueFilter === 'OPEN' && t.status !== 'OPEN') return false;
-    if (queueFilter === 'MY_ACTIVE' && !isMyActiveTicket(t)) {
-      return false;
-    }
-    if (queueFilter === 'RESL' && t.status !== 'RESL') return false;
-    if (queueFilter === 'CLSD' && t.status !== 'CLSD') return false;
-
-    // 2. Terminal Location filter
+  const matchesLocationAndSearch = (t: Ticket) => {
     if (locationFilter !== 'ALL' && t.locationCode !== locationFilter) {
       return false;
     }
-
-    // 3. Search query filter
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -93,7 +85,24 @@ export const TicketListsView: React.FC = () => {
       t.department.toLowerCase().includes(q) ||
       (t.description && t.description.toLowerCase().includes(q))
     );
+  };
+
+  // Filtered tickets for Table View
+  const filteredTickets = tickets.filter((t) => {
+    // 1. Tab filter
+    if (queueFilter === 'OPEN' && t.status !== 'OPEN') return false;
+    if (queueFilter === 'MY_ACTIVE' && !isMyActiveTicket(t)) {
+      return false;
+    }
+    if (queueFilter === 'RESL' && t.status !== 'RESL') return false;
+    if (queueFilter === 'CLSD' && t.status !== 'CLSD') return false;
+
+    return matchesLocationAndSearch(t);
   });
+
+  const kanbanOpenTickets = openTickets.filter(matchesLocationAndSearch);
+  const kanbanProgTickets = progTickets.filter(matchesLocationAndSearch);
+  const kanbanReslTickets = reslTickets.filter(matchesLocationAndSearch);
 
   const handleCopyVerification = async (e: React.MouseEvent, ticketCode: string) => {
     e.stopPropagation();
@@ -150,28 +159,114 @@ export const TicketListsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 pb-8">
-      {/* Top Header Row with Title, View Switcher & Action Button */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-ink tracking-tight">
-            Active Ticket Lists &amp; Dispatch Queue
-          </h1>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            Manage submitted terminal tickets, claim unassigned dispatches, and track repairs across 15 hubs.
-          </p>
+    <div className="space-y-4 pb-8 animate-fade-in">
+      {/* Compact 4-Card Queue Metric Strip (Matches v3 Bento Aesthetic, Zero Dead Whitespace) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {/* Card 1: Hero Orange Open Dispatch Pool */}
+        <button
+          type="button"
+          onClick={() => setQueueFilter('OPEN')}
+          className="text-left rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 text-white p-4 shadow-md relative overflow-hidden flex flex-col justify-between animate-card-in stagger-1 card-hover-lift press-fx"
+        >
+          <div className="w-20 h-20 rounded-full bg-white/10 absolute -right-5 -bottom-5 pointer-events-none" />
+          <div className="flex items-center justify-between gap-2 relative z-10">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-orange-100">
+              Open Dispatch Pool
+            </span>
+            <Inbox className="w-4 h-4 text-orange-100 shrink-0" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2 mt-2 relative z-10">
+            <span className="text-2xl font-extrabold tabular-nums">{openTickets.length}</span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/20 text-orange-50">
+              {openTickets.length > 0 ? 'Ready to claim' : 'Pool clear'}
+            </span>
+          </div>
+        </button>
+
+        {/* Card 2: Active In Progress */}
+        <button
+          type="button"
+          onClick={() => setQueueFilter('MY_ACTIVE')}
+          className="text-left rounded-2xl bg-surface border border-line hover:border-orange-300 p-4 shadow-card flex flex-col justify-between animate-card-in stagger-2 card-hover-lift press-fx"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
+              Active Bench
+            </span>
+            <Wrench className="w-4 h-4 text-indigo-600 shrink-0" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2 mt-2">
+            <span className="text-2xl font-extrabold text-ink tabular-nums">{progTickets.length}</span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse" />
+              {myActiveCount} yours
+            </span>
+          </div>
+        </button>
+
+        {/* Card 3: Pending Employee Verification */}
+        <button
+          type="button"
+          onClick={() => setQueueFilter('RESL')}
+          className="text-left rounded-2xl bg-surface border border-line hover:border-orange-300 p-4 shadow-card flex flex-col justify-between animate-card-in stagger-3 card-hover-lift press-fx"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
+              Pending Sign-Off
+            </span>
+            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2 mt-2">
+            <span className="text-2xl font-extrabold text-ink tabular-nums">{reslTickets.length}</span>
+            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+              1h auto-close SLA
+            </span>
+          </div>
+        </button>
+
+        {/* Card 4: Verified Closed */}
+        <button
+          type="button"
+          onClick={() => setQueueFilter('CLSD')}
+          className="text-left rounded-2xl bg-surface border border-line hover:border-orange-300 p-4 shadow-card flex flex-col justify-between animate-card-in stagger-4 card-hover-lift press-fx"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
+              Verified Closed
+            </span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2 mt-2">
+            <span className="text-2xl font-extrabold text-ink tabular-nums">{clsdTickets.length}</span>
+            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              {tickets.length > 0
+                ? `${Math.round(((reslTickets.length + clsdTickets.length) / tickets.length) * 100)}% resolved`
+                : '0% resolved'}
+            </span>
+          </div>
+        </button>
+      </div>
+
+      {/* Slim Action & View Switcher Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs text-ink-subtle font-medium">
+          <span className="w-1 h-4 rounded-full bg-orange-500" />
+          <span>
+            Showing <strong className="text-ink tabular-nums">{filteredTickets.length}</strong> of{' '}
+            <strong className="text-ink tabular-nums">{tickets.length}</strong> dispatches across terminals
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
           {/* View Mode Switcher: Table vs 3-Col Kanban */}
-          <div className="inline-flex items-center bg-white p-1 rounded-xl border border-[#ECEEF2] shadow-xs">
+          <div className="inline-flex items-center bg-surface p-1 rounded-xl border border-line shadow-2xs">
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
                 viewMode === 'table'
-                  ? 'bg-zinc-900 text-white shadow-xs'
-                  : 'text-zinc-500 hover:text-ink'
+                  ? 'bg-orange-500 text-white shadow-xs'
+                  : 'text-ink-subtle hover:text-ink'
               }`}
             >
               <List className="w-3.5 h-3.5" />
@@ -180,10 +275,10 @@ export const TicketListsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
                 viewMode === 'kanban'
-                  ? 'bg-zinc-900 text-white shadow-xs'
-                  : 'text-zinc-500 hover:text-ink'
+                  ? 'bg-orange-500 text-white shadow-xs'
+                  : 'text-ink-subtle hover:text-ink'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -195,10 +290,10 @@ export const TicketListsView: React.FC = () => {
             type="button"
             disabled={isFetchingQueue}
             onClick={() => fetchQueueApi()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-zinc-50 text-ink border border-[#ECEEF2] text-xs font-bold shadow-xs transition-colors press-fx"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface hover:bg-canvas text-ink border border-line text-xs font-bold shadow-2xs transition-colors press-fx"
             title="Refresh queue from server"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-zinc-500 ${isFetchingQueue ? 'animate-spin text-orange-500' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-ink-subtle ${isFetchingQueue ? 'animate-spin text-orange-500' : ''}`} />
             <span>{isFetchingQueue ? 'Syncing...' : 'Refresh'}</span>
           </button>
 
@@ -206,7 +301,7 @@ export const TicketListsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setQuickIntakeOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-xs transition-colors press-fx"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Walk-in / Viber Intake</span>
@@ -252,9 +347,9 @@ export const TicketListsView: React.FC = () => {
       ) : (
         /* VIEW 2: 3-COLUMN KANBAN BOARD */
         <TicketQueueKanbanBoard
-          openTickets={openTickets}
-          progTickets={progTickets}
-          reslTickets={reslTickets}
+          openTickets={kanbanOpenTickets}
+          progTickets={kanbanProgTickets}
+          reslTickets={kanbanReslTickets}
           isAdmin={isAdmin}
           isReadOnly={isReadOnlySupervisor}
           itTeamMembers={itTeamMembers}

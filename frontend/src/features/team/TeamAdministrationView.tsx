@@ -1,6 +1,6 @@
 // @spec UI-TEAM-01: IT Support Specialist Roster, Employee Directory & Account Governance
 import React, { useState, useEffect, useMemo } from 'react';
-import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, RefreshCw, Loader2, ShieldCheck } from 'lucide-react';
+import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, Loader2, ShieldCheck } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { TeamMember } from '../../types/team';
 import type { EmployeeProfile } from '../../types';
@@ -45,7 +45,6 @@ export const TeamAdministrationView: React.FC = () => {
   const [employeeLocationFilter, setEmployeeLocationFilter] = useState('ALL');
   const [employeeStatusFilter, setEmployeeStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const [itSearch, setItSearch] = useState('');
-  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
 
   // Modals state
   const [isAddITModalOpen, setAddITModalOpen] = useState(false);
@@ -165,83 +164,9 @@ export const TeamAdministrationView: React.FC = () => {
     });
   }, [filteredITStaff, tickets]);
 
-  const handleManualRefresh = async () => {
-    setIsManualRefreshing(true);
-    try {
-      await Promise.all([
-        fetchITMembers(),
-        fetchEmployees(),
-        fetchDictionaries(),
-        fetchQueueApi(),
-      ]);
-      addToast(
-        'Roster & Directory Synchronized',
-        'Latest IT specialist accounts, employee profiles, and repair workloads loaded from server.',
-        'info'
-      );
-    } catch {
-      addToast('Sync Warning', 'Could not complete full directory refresh.', 'warning');
-    } finally {
-      setTimeout(() => setIsManualRefreshing(false), 500);
-    }
-  };
-
   return (
-    <div className="space-y-5 pb-8">
-      {/* Page Title & Action Controls Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase tracking-wider">
-              Governance &amp; Accounts
-            </span>
-            <span className="text-xs font-mono text-zinc-400">PostgreSQL Live RBAC Suite</span>
-          </div>
-          <h1 className="text-xl font-bold tracking-tight text-ink mt-1">
-            IT Team Roster &amp; Account Governance
-          </h1>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            Manage authorized Five Star IT support accounts, technician terminal hub assignments, and verified employee profiles.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={isManualRefreshing || isLoadingTeam}
-            onClick={handleManualRefresh}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-zinc-50 text-ink border border-[#ECEEF2] text-xs font-bold shadow-xs transition-colors press-fx disabled:opacity-60"
-            title="Refresh directory and accounts from server"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 text-zinc-500 ${
-                isManualRefreshing || isLoadingTeam ? 'animate-spin text-orange-600' : ''
-              }`}
-            />
-            <span className="hidden sm:inline">
-              {isManualRefreshing || isLoadingTeam ? 'Syncing...' : 'Refresh'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setAddITModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-sm transition-colors press-fx"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Create IT Account</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setAddEmployeeModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold shadow-sm transition-colors press-fx"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Employee Profile</span>
-          </button>
-        </div>
-      </div>
+    <div className="space-y-4 pb-8 animate-fade-in">
+      <h1 className="sr-only">IT Team &amp; Accounts</h1>
 
       {/* Top Operational IT KPI Cards */}
       <TeamKpiSummaryCards
@@ -252,16 +177,16 @@ export const TeamAdministrationView: React.FC = () => {
         verifiedEmployeesCount={verifiedEmployeesList.length}
       />
 
-      {/* Segmented Controls and Search Bar */}
-      <div className="bg-white border border-[#ECEEF2] rounded-2xl p-2 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+      {/* Segmented Controls, Search & Primary Actions Bar */}
+      <div className="bg-surface border border-line rounded-2xl p-3 shadow-card flex flex-col xl:flex-row xl:items-center justify-between gap-3 animate-card-in stagger-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto p-1 rounded-xl bg-canvas border border-line">
           <button
             type="button"
             onClick={() => setActiveTab('IT_STAFF')}
-            className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-2 ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
               activeTab === 'IT_STAFF'
-                ? 'bg-zinc-900 text-white shadow-sm'
-                : 'text-zinc-500 hover:text-zinc-800 hover:bg-zinc-100/70'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-ink-subtle hover:text-ink'
             }`}
           >
             <Briefcase className="w-3.5 h-3.5" />
@@ -271,10 +196,10 @@ export const TeamAdministrationView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('EMPLOYEES')}
-            className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-2 ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
               activeTab === 'EMPLOYEES'
-                ? 'bg-zinc-900 text-white shadow-sm'
-                : 'text-zinc-500 hover:text-zinc-800 hover:bg-zinc-100/70'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-ink-subtle hover:text-ink'
             }`}
           >
             <Fingerprint className="w-3.5 h-3.5" />
@@ -284,10 +209,10 @@ export const TeamAdministrationView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('APPROVALS')}
-            className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-2 ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
               activeTab === 'APPROVALS'
-                ? 'bg-zinc-900 text-white shadow-sm'
-                : 'text-zinc-500 hover:text-zinc-800 hover:bg-zinc-100/70'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-ink-subtle hover:text-ink'
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
@@ -297,10 +222,10 @@ export const TeamAdministrationView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('ACTIVITY')}
-            className={`py-2 px-3.5 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-2 ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
               activeTab === 'ACTIVITY'
-                ? 'bg-zinc-900 text-white shadow-sm'
-                : 'text-zinc-500 hover:text-zinc-800 hover:bg-zinc-100/70'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-ink-subtle hover:text-ink'
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
@@ -308,27 +233,47 @@ export const TeamAdministrationView: React.FC = () => {
           </button>
         </div>
 
-        {/* Search Input */}
-        {activeTab === 'IT_STAFF' && (
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={itSearch}
-              onChange={(e) => setItSearch(e.target.value)}
-              placeholder="Search specialists..."
-              className="pl-8 pr-3 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-400 w-56"
-            />
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {activeTab === 'IT_STAFF' && (
+            <div className="relative flex-1 sm:w-52 min-w-[160px]">
+              <Search className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={itSearch}
+                onChange={(e) => setItSearch(e.target.value)}
+                placeholder="Search specialists..."
+                className="w-full pl-8 pr-3 py-1.5 bg-canvas border border-line rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500 transition-colors"
+              />
+            </div>
+          )}
 
-        
+      
+
+          <button
+            type="button"
+            onClick={() => setAddITModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>Create IT Account</span>
+          </button>
+
+          <button
+            type="button"
+            aria-label="Add Employee Profile"
+            title="Add Employee Profile"
+            onClick={() => setAddEmployeeModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-surface dark:border dark:border-line dark:hover:bg-canvas text-white dark:text-ink text-xs font-bold shadow-sm transition-colors press-fx"
+          >
+            <Plus className="w-3.5 h-3.5" /> 
+          </button>
+        </div>
       </div>
 
       {isLoadingTeam && itTeamMembers.length === 0 ? (
-        <div className="bg-white border border-[#ECEEF2] rounded-3xl p-12 text-center space-y-3 shadow-card">
-          <Loader2 className="w-8 h-8 text-orange-600 animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-zinc-600">Loading accounts from backend database...</p>
+        <div className="bg-surface border border-line rounded-2xl p-12 text-center space-y-3 shadow-card">
+          <Loader2 className="w-8 h-8 text-orange-500 animate-spin mx-auto" />
+          <p className="text-xs font-semibold text-ink-subtle">Loading accounts from backend database...</p>
         </div>
       ) : (
         <>

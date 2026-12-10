@@ -248,7 +248,7 @@ export const JobLogDrawer: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex justify-end bg-black/25 backdrop-blur-[1px] transition-opacity">
+    <div className="fixed inset-0 z-[70] flex justify-end bg-black/30 backdrop-blur-[1px] animate-fade-in">
       <div
         className="fixed inset-0"
         onClick={() => setSelectedTicketId(null)}
@@ -257,7 +257,7 @@ export const JobLogDrawer: React.FC = () => {
       <aside
         ref={drawerRef}
         onKeyDown={handleDrawerKeyDown}
-        className="relative z-10 w-full max-w-xl bg-surface h-full shadow-2xl border-l border-line flex flex-col justify-between overflow-hidden"
+        className="relative z-10 w-full max-w-xl bg-surface h-full shadow-2xl border-l border-line flex flex-col justify-between overflow-hidden animate-drawer-in"
       >
         {/* Drawer Header */}
         <JobLogDrawerHeader
