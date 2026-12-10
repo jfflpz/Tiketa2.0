@@ -1,5 +1,5 @@
 import React from 'react';
-import { Building2, Plus, Trash2, Pencil, Search, RotateCcw } from 'lucide-react';
+import { Building2, Plus, Trash2, Pencil, RotateCcw } from 'lucide-react';
 import type { EmployeeProfile } from '../../../types';
 
 export interface VerifiedEmployeeTableProps {
@@ -29,8 +29,6 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
   onOpenAddModal,
   onEditEmployee,
   onDeleteEmployee,
-  employeeSearch = '',
-  onSearchChange,
   companyFilter = 'ALL',
   onCompanyFilterChange,
   departmentFilter = 'ALL',
@@ -54,7 +52,7 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             Verified Company Employee Directory ({employees.length})
           </h2>
           <p className="text-xs text-zinc-500">
-            Authorized staff profiles recognized by the employee kiosk intake for automated company &amp; terminal binding.
+            Authorized staff profiles for automated kiosk binding
           </p>
         </div>
 
@@ -115,18 +113,7 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             </select>
           )}
 
-          {onSearchChange && (
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={employeeSearch}
-                onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search name, ID..."
-                className="pl-8 pr-3 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-400 w-36 sm:w-44"
-              />
-            </div>
-          )}
+       
 
           {hasActiveFilters && onResetFilters && (
             <button

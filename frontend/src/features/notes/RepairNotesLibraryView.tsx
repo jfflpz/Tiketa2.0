@@ -1,5 +1,6 @@
 // @spec FR-KNOW-01: Saved Repair Notes & Troubleshooting Checklists Library for IT Support
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BookOpen,
   Search,
@@ -169,7 +170,7 @@ export const RepairNotesLibraryView: React.FC = () => {
   return (
     <div className="space-y-5 pb-8">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
         <div>
           <h1 className="text-xl font-bold text-ink tracking-tight">
             Saved Repair Notes &amp; Troubleshooting Checklists
@@ -195,7 +196,7 @@ export const RepairNotesLibraryView: React.FC = () => {
       {(isCreating || editingNoteId) && !isIntern && (
         <form
           onSubmit={handleSaveForm}
-          className="bg-white border-2 border-orange-400 rounded-2xl p-5 shadow-md space-y-4"
+          className="bg-white border-2 border-orange-400 rounded-2xl p-5 shadow-md space-y-4 animate-card-in"
         >
           <div className="flex items-center justify-between pb-3 border-b border-[#ECEEF2]">
             <div className="flex items-center gap-2">
@@ -208,6 +209,7 @@ export const RepairNotesLibraryView: React.FC = () => {
             </div>
             <button
               type="button"
+              aria-label="Close repair note form"
               onClick={cancelForm}
               className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-400 hover:text-ink"
             >
@@ -220,10 +222,11 @@ export const RepairNotesLibraryView: React.FC = () => {
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-ink mb-1">
+                  <label htmlFor="repair-note-title" className="block text-xs font-bold text-ink mb-1">
                     Guide Title
                   </label>
                   <input
+                    id="repair-note-title"
                     type="text"
                     required
                     value={titleDraft}
@@ -234,10 +237,11 @@ export const RepairNotesLibraryView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-ink mb-1">
+                  <label htmlFor="repair-note-category" className="block text-xs font-bold text-ink mb-1">
                     Task Category
                   </label>
                   <select
+                    id="repair-note-category"
                     value={taskCodeDraft}
                     onChange={(e) => setTaskCodeDraft(e.target.value as TaskCategoryCode)}
                     className="w-full px-3 py-2 bg-[#F4F6F9] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-500 focus:bg-white"
@@ -252,10 +256,11 @@ export const RepairNotesLibraryView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-ink mb-1">
+                <label htmlFor="repair-note-body" className="block text-xs font-bold text-ink mb-1">
                   Symptom, Root Cause &amp; Technical Fix Note
                 </label>
                 <textarea
+                  id="repair-note-body"
                   rows={5}
                   required
                   value={noteDraft}
@@ -287,12 +292,14 @@ export const RepairNotesLibraryView: React.FC = () => {
                       </span>
                       <input
                         type="text"
+                        aria-label={`Checklist step ${idx + 1}`}
                         value={step}
                         onChange={(e) => handleUpdateDraftStepText(idx, e.target.value)}
                         className="flex-1 bg-transparent text-xs text-ink focus:outline-none"
                       />
                       <button
                         type="button"
+                        aria-label={`Remove checklist step ${idx + 1}`}
                         onClick={() => handleRemoveDraftStep(idx)}
                         className="p-1 rounded text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
                         title="Remove step"
@@ -357,11 +364,12 @@ export const RepairNotesLibraryView: React.FC = () => {
       )}
 
       {/* Search & Category Filter Bar */}
-      <div className="bg-white border border-[#ECEEF2] rounded-2xl p-4 shadow-card flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="bg-white border border-[#ECEEF2] rounded-2xl p-4 shadow-card flex flex-col md:flex-row md:items-center justify-between gap-3 animate-card-in stagger-1">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
+            aria-label="Search saved repair notes"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search saved repair notes, symptoms, or checklist steps..."
@@ -398,15 +406,16 @@ export const RepairNotesLibraryView: React.FC = () => {
 
       {/* Saved Repair Notes & Checklists Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {filteredNotes.map((note) => {
+        {filteredNotes.map((note, idx) => {
           const canManage =
             note.canEdit ??
             (currentUser?.role === 'admin' || (currentUser && note.authorId === currentUser.id));
+          const staggerClass = `stagger-${Math.min(6, (idx % 6) + 1)}`;
 
           return (
             <div
               key={note.id}
-              className="bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card flex flex-col justify-between space-y-4 hover:border-orange-300 transition-all"
+              className={`bg-white border border-[#ECEEF2] rounded-2xl p-5 shadow-card flex flex-col justify-between space-y-4 hover:border-orange-300 transition-all card-hover-lift animate-card-in ${staggerClass}`}
             >
               <div className="space-y-3">
                 {/* Top Meta & Edit/Delete Actions */}
@@ -525,74 +534,77 @@ export const RepairNotesLibraryView: React.FC = () => {
         </div>
       )}
 
-      {/* Dedicated Custom Delete Confirmation Modal */}
-      {noteToDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-note-title"
-        >
+      {/* Dedicated Custom Delete Confirmation Modal (portaled to document.body) */}
+      {noteToDelete &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            className="fixed inset-0"
-            onClick={() => !isDeleting && setNoteToDelete(null)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-md bg-white border border-[#ECEEF2] rounded-3xl p-6 shadow-2xl space-y-4 flex flex-col max-h-[85vh] overflow-y-auto animate-scale-up">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5 stroke-[2.2]" />
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-note-title"
+          >
+            <div
+              className="fixed inset-0"
+              onClick={() => !isDeleting && setNoteToDelete(null)}
+              aria-hidden="true"
+            />
+            <div className="relative z-10 w-full max-w-md bg-white border border-[#ECEEF2] rounded-3xl p-6 shadow-2xl space-y-4 flex flex-col max-h-[85vh] overflow-y-auto animate-scale-up">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5 stroke-[2.2]" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 id="delete-note-title" className="text-sm font-bold text-ink truncate">
+                    Delete Repair Note?
+                  </h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    This action cannot be undone.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => !isDeleting && setNoteToDelete(null)}
+                  className="p-1.5 rounded-xl hover:bg-zinc-100 text-zinc-400 hover:text-ink"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <div className="min-w-0 flex-1">
-                <h3 id="delete-note-title" className="text-sm font-bold text-ink truncate">
-                  Delete Repair Note?
-                </h3>
-                <p className="text-xs text-zinc-500 mt-0.5">
-                  This action cannot be undone.
+
+              <div className="p-3.5 rounded-2xl bg-[#F8F9FA] border border-[#ECEEF2] text-xs text-zinc-600 space-y-1.5 leading-relaxed">
+                <p>
+                  Are you sure you want to permanently delete{' '}
+                  <strong className="text-ink font-bold">&ldquo;{noteToDelete.title}&rdquo;</strong>?
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  Any active or resolved tickets that have already copied this troubleshooting checklist will preserve their existing checklist steps.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => !isDeleting && setNoteToDelete(null)}
-                className="p-1.5 rounded-xl hover:bg-zinc-100 text-zinc-400 hover:text-ink"
-                aria-label="Close"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="p-3.5 rounded-2xl bg-[#F8F9FA] border border-[#ECEEF2] text-xs text-zinc-600 space-y-1.5 leading-relaxed">
-              <p>
-                Are you sure you want to permanently delete{' '}
-                <strong className="text-ink font-bold">&ldquo;{noteToDelete.title}&rdquo;</strong>?
-              </p>
-              <p className="text-[11px] text-zinc-500">
-                Any active or resolved tickets that have already copied this troubleshooting checklist will preserve their existing checklist steps.
-              </p>
+              <div className="pt-2 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => setNoteToDelete(null)}
+                  className="px-4 py-2 rounded-xl bg-white border border-[#ECEEF2] text-xs font-semibold text-zinc-600 hover:bg-zinc-100 transition-colors press-fx disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={confirmDeleteNote}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-all press-fx disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{isDeleting ? 'Deleting...' : 'Delete Note'}</span>
+                </button>
+              </div>
             </div>
-
-            <div className="pt-2 flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => setNoteToDelete(null)}
-                className="px-4 py-2 rounded-xl bg-white border border-[#ECEEF2] text-xs font-semibold text-zinc-600 hover:bg-zinc-100 transition-colors press-fx disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={confirmDeleteNote}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-all press-fx disabled:opacity-50"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{isDeleting ? 'Deleting...' : 'Delete Note'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

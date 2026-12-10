@@ -76,11 +76,11 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
   const currentUser = useAppStore((state) => state.currentUser);
   const sortedTickets = sortTicketsSprint5(tickets);
   return (
-    <div className="bg-white border border-[#ECEEF2] rounded-2xl shadow-card overflow-hidden">
+    <div className="bg-surface border border-line rounded-2xl shadow-card overflow-hidden animate-card-in stagger-2">
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
-            <tr className="bg-[#F8F9FA] text-zinc-500 text-[11px] font-semibold border-b border-[#ECEEF2]">
+            <tr className="bg-canvas text-ink-subtle text-[11px] font-bold uppercase tracking-wider border-b border-line">
               <th className="py-3 px-4">Ticket Code</th>
               <th className="py-3 px-3">Date Created</th>
               <th className="py-3 px-3">Mode</th>
@@ -93,13 +93,13 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
               <th className="py-3 px-4 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#ECEEF2]">
+          <tbody className="divide-y divide-line-subtle">
             {sortedTickets.length === 0 ? (
               <tr>
-                <td colSpan={10} className="py-12 text-center text-zinc-400">
-                  <AlertCircle className="w-6 h-6 mx-auto mb-1.5 text-zinc-300" />
-                  <p className="font-semibold text-ink text-xs">No matching tickets found</p>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">Try clearing your filters or search keywords.</p>
+                <td colSpan={10} className="py-12 text-center text-ink-subtle">
+                  <AlertCircle className="w-6 h-6 mx-auto mb-1.5 text-ink-faint" />
+                  <p className="font-bold text-ink text-xs">No matching tickets found</p>
+                  <p className="text-[11px] text-ink-subtle mt-0.5">Try clearing your filters or search keywords.</p>
                 </td>
               </tr>
             ) : (
@@ -107,19 +107,19 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                 <tr
                   key={ticket.id}
                   onClick={() => onSelectTicket(ticket.id)}
-                  className="hover:bg-orange-50/30 transition-colors cursor-pointer group"
+                  className="hover:bg-orange-50/40 dark:hover:bg-zinc-800/50 transition-colors cursor-pointer group"
                 >
                   {/* Ticket Code */}
                   <td className="py-3 px-4 whitespace-nowrap">
-                    <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-zinc-900 text-white group-hover:bg-orange-600 transition-colors shrink-0 whitespace-nowrap inline-block">
+                    <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-canvas border border-line text-ink group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-500 transition-colors shrink-0 whitespace-nowrap inline-block">
                       {ticket.ticketCode}
                     </span>
                   </td>
 
                   {/* Date Created (Asia/Manila) */}
-                  <td className="py-3 px-3 whitespace-nowrap text-zinc-600 font-mono text-[11px]">
+                  <td className="py-3 px-3 whitespace-nowrap text-ink-subtle font-mono text-[11px]">
                     <span className="inline-flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-zinc-400" />
+                      <Clock className="w-3 h-3 text-ink-faint" />
                       <span>{formatManilaTimestamp(ticket.createdAt || (ticket as any).created_at)}</span>
                     </span>
                   </td>
@@ -150,9 +150,9 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
 
                   {/* Task & Description */}
                   <td className="py-3 px-3 max-w-xs">
-                    <p className="font-bold text-ink truncate">{ticket.task}</p>
+                    <p className="font-bold text-ink group-hover:text-orange-600 transition-colors truncate">{ticket.task}</p>
                     {ticket.description && (
-                      <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+                      <p className="text-[11px] text-ink-subtle truncate mt-0.5">
                         {ticket.description}
                       </p>
                     )}
@@ -161,12 +161,12 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                   {/* Requestor & Department */}
                   <td className="py-3 px-3 whitespace-nowrap">
                     <p className="font-semibold text-ink">{ticket.requestor}</p>
-                    <p className="text-[11px] text-zinc-400">{ticket.department}</p>
+                    <p className="text-[11px] text-ink-faint">{ticket.department}</p>
                   </td>
 
                   {/* Terminal Hub */}
                   <td className="py-3 px-3 whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1 text-zinc-700 font-medium">
+                    <span className="inline-flex items-center gap-1 text-ink-muted font-medium">
                       <MapPin className="w-3 h-3 text-orange-500 shrink-0" />
                       <span>{ticket.location}</span>
                     </span>
@@ -176,6 +176,7 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                   <td className="py-3 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                     {isAdmin && ticket.status === 'OPEN' && !ticket.workedById && !ticket.assigned_tech_id && !ticket.workedBy ? (
                       <select
+                        aria-label={`Assign IT specialist to ${ticket.ticketCode}`}
                         value=""
                         onChange={(e) => {
                           const tech = itTeamMembers.find((m) => m.id === e.target.value);
@@ -183,7 +184,7 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                             onAssignTicket(ticket.id, tech.name, tech.id);
                           }
                         }}
-                        className="px-2 py-1 bg-white border border-[#ECEEF2] rounded-lg text-xs font-semibold text-ink focus:border-orange-500 focus:outline-none cursor-pointer shadow-xs"
+                        className="px-2.5 py-1 bg-canvas border border-line rounded-xl text-xs font-semibold text-ink focus:border-orange-500 focus:outline-none cursor-pointer shadow-2xs"
                       >
                         <option value="" disabled>Assign Tech...</option>
                         {itTeamMembers
@@ -195,9 +196,9 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                           ))}
                       </select>
                     ) : ticket.workedBy ? (
-                      <span className="text-ink font-medium">{ticket.workedBy}</span>
+                      <span className="text-ink font-semibold">{ticket.workedBy}</span>
                     ) : (
-                      <span className="text-zinc-400 italic">Unassigned</span>
+                      <span className="text-ink-faint italic">Unassigned</span>
                     )}
                   </td>
 
@@ -211,14 +212,14 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                     <div className="flex items-center justify-end gap-1.5">
                       {ticket.status === 'OPEN' && (
                         isReadOnly ? (
-                          <span className="text-[11px] font-medium text-zinc-500 bg-zinc-100 px-2 py-0.5 rounded-md">
+                          <span className="text-[11px] font-medium text-ink-subtle bg-canvas border border-line px-2 py-0.5 rounded-lg">
                             Unassigned
                           </span>
                         ) : (
                           <button
                             type="button"
                             onClick={(e) => onClaimAndWork(e, ticket)}
-                            className="px-2.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-[11px] font-bold transition-all shadow-xs"
+                            className="px-2.5 py-1 rounded-xl bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-[11px] font-bold transition-all shadow-2xs"
                           >
                             Claim Ticket
                           </button>
@@ -226,7 +227,7 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                       )}
                       {ticket.status === 'PROG' && (
                         isReadOnly ? (
-                          <span className="text-[11px] font-medium text-zinc-500 bg-zinc-100 px-2 py-0.5 rounded-md">
+                          <span className="text-[11px] font-medium text-ink-subtle bg-canvas border border-line px-2 py-0.5 rounded-lg">
                             Assigned to {ticket.workedBy || 'another technician'}
                           </span>
                         ) : (
@@ -234,7 +235,7 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                             <button
                               type="button"
                               onClick={(e) => onFocusWorkbench(e, ticket)}
-                              className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-semibold transition-colors"
+                              className="px-2.5 py-1 rounded-xl bg-surface hover:bg-canvas border border-line text-ink text-[11px] font-semibold transition-colors press-fx"
                             >
                               Workbench
                             </button>
@@ -242,12 +243,12 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                               <button
                                 type="button"
                                 onClick={(e) => onResolveTicket(e, ticket)}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                                className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors press-fx"
                               >
                                 Resolve
                               </button>
                             ) : (
-                              <span className="text-[11px] font-medium text-zinc-500 bg-zinc-100 px-2 py-0.5 rounded-md">
+                              <span className="text-[11px] font-medium text-ink-subtle bg-canvas border border-line px-2 py-0.5 rounded-lg">
                                 Assigned to {ticket.workedBy || 'another technician'}
                               </span>
                             )}
@@ -258,7 +259,7 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                         <button
                           type="button"
                           onClick={(e) => onCopyVerification(e, ticket.ticketCode)}
-                          className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold transition-colors inline-flex items-center gap-1"
+                          className="px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold transition-colors inline-flex items-center gap-1 press-fx"
                         >
                           {copiedCode === ticket.ticketCode ? (
                             <>
@@ -267,7 +268,7 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                             </>
                           ) : (
                             <>
-                              <Copy className="w-3 h-3 text-amber-800" />
+                              <Copy className="w-3 h-3 text-amber-700" />
                               <span>Verification</span>
                             </>
                           )}
@@ -276,8 +277,9 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                       <button
                         type="button"
                         onClick={() => onSelectTicket(ticket.id)}
-                        className="p-1 rounded-lg text-zinc-400 hover:text-ink hover:bg-zinc-100 transition-colors"
+                        className="p-1.5 rounded-xl text-ink-faint hover:text-orange-600 hover:bg-canvas transition-colors"
                         title="Open 15-Column Job Log Drawer"
+                        aria-label="Open 15-Column Job Log Drawer"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </button>

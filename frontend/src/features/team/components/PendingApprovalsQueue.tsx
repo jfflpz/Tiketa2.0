@@ -1,5 +1,6 @@
 // @spec F-03: Supervisor Account Proposals & Approval Queue
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CheckCircle,
   XCircle,
@@ -267,110 +268,120 @@ export const PendingApprovalsQueue: React.FC = () => {
         </div>
       )}
 
-      {/* Modal: Rejection Reason Dialog */}
-      {rejectModalReq && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-sm bg-surface border border-line rounded-3xl shadow-2xl p-6 space-y-4">
-            <h4 className="text-sm font-bold text-ink">Reject Account Proposal</h4>
-            <p className="text-xs text-zinc-500">
-              Provide an actionable reason for rejecting the account proposal for{' '}
-              <strong>{rejectModalReq.full_name}</strong>.
-            </p>
+      {/* Modal: Rejection Reason Dialog (portaled to document.body) */}
+      {rejectModalReq &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reject Account Proposal"
+          >
+            <div className="w-full max-w-sm bg-surface border border-line rounded-3xl shadow-2xl p-6 space-y-4">
+              <h4 className="text-sm font-bold text-ink">Reject Account Proposal</h4>
+              <p className="text-xs text-zinc-500">
+                Provide an actionable reason for rejecting the account proposal for{' '}
+                <strong>{rejectModalReq.full_name}</strong>.
+              </p>
 
-            <textarea
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="e.g. Incomplete credentials, redundant account, or invalid station dispatch."
-              rows={3}
-              required
-              className="w-full p-3 bg-canvas border border-line rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
-            />
+              <textarea
+                aria-label="Rejection reason"
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="e.g. Incomplete credentials, redundant account, or invalid station dispatch."
+                rows={3}
+                required
+                className="w-full p-3 bg-canvas border border-line rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
+              />
 
-            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRejectModalReq(null);
+                    setRejectReason('');
+                  }}
+                  className="flex-1 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmReject}
+                  disabled={!rejectReason.trim()}
+                  className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  Confirm Rejection
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal: Controlled One-Time Credential Disclosure (portaled to document.body) */}
+      {credentialResult &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Temporary Account Credentials"
+          >
+            <div className="w-full max-w-sm bg-surface border border-line rounded-3xl shadow-2xl p-6 space-y-4 animate-scale-up">
+              <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+                <UserCheck className="w-5 h-5" />
+              </div>
+
+              <div className="text-center space-y-1">
+                <h4 className="text-sm font-bold text-ink">Account Activated!</h4>
+                <p className="text-xs text-zinc-500">
+                  Copy the temporary password below and deliver it securely to <strong>{credentialResult.user.full_name}</strong>.
+                </p>
+              </div>
+
+              <div className="p-3 bg-canvas border border-line rounded-xl space-y-1 text-xs">
+                <div className="text-zinc-400 text-[10px] uppercase font-bold">Temporary Password</div>
+                <div className="flex items-center justify-between font-mono font-bold text-ink">
+                  <span>{credentialResult.temporary_password || '(Account Deactivated / None)'}</span>
+                  {credentialResult.temporary_password && (
+                    <button
+                      type="button"
+                      aria-label="Copy temporary password"
+                      onClick={() => {
+                        navigator.clipboard.writeText(credentialResult.temporary_password);
+                        setHasCopiedPassword(true);
+                        setTimeout(() => setHasCopiedPassword(false), 2000);
+                      }}
+                      className="p-1 rounded hover:bg-zinc-200 text-zinc-600"
+                      title="Copy password"
+                    >
+                      {hasCopiedPassword ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="text-[11px] text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200">
+                This credential is not stored in your browser and will not be displayed again.
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
-                  setRejectModalReq(null);
-                  setRejectReason('');
+                  setCredentialResult(null);
+                  setHasCopiedPassword(false);
                 }}
-                className="flex-1 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-xs font-semibold text-zinc-700"
+                className="w-full py-2.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-semibold press-fx"
               >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmReject}
-                disabled={!rejectReason.trim()}
-                className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white disabled:opacity-50"
-              >
-                Confirm Rejection
+                Done &amp; Dismiss
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Controlled One-Time Credential Disclosure */}
-      {credentialResult && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-sm bg-surface border border-line rounded-3xl shadow-2xl p-6 space-y-4 animate-scale-up">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-              <UserCheck className="w-5 h-5" />
-            </div>
-
-            <div className="text-center space-y-1">
-              <h4 className="text-sm font-bold text-ink">Account Activated!</h4>
-              <p className="text-xs text-zinc-500">
-                Copy the temporary password below and deliver it securely to <strong>{credentialResult.user.full_name}</strong>.
-              </p>
-            </div>
-
-            <div className="p-3 bg-canvas border border-line rounded-xl space-y-1 text-xs">
-              <div className="text-zinc-400 text-[10px] uppercase font-bold">Temporary Password</div>
-              <div className="flex items-center justify-between font-mono font-bold text-ink">
-                <span>{credentialResult.temporary_password || '(Account Deactivated / None)'}</span>
-                {credentialResult.temporary_password && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(credentialResult.temporary_password);
-                      setHasCopiedPassword(true);
-                      setTimeout(() => setHasCopiedPassword(false), 2000);
-                    }}
-                    className="p-1 rounded hover:bg-zinc-200 text-zinc-600"
-                    title="Copy password"
-                  >
-                    {hasCopiedPassword ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="text-[11px] text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200">
-              This credential is not stored in your browser and will not be displayed again.
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setCredentialResult(null);
-                setHasCopiedPassword(false);
-              }}
-              className="w-full py-2.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-semibold press-fx"
-            >
-              Done &amp; Dismiss
-            </button>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -5,6 +5,10 @@ import {
   LayoutGrid,
   Plus,
   RefreshCw,
+  Inbox,
+  Wrench,
+  Clock,
+  CheckCircle2,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { Ticket } from '../../types/ticket';
@@ -67,22 +71,10 @@ export const TicketListsView: React.FC = () => {
 
   const myActiveCount = progTickets.filter(isMyActiveTicket).length;
 
-  // Filtered tickets for Table View
-  const filteredTickets = tickets.filter((t) => {
-    // 1. Tab filter
-    if (queueFilter === 'OPEN' && t.status !== 'OPEN') return false;
-    if (queueFilter === 'MY_ACTIVE' && !isMyActiveTicket(t)) {
-      return false;
-    }
-    if (queueFilter === 'RESL' && t.status !== 'RESL') return false;
-    if (queueFilter === 'CLSD' && t.status !== 'CLSD') return false;
-
-    // 2. Terminal Location filter
+  const matchesLocationAndSearch = (t: Ticket) => {
     if (locationFilter !== 'ALL' && t.locationCode !== locationFilter) {
       return false;
     }
-
-    // 3. Search query filter
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -93,7 +85,24 @@ export const TicketListsView: React.FC = () => {
       t.department.toLowerCase().includes(q) ||
       (t.description && t.description.toLowerCase().includes(q))
     );
+  };
+
+  // Filtered tickets for Table View
+  const filteredTickets = tickets.filter((t) => {
+    // 1. Tab filter
+    if (queueFilter === 'OPEN' && t.status !== 'OPEN') return false;
+    if (queueFilter === 'MY_ACTIVE' && !isMyActiveTicket(t)) {
+      return false;
+    }
+    if (queueFilter === 'RESL' && t.status !== 'RESL') return false;
+    if (queueFilter === 'CLSD' && t.status !== 'CLSD') return false;
+
+    return matchesLocationAndSearch(t);
   });
+
+  const kanbanOpenTickets = openTickets.filter(matchesLocationAndSearch);
+  const kanbanProgTickets = progTickets.filter(matchesLocationAndSearch);
+  const kanbanReslTickets = reslTickets.filter(matchesLocationAndSearch);
 
   const handleCopyVerification = async (e: React.MouseEvent, ticketCode: string) => {
     e.stopPropagation();
@@ -151,18 +160,100 @@ export const TicketListsView: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-8 animate-fade-in">
-      {/* Slim Action & View Switcher Bar (breadcrumb in TopHeader) */}
+      {/* Compact 4-Card Queue Metric Strip (Matches v3 Bento Aesthetic, Zero Dead Whitespace) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {/* Card 1: Hero Orange Open Dispatch Pool */}
+        <button
+          type="button"
+          onClick={() => setQueueFilter('OPEN')}
+          className="text-left rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 text-white p-4 shadow-md relative overflow-hidden flex flex-col justify-between animate-card-in stagger-1 card-hover-lift press-fx"
+        >
+          <div className="w-20 h-20 rounded-full bg-white/10 absolute -right-5 -bottom-5 pointer-events-none" />
+          <div className="flex items-center justify-between gap-2 relative z-10">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-orange-100">
+              Open Dispatch Pool
+            </span>
+            <Inbox className="w-4 h-4 text-orange-100 shrink-0" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2 mt-2 relative z-10">
+            <span className="text-2xl font-extrabold tabular-nums">{openTickets.length}</span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-black/20 text-orange-50">
+              {openTickets.length > 0 ? 'Ready to claim' : 'Pool clear'}
+            </span>
+          </div>
+        </button>
+
+        {/* Card 2: Active In Progress */}
+        <button
+          type="button"
+          onClick={() => setQueueFilter('MY_ACTIVE')}
+          className="text-left rounded-2xl bg-surface border border-line hover:border-orange-300 p-4 shadow-card flex flex-col justify-between animate-card-in stagger-2 card-hover-lift press-fx"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
+              Active Bench
+            </span>
+            <Wrench className="w-4 h-4 text-indigo-600 shrink-0" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2 mt-2">
+            <span className="text-2xl font-extrabold text-ink tabular-nums">{progTickets.length}</span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse" />
+              {myActiveCount} yours
+            </span>
+          </div>
+        </button>
+
+        {/* Card 3: Pending Employee Verification */}
+        <button
+          type="button"
+          onClick={() => setQueueFilter('RESL')}
+          className="text-left rounded-2xl bg-surface border border-line hover:border-orange-300 p-4 shadow-card flex flex-col justify-between animate-card-in stagger-3 card-hover-lift press-fx"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
+              Pending Sign-Off
+            </span>
+            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2 mt-2">
+            <span className="text-2xl font-extrabold text-ink tabular-nums">{reslTickets.length}</span>
+            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+              1h auto-close SLA
+            </span>
+          </div>
+        </button>
+
+        {/* Card 4: Verified Closed */}
+        <button
+          type="button"
+          onClick={() => setQueueFilter('CLSD')}
+          className="text-left rounded-2xl bg-surface border border-line hover:border-orange-300 p-4 shadow-card flex flex-col justify-between animate-card-in stagger-4 card-hover-lift press-fx"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
+              Verified Closed
+            </span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          </div>
+          <div className="flex items-baseline justify-between gap-2 mt-2">
+            <span className="text-2xl font-extrabold text-ink tabular-nums">{clsdTickets.length}</span>
+            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              {tickets.length > 0
+                ? `${Math.round(((reslTickets.length + clsdTickets.length) / tickets.length) * 100)}% resolved`
+                : '0% resolved'}
+            </span>
+          </div>
+        </button>
+      </div>
+
+      {/* Slim Action & View Switcher Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 text-orange-700 dark:text-orange-400 text-[11px] font-bold tabular-nums">
-            <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
-            {openTickets.length} Open Pool
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/80 text-indigo-700 dark:text-indigo-400 text-[11px] font-bold tabular-nums">
-            {progTickets.length} In Progress
-          </span>
-          <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold tabular-nums">
-            {reslTickets.length} Pending Sign-Off
+        <div className="flex items-center gap-2 text-xs text-ink-subtle font-medium">
+          <span className="w-1 h-4 rounded-full bg-orange-500" />
+          <span>
+            Showing <strong className="text-ink tabular-nums">{filteredTickets.length}</strong> of{' '}
+            <strong className="text-ink tabular-nums">{tickets.length}</strong> dispatches across terminals
           </span>
         </div>
 
@@ -256,9 +347,9 @@ export const TicketListsView: React.FC = () => {
       ) : (
         /* VIEW 2: 3-COLUMN KANBAN BOARD */
         <TicketQueueKanbanBoard
-          openTickets={openTickets}
-          progTickets={progTickets}
-          reslTickets={reslTickets}
+          openTickets={kanbanOpenTickets}
+          progTickets={kanbanProgTickets}
+          reslTickets={kanbanReslTickets}
           isAdmin={isAdmin}
           isReadOnly={isReadOnlySupervisor}
           itTeamMembers={itTeamMembers}

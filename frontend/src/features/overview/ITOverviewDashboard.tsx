@@ -26,6 +26,8 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { ActivityHeatmapCard } from './components/ActivityHeatmapCard';
+import { getAvailabilityMeta } from '../../utils/availability';
+import { hasPermission } from '../../utils/permissions';
 
 const MONTH_NAMES = [
   'Jan',
@@ -265,12 +267,9 @@ export const ITOverviewDashboard: React.FC = () => {
   const onsitePct = modeCounts.total > 0 ? Math.round((modeCounts.onsite / modeCounts.total) * 100) : 0;
   const targetMonthlyCap = 40;
   const targetPct = Math.min(100, Math.round((myResolvedCount / targetMonthlyCap) * 100));
-  const availabilityLabel =
-    currentUser?.availabilityStatus === 'on_leave'
-      ? 'On Leave'
-      : currentUser?.availabilityStatus === 'off_duty'
-        ? 'Off Duty'
-        : 'Available';
+  const availMeta = getAvailabilityMeta(currentUser?.availabilityStatus);
+  const canViewTickets = hasPermission(currentUser, 'tickets:view');
+  const canViewTerminals = hasPermission(currentUser, 'terminals:view');
 
   return (
     <div className="space-y-5 pb-8">
@@ -367,19 +366,25 @@ export const ITOverviewDashboard: React.FC = () => {
                 >
                   {speedMetric.label}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('tickets')}
-                  className="text-xs font-bold text-ink-muted hover:text-orange-600 inline-flex items-center gap-1 press-fx shrink-0"
-                >
-                  <span>Sign-off {signOffMetric.rateStr}</span>
-                  <ArrowRight className="w-3 h-3" />
-                </button>
+                {canViewTickets ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('tickets')}
+                    className="text-xs font-bold text-ink-muted hover:text-orange-600 inline-flex items-center gap-1 press-fx shrink-0"
+                  >
+                    <span>Sign-off {signOffMetric.rateStr}</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                ) : (
+                  <span className="text-xs font-bold text-ink-muted shrink-0">
+                    Sign-off {signOffMetric.rateStr}
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* ROW 2: My Claimed Queue (2x2 Sub-Cards Grid) */}
+          {/* ROW 2: My Claimed Queue (Redesigned v3 2x2 Sub-Cards Grid) */}
           <div className="bg-white border border-line rounded-2xl p-5 shadow-card space-y-3.5 animate-card-in stagger-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -391,14 +396,25 @@ export const ITOverviewDashboard: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveView('tickets')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-2xs transition-colors press-fx"
-                >
-                  <Inbox className="w-3.5 h-3.5" />
-                  <span>Open Pool ({openPoolCount})</span>
-                </button>
+                {myTickets.length > 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('workbench')}
+                    className="text-xs font-bold text-ink-subtle hover:text-orange-600 px-2.5 py-1 rounded-xl hover:bg-canvas transition-colors press-fx"
+                  >
+                    +{myTickets.length - 4} more &rarr;
+                  </button>
+                )}
+                {canViewTickets && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('tickets')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-2xs transition-colors press-fx"
+                  >
+                    <Inbox className="w-3.5 h-3.5" />
+                    <span>Open Pool ({openPoolCount})</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -415,22 +431,38 @@ export const ITOverviewDashboard: React.FC = () => {
                 {myTickets.slice(0, 4).map((t) => (
                   <div
                     key={t.id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedTicketId(t.id)}
-                    className="p-3.5 rounded-xl bg-canvas/60 hover:bg-orange-50/50 dark:hover:bg-zinc-800/70 border border-line hover:border-orange-300 cursor-pointer transition-all duration-150 flex flex-col justify-between gap-2 group"
+                    onKeyDown={(e) => {
+                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        setSelectedTicketId(t.id);
+                      }
+                    }}
+                    className="p-3.5 rounded-xl bg-surface hover:bg-orange-50/40 dark:hover:bg-zinc-800/60 border border-line hover:border-orange-300 cursor-pointer flex flex-col justify-between gap-2.5 group shadow-2xs card-hover-lift focus:outline-none focus:ring-2 focus:ring-orange-500/40"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-zinc-900 text-white shrink-0 whitespace-nowrap">
-                        {t.ticketCode}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-lg bg-canvas border border-line text-ink group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-500 transition-colors shrink-0 whitespace-nowrap">
+                          {t.ticketCode}
+                        </span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-canvas text-ink-subtle truncate">
+                          {t.locationCode || t.location}
+                        </span>
+                      </div>
                       <StatusBadge status={t.status} size="sm" />
                     </div>
+
                     <p className="text-xs font-bold text-ink group-hover:text-orange-600 transition-colors line-clamp-1">
                       {t.task}
                     </p>
-                    <div className="flex items-center justify-between text-[11px] text-ink-subtle gap-2">
-                      <span className="truncate flex items-center gap-1">
-                        <MapPin className="w-3 h-3 text-orange-500 shrink-0" />
-                        {t.locationCode || t.location} • {t.requestor}
+
+                    <div className="flex items-center justify-between text-[11px] text-ink-subtle gap-2 pt-1.5 border-t border-line-subtle">
+                      <span className="truncate flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-orange-400 shrink-0" />
+                        {t.requestor}
+                        {t.mode ? ` • ${t.mode}` : ''}
                       </span>
                       <ExternalLink className="w-3 h-3 text-ink-faint group-hover:text-orange-600 shrink-0" />
                     </div>
@@ -627,8 +659,16 @@ export const ITOverviewDashboard: React.FC = () => {
                       {recentActivities.map((t) => (
                         <tr
                           key={t.id}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => setSelectedTicketId(t.id)}
-                          className="hover:bg-canvas/70 cursor-pointer transition-colors group"
+                          onKeyDown={(e) => {
+                            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                              e.preventDefault();
+                              setSelectedTicketId(t.id);
+                            }
+                          }}
+                          className="hover:bg-canvas/70 cursor-pointer transition-colors group focus:outline-none focus:bg-orange-50/40"
                         >
                           <td className="py-2.5 pr-3 font-mono font-bold text-ink whitespace-nowrap">
                             {t.ticketCode}
@@ -660,8 +700,8 @@ export const ITOverviewDashboard: React.FC = () => {
           {/* 1. Shift Status & Quick Intake Primary CTA */}
           <div className="bg-white border border-line rounded-2xl p-3.5 shadow-card flex items-center justify-between gap-2 animate-card-in stagger-1">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-canvas border border-line text-xs font-semibold text-ink">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span>{availabilityLabel}</span>
+              <span className={`w-2 h-2 rounded-full ${availMeta.dotClass}`} />
+              <span>{availMeta.label}</span>
             </div>
 
             <button
@@ -719,14 +759,16 @@ export const ITOverviewDashboard: React.FC = () => {
               <span className="text-[11px] text-zinc-400 tabular-nums">
                 Fleet Resolution: <strong className="text-white">{resolutionPercentage}%</strong>
               </span>
-              <button
-                type="button"
-                onClick={() => setActiveView('terminals')}
-                className="text-xs font-bold text-orange-400 hover:text-orange-300 inline-flex items-center gap-1 press-fx"
-              >
-                <span>Switch Hub</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              {canViewTerminals && (
+                <button
+                  type="button"
+                  onClick={() => setActiveView('terminals')}
+                  className="text-xs font-bold text-orange-400 hover:text-orange-300 inline-flex items-center gap-1 press-fx"
+                >
+                  <span>Switch Hub</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -736,14 +778,25 @@ export const ITOverviewDashboard: React.FC = () => {
               Quick Actions
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveView('tickets')}
-                className="px-3 py-2 rounded-xl bg-canvas hover:bg-orange-50 hover:border-orange-200 border border-line text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors press-fx"
-              >
-                <Inbox className="w-3.5 h-3.5 text-orange-500" />
-                <span>Ticket Queue</span>
-              </button>
+              {canViewTickets ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveView('tickets')}
+                  className="px-3 py-2 rounded-xl bg-canvas hover:bg-orange-50 hover:border-orange-200 border border-line text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors press-fx"
+                >
+                  <Inbox className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Ticket Queue</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveView('assets')}
+                  className="px-3 py-2 rounded-xl bg-canvas hover:bg-orange-50 hover:border-orange-200 border border-line text-xs font-semibold text-ink inline-flex items-center justify-center gap-1.5 transition-colors press-fx"
+                >
+                  <Inbox className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Assets</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveView('workbench')}
@@ -843,30 +896,43 @@ export const ITOverviewDashboard: React.FC = () => {
                 </button>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {savedRepairNotes.length === 0 ? (
-                  <div className="text-center py-5 text-ink-subtle space-y-1">
+                  <div className="text-center py-6 text-ink-subtle space-y-1">
                     <BookOpen className="w-5 h-5 mx-auto text-ink-faint" />
                     <p className="text-xs">No saved repair notes yet</p>
                   </div>
                 ) : (
-                  savedRepairNotes.slice(0, 3).map((note) => (
+                  savedRepairNotes.slice(0, 5).map((note) => (
                     <div
                       key={note.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => setActiveView('notes')}
-                      className="p-3 rounded-xl bg-canvas hover:bg-orange-50/70 border border-line hover:border-orange-200 cursor-pointer transition-all duration-150 space-y-1 group"
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          setActiveView('notes');
+                        }
+                      }}
+                      className="p-3 rounded-xl bg-canvas hover:bg-orange-50/70 dark:hover:bg-zinc-800/70 border border-line hover:border-orange-200 cursor-pointer transition-all duration-150 space-y-1 group focus:outline-none focus:ring-2 focus:ring-orange-500/40"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-line-dark text-ink-muted">
+                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-surface border border-line-dark text-ink-muted">
                           {note.taskCode}
                         </span>
-                        <span className="text-[10px] text-ink-subtle font-medium tabular-nums">
+                        <span className="text-[10px] text-ink-subtle font-semibold tabular-nums">
                           {note.checklistSteps.length} SOP steps
                         </span>
                       </div>
                       <h4 className="text-xs font-bold text-ink group-hover:text-orange-600 transition-colors line-clamp-1">
                         {note.title}
                       </h4>
+                      {note.symptomAndFixNote && (
+                        <p className="text-[11px] text-ink-subtle line-clamp-1">
+                          {note.symptomAndFixNote}
+                        </p>
+                      )}
                     </div>
                   ))
                 )}

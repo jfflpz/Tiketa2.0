@@ -36,10 +36,9 @@ export const TopHeader: React.FC = () => {
   const setActiveView = useAppStore((state) => state.setActiveView);
   const theme = useAppStore((state) => state.theme);
   const toggleTheme = useAppStore((state) => state.toggleTheme);
-  const claimTicket = useAppStore((state) => state.claimTicket);
+  const claimTicketApi = useAppStore((state) => state.claimTicketApi);
   const copyTicketShareLink = useAppStore((state) => state.copyTicketShareLink);
   const openLogoutModal = useAppStore((state) => state.openLogoutModal);
-  const addToast = useAppStore((state) => state.addToast);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -61,16 +60,16 @@ export const TopHeader: React.FC = () => {
     }
   };
 
-  const handleClaimAndChat = (e: React.MouseEvent, ticket: Ticket) => {
+  const handleClaimAndChat = async (e: React.MouseEvent, ticket: Ticket) => {
     e.stopPropagation();
-    claimTicket(ticket.id, currentUser?.name, currentUser?.id);
-    setSelectedTicketId(ticket.id);
-    addToast('Ticket Claimed', `You claimed ${ticket.ticketCode} (${ticket.task})`, 'success');
+    const ok = await claimTicketApi(ticket.id);
+    if (ok) {
+      setSelectedTicketId(ticket.id);
+    }
   };
 
-  const handleCopyVerification = async (ticketCode: string) => {
-    await copyTicketShareLink(ticketCode);
-    addToast('Link Copied', `Employee verification URL copied for ${ticketCode}`, 'success');
+  const handleCopyVerification = async (ticketCode: string): Promise<{ success: boolean }> => {
+    return await copyTicketShareLink(ticketCode);
   };
 
   const handleNavToggle = (e?: React.MouseEvent) => {
