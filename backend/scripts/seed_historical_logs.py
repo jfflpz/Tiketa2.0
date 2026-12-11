@@ -69,6 +69,8 @@ COMPANY_ALIASES = {
 
 LOCATION_ALIASES = {
     "fivestar mirasol": "fsm",
+    "pasay terminal": "psy",
+    "maya terminal": "cma",
 }
 
 DEPT_ALIASES = {
@@ -81,9 +83,21 @@ TASK_ALIASES = {
 
 TECH_ALIASES = {
     "nath": "technician",
+    "jeff": "tiketadmin",
+    "rafael": "raf",
+    "rain": "rain",
 }
 
-TECH_CHECKBOX_COLUMNS = ["stephen", "carlo", "nath", "matt", "ronel"]
+TECH_CHECKBOX_COLUMNS = [
+    "stephen",
+    "carlo",
+    "nath",
+    "matt",
+    "ronel",
+    "jeff",
+    "rafael",
+    "rain",
+]
 
 
 def normalize(value):
@@ -184,9 +198,7 @@ async def references(db):
         ("unassigned_it", "General IT Pool"),
     ]:
         user_row = await db.scalar(select(User).where(User.username == uname))
-        if user_row:
-            user_row.full_name = full_name
-        else:
+        if not user_row:
             db.add(
                 User(
                     username=uname,
