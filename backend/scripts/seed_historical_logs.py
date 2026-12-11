@@ -167,6 +167,7 @@ def read_frame(path):
                 if val is True or str(val).strip().lower() in {
                     "true",
                     "1",
+                    "1.0",
                     "checked",
                     "yes",
                 }:
