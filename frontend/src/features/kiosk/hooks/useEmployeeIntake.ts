@@ -25,6 +25,7 @@ export function formatRemainingTime(totalSeconds: number): string {
 export function useEmployeeIntake() {
   const activeOfficeLocationCode = useAppStore((state) => state.activeOfficeLocationCode);
   const matchEmployeeApi = useAppStore((state) => state.matchEmployeeApi);
+  const previewCoworkerApi = useAppStore((state) => state.previewCoworkerApi);
   const recordLocationObservationApi = useAppStore((state) => state.recordLocationObservationApi);
   const submitTicketApi = useAppStore((state) => state.submitTicketApi);
   const setEmployeeMatch = useAppStore((state) => state.setEmployeeMatch);
@@ -36,6 +37,15 @@ export function useEmployeeIntake() {
   const [description, setDescription] = useState('');
   const [isReportingOnBehalf, setIsReportingOnBehalf] = useState(false);
   const [actualRequesterEmployeeId, setActualRequesterEmployeeId] = useState('');
+  const [isCheckingCoworker, setIsCheckingCoworker] = useState(false);
+  const [coworkerError, setCoworkerError] = useState<string | null>(null);
+  const [coworkerProfile, setCoworkerProfile] = useState<{
+    employeeId: string;
+    fullName: string;
+    company: string;
+    location: string;
+    department: string;
+  } | null>(null);
   const [submittedTicket, setSubmittedTicket] = useState<Ticket | null>(null);
 
   // Verification & Cooldown State
@@ -108,6 +118,8 @@ export function useEmployeeIntake() {
       setMatchToken(null);
       setEmployeeProfile(null);
       setEmployeeMatch(null, null);
+      setCoworkerProfile(null);
+      setCoworkerError(null);
     }
     setMatchError(null);
   };
@@ -119,8 +131,60 @@ export function useEmployeeIntake() {
       setMatchToken(null);
       setEmployeeProfile(null);
       setEmployeeMatch(null, null);
+      setCoworkerProfile(null);
+      setCoworkerError(null);
     }
     setMatchError(null);
+  };
+
+  const handlePreviewCoworker = async (overrideId?: string) => {
+    const cleanCoworkerId = (overrideId ?? actualRequesterEmployeeId).trim();
+    if (!matchToken) return null;
+    if (!cleanCoworkerId) {
+      setCoworkerError("Please enter your coworker's Employee ID first.");
+      setCoworkerProfile(null);
+      return null;
+    }
+    if (cleanCoworkerId === employeeId.trim()) {
+      setCoworkerError('That is your own Employee ID. Switch to "For Myself" or enter a coworker ID.');
+      setCoworkerProfile(null);
+      return null;
+    }
+
+    setIsCheckingCoworker(true);
+    setCoworkerError(null);
+    try {
+      const res = await previewCoworkerApi(cleanCoworkerId, matchToken);
+      if (res && res.employee) {
+        const profile = {
+          employeeId: res.employee_id || cleanCoworkerId,
+          fullName: res.employee.full_name,
+          company: res.employee.company_name,
+          location: res.employee.location_name,
+          department: res.employee.department_name,
+        };
+        setCoworkerProfile(profile);
+        setCoworkerError(null);
+        return profile;
+      }
+      return null;
+    } catch (err: unknown) {
+      setCoworkerProfile(null);
+      if (axios.isAxiosError(err)) {
+        if (err.response?.status === 404) {
+          setCoworkerError('No active employee found with that Employee ID.');
+        } else if (err.response?.status === 429) {
+          setCoworkerError('Too many coworker lookup requests. Please wait a moment.');
+        } else {
+          setCoworkerError('Unable to verify coworker details. Please try again.');
+        }
+      } else {
+        setCoworkerError('Unable to verify coworker details.');
+      }
+      return null;
+    } finally {
+      setIsCheckingCoworker(false);
+    }
   };
 
   // Trigger matching on deliberate "Continue" click
@@ -293,9 +357,19 @@ export function useEmployeeIntake() {
 
     setIsSubmitting(true);
     const cleanBehalfId = isReportingOnBehalf ? actualRequesterEmployeeId.trim() : '';
+    let resolvedCoworker = coworkerProfile;
+    if (isReportingOnBehalf && cleanBehalfId && (!resolvedCoworker || resolvedCoworker.employeeId !== cleanBehalfId)) {
+      resolvedCoworker = await handlePreviewCoworker(cleanBehalfId);
+      if (!resolvedCoworker) {
+        setIsSubmitting(false);
+        return;
+      }
+    }
+
     const created = await submitTicketApi({
       employeeId: employeeId.trim(),
       actualRequesterEmployeeId: cleanBehalfId || undefined,
+      actualRequesterProfile: resolvedCoworker,
       taskCode: selectedTask,
       description: finalDescription,
       matchToken,
@@ -318,6 +392,8 @@ export function useEmployeeIntake() {
     setDescription('');
     setIsReportingOnBehalf(false);
     setActualRequesterEmployeeId('');
+    setCoworkerProfile(null);
+    setCoworkerError(null);
   };
 
   return {
@@ -330,10 +406,24 @@ export function useEmployeeIntake() {
     description,
     setDescription,
     isReportingOnBehalf,
-    setIsReportingOnBehalf,
+    setIsReportingOnBehalf: (val: boolean) => {
+      setIsReportingOnBehalf(val);
+      if (!val) {
+        setActualRequesterEmployeeId('');
+        setCoworkerProfile(null);
+        setCoworkerError(null);
+      }
+    },
     actualRequesterEmployeeId,
-    setActualRequesterEmployeeId: (val: string) =>
-      setActualRequesterEmployeeId(val.replace(/\D/g, '').slice(0, 50)),
+    setActualRequesterEmployeeId: (val: string) => {
+      setActualRequesterEmployeeId(val.replace(/\D/g, '').slice(0, 50));
+      setCoworkerProfile(null);
+      setCoworkerError(null);
+    },
+    coworkerProfile,
+    isCheckingCoworker,
+    coworkerError,
+    handlePreviewCoworker,
     submittedTicket,
     isMatching,
     isMatched,

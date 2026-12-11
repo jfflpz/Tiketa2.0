@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, Copy, Check, Printer, Plus, ListFilter } from 'lucide-react';
 import type { Ticket } from '../../../types/ticket';
 import { useAppStore } from '../../../store/useAppStore';
+import { formatManilaReceiptDateTime } from '../../../utils/timeFormat';
 
 export interface TicketSubmissionReceiptProps {
   ticket: Ticket;
@@ -48,6 +49,21 @@ export const TicketSubmissionReceipt: React.FC<TicketSubmissionReceiptProps> = (
           <span className="text-ink-subtle">Ticket Tracking Code:</span>
           <span className="font-mono font-extrabold text-sm text-orange-600 dark:text-orange-400">{ticket.ticketCode}</span>
         </div>
+        {ticket.reporterName && (
+          <>
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-ink-subtle">Reported By:</span>
+              <span className="font-semibold text-ink">{ticket.reporterName}</span>
+            </div>
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-ink-subtle">On Behalf Of:</span>
+              <span className="font-bold text-ink">
+                {ticket.requestor}
+                {ticket.employeeId ? ` (${ticket.employeeId})` : ''}
+              </span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between items-center text-xs">
           <span className="text-ink-subtle">Location &amp; Dept:</span>
           <span className="font-semibold text-ink">{ticket.location} • {ticket.department}</span>
@@ -55,6 +71,12 @@ export const TicketSubmissionReceipt: React.FC<TicketSubmissionReceiptProps> = (
         <div className="flex justify-between items-center text-xs">
           <span className="text-ink-subtle">Issue Type:</span>
           <span className="font-bold text-ink">{ticket.task}</span>
+        </div>
+        <div className="flex justify-between items-center text-xs">
+          <span className="text-ink-subtle">Date &amp; Time Submitted:</span>
+          <span className="font-mono font-semibold text-ink tabular-nums">
+            {formatManilaReceiptDateTime(ticket.createdAt, ticket.dateStarted, ticket.timeStarted)}
+          </span>
         </div>
       </div>
 

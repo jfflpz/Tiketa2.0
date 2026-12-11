@@ -9,6 +9,7 @@ import {
   directoryApi,
   locationApi,
   setMatchToken,
+  type CoworkerPreviewOut,
   type EmployeeLookupResult,
   type EmployeeMatchOut,
   type LocationObservationInput,
@@ -45,10 +46,18 @@ export interface PublicIntakeSlice {
   clearPublicIntake: () => void;
   lookupEmployeeApi: (query: string) => Promise<EmployeeLookupResult | null>;
   matchEmployeeApi: (employeeId: string, email: string) => Promise<EmployeeMatchOut>;
+  previewCoworkerApi: (employeeId: string, matchToken: string) => Promise<CoworkerPreviewOut>;
   recordLocationObservationApi: (input: LocationObservationInput) => Promise<LocationObservationOut | null>;
   submitTicketApi: (input: {
     employeeId: string;
     actualRequesterEmployeeId?: string | null;
+    actualRequesterProfile?: {
+      employeeId?: string;
+      fullName: string;
+      company: string;
+      location: string;
+      department: string;
+    } | null;
     taskCode: TaskCategoryCode;
     description: string;
     taskTitle?: string;
@@ -109,6 +118,7 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
     if (res && res.match_token) {
       setMatchToken(res.match_token);
       const profile = {
+        employeeId: employeeId.trim(),
         fullName: res.employee.full_name,
         company: res.employee.company_name,
         location: res.employee.location_name,
@@ -124,6 +134,14 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
       get().fetchMyEmployeeTickets();
     }
     return res;
+  },
+
+  previewCoworkerApi: async (employeeId: string, matchToken: string) => {
+    const sessionId = getOrCreateKioskSessionId();
+    return await directoryApi.previewCoworker(
+      { employee_id: employeeId.trim(), match_token: matchToken },
+      sessionId
+    );
   },
 
   recordLocationObservationApi: async (input: LocationObservationInput) => {
@@ -157,24 +175,38 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
         sessionId
       );
 
+      const isOnBehalfSubmission = Boolean(
+        input.actualRequesterEmployeeId &&
+          input.actualRequesterEmployeeId.trim() !== input.employeeId.trim()
+      );
+      const affectedProfile = isOnBehalfSubmission ? input.actualRequesterProfile : null;
       const newTicket: Ticket = {
-        id: (res as any).id || 't-' + Date.now(),
+        id: res.id || 't-' + Date.now(),
         ticketCode: res.ticket_code,
-        company: input.companyName ?? 'Pangasinan Five Star Bus Co.',
+        company: res.company_name ?? affectedProfile?.company ?? input.companyName ?? 'Pangasinan Five Star Bus Co.',
         companyCode: 'FS',
         mode: 'SITE',
-        department: input.departmentName ?? 'Operations',
+        department: res.department_name ?? affectedProfile?.department ?? input.departmentName ?? 'Operations',
         departmentCode: 'OPS',
-        requestor: input.requestorName ?? 'Terminal Staff',
-        employeeId: input.employeeId,
-        task: input.taskTitle || (taskMeta ? taskMeta.name : input.taskCode),
+        requestor:
+          res.requester_name ??
+          affectedProfile?.fullName ??
+          (isOnBehalfSubmission ? `Employee #${input.actualRequesterEmployeeId}` : input.requestorName) ??
+          'Terminal Staff',
+        employeeId:
+          res.employee_id_number ??
+          (isOnBehalfSubmission ? input.actualRequesterEmployeeId || undefined : input.employeeId),
+        reporterName:
+          res.reporter_name ??
+          (isOnBehalfSubmission ? input.requestorName ?? undefined : undefined),
+        task: res.task_name || input.taskTitle || (taskMeta ? taskMeta.name : input.taskCode),
         taskCode: input.taskCode,
         description: input.description,
         month: now.toLocaleString('default', { month: 'long', year: 'numeric' }),
         dateStarted: now.toISOString().split('T')[0],
         timeStarted: now.toTimeString().split(' ')[0],
         status: (res.status as any) || 'OPEN',
-        location: input.locationName ?? 'Pasay Terminal',
+        location: res.location_name ?? affectedProfile?.location ?? input.locationName ?? 'Pasay Terminal',
         locationCode: 'PSY',
         priority: taskMeta ? taskMeta.defaultPriority : 'Medium',
         intakeSource: 'PC Kiosk',

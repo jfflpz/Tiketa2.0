@@ -2,6 +2,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { KioskIntakeForm } from '../src/features/kiosk/components/KioskIntakeForm';
+import { TicketSubmissionReceipt } from '../src/features/kiosk/components/TicketSubmissionReceipt';
+import { EmployeeTicketDetails } from '../src/features/kiosk/components/EmployeeTicketDetails';
+import { TicketListsView } from '../src/features/tickets/TicketListsView';
 import { QuickIntakeModal } from '../src/components/tickets/QuickIntakeModal';
 import { JobLogDrawerHeader } from '../src/components/tickets/drawer/JobLogDrawerHeader';
 import { useAppStore } from '../src/store/useAppStore';
@@ -15,6 +18,7 @@ vi.mock('../src/api/client', async () => {
     directoryApi: {
       ...actual.directoryApi,
       lookupEmployee: vi.fn(),
+      previewCoworker: vi.fn(),
       listRequesters: vi.fn().mockResolvedValue([]),
       registerNonEmployeeRequester: vi.fn(),
     },
@@ -22,6 +26,7 @@ vi.mock('../src/api/client', async () => {
       ...actual.ticketsApi,
       submitPublicTicket: vi.fn(),
       quickIntake: vi.fn(),
+      getQueue: vi.fn().mockResolvedValue([]),
     },
   };
 });
@@ -244,5 +249,146 @@ describe('Sub-sprint 4 F-E1: Requester & Reporter Identities', () => {
 
     expect(screen.getByText('Requestor: Alex Reyes')).toBeTruthy();
     expect(screen.getByText('Juan Focal')).toBeTruthy();
+  });
+
+  it('4. On-behalf-of submission uses coworker details, shows Verify Coworker card, and discloses reporter on receipt & details', async () => {
+    vi.mocked(ticketsApi.submitPublicTicket).mockResolvedValueOnce({
+      id: 'tkt-behalf-1',
+      ticket_code: 'T-2612-8888',
+      status: 'OPEN',
+      created_at: '2026-12-11T01:45:00Z',
+      requester_name: 'Second Employee',
+      reporter_name: 'Maria Santos',
+      employee_id_number: '2099',
+      company_name: 'Five Star Bus',
+      location_name: 'Cubao Terminal',
+      department_name: 'Dispatch',
+      task_name: 'Printer Issue',
+    });
+
+    const created = await useAppStore.getState().submitTicketApi({
+      employeeId: '1042',
+      actualRequesterEmployeeId: '2099',
+      taskCode: 'PRN-TS',
+      description: 'Printer jammed at booth 3',
+      matchToken: 'tok-123',
+      requestorName: 'Maria Santos',
+      locationName: 'Pasay Terminal',
+      departmentName: 'Operations',
+    });
+
+    expect(created).not.toBeNull();
+    expect(created?.requestor).toBe('Second Employee');
+    expect(created?.reporterName).toBe('Maria Santos');
+    expect(created?.employeeId).toBe('2099');
+    expect(created?.location).toBe('Cubao Terminal');
+
+    render(
+      <KioskIntakeForm
+        employeeId="1042"
+        onEmployeeIdChange={vi.fn()}
+        registeredEmail="maria@fivestarbus.com"
+        onRegisteredEmailChange={vi.fn()}
+        isMatching={false}
+        isMatched={true}
+        matchError={null}
+        cooldownSeconds={0}
+        onContinueMatching={vi.fn()}
+        employeeProfile={{
+          fullName: 'Maria Santos',
+          company: 'Five Star Bus',
+          location: 'Pasay Terminal',
+          department: 'Operations',
+        }}
+        locationState={{ status: 'idle', observationId: null, accuracy: null, capturedAt: null, message: '' }}
+        onCaptureLocation={vi.fn()}
+        activeHubName="Pasay Terminal"
+        selectedTask="PRN-TS"
+        onSelectTask={vi.fn()}
+        description=""
+        onDescriptionChange={vi.fn()}
+        isReportingOnBehalf={true}
+        onToggleReportingOnBehalf={vi.fn()}
+        actualRequesterEmployeeId="2099"
+        onActualRequesterEmployeeIdChange={vi.fn()}
+        coworkerProfile={{
+          employeeId: '2099',
+          fullName: 'Second Employee',
+          company: 'Five Star Bus',
+          location: 'Cubao Terminal',
+          department: 'Dispatch',
+        }}
+        onPreviewCoworker={vi.fn()}
+        isSubmitting={false}
+        onSubmit={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/Coworker Verified \(ID 2099\)/i)).toBeTruthy();
+    expect(screen.getAllByText('Second Employee').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Cubao Terminal').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Dispatch')).toBeTruthy();
+    cleanup();
+
+    render(<TicketSubmissionReceipt ticket={created!} onReset={vi.fn()} onViewTickets={vi.fn()} />);
+    expect(screen.getByText('Reported By:')).toBeTruthy();
+    expect(screen.getByText('Maria Santos')).toBeTruthy();
+    expect(screen.getByText('On Behalf Of:')).toBeTruthy();
+    expect(screen.getByText(/Second Employee \(2099\)/i)).toBeTruthy();
+    cleanup();
+
+    render(<EmployeeTicketDetails ticket={created!} onBack={vi.fn()} />);
+    expect(screen.getByText('Submitted On Behalf')).toBeTruthy();
+    expect(screen.getByText('Requested On Behalf Of:')).toBeTruthy();
+    expect(screen.getByText(/Second Employee \(2099\)/i)).toBeTruthy();
+    expect(screen.getByText(/Reported by:/i)).toBeTruthy();
+  });
+
+  it('5. Supervisor fetches queue via fetchQueueApi and sees active PROG tickets in Active Repairs tab', async () => {
+    vi.mocked(ticketsApi.getQueue).mockResolvedValueOnce([
+      {
+        id: 'sup-prog-1',
+        ticket_code: 'T-2612-7777',
+        company_id: 'comp-1',
+        location_id: 'loc-1',
+        department_id: 'dept-1',
+        requester_name: 'Maria Santos',
+        task_code: 'PRN-TS',
+        description: 'Active team repair',
+        mode: 'SITE',
+        month: 'December 2026',
+        date_started: '2026-12-11',
+        date_finished: null,
+        time_started: '09:00:00',
+        time_finished: null,
+        duration: null,
+        status: 'PROG',
+        assigned_tech_id: 'tech-1',
+        technician_name: 'Nathaniel D. Esguerra',
+        user_confirmed_at: null,
+        created_at: '2026-12-11T01:00:00Z',
+      } as any,
+    ]);
+
+    useAppStore.setState({
+      currentUser: {
+        id: 'sup-1',
+        name: 'Supervisor User',
+        email: 'sup@fivestar.ph',
+        role: 'supervisor',
+        title: 'Supervisor',
+        avatar: 'SU',
+      },
+      tickets: [],
+      queueFilter: 'MY_ACTIVE',
+    });
+
+    const ok = await useAppStore.getState().fetchQueueApi();
+    expect(ok).toBe(true);
+    expect(ticketsApi.getQueue).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().tickets).toHaveLength(1);
+
+    render(<TicketListsView />);
+    expect(screen.getAllByText('T-2612-7777').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('1 active')).toBeTruthy();
   });
 });

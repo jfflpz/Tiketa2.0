@@ -54,6 +54,16 @@ export interface KioskIntakeFormProps {
   onToggleReportingOnBehalf?: (val: boolean) => void;
   actualRequesterEmployeeId?: string;
   onActualRequesterEmployeeIdChange?: (val: string) => void;
+  coworkerProfile?: {
+    employeeId: string;
+    fullName: string;
+    company: string;
+    location: string;
+    department: string;
+  } | null;
+  isCheckingCoworker?: boolean;
+  coworkerError?: string | null;
+  onPreviewCoworker?: () => void;
   isSubmitting: boolean;
   onSubmit: (e: React.FormEvent) => void;
   onGoToTrack?: () => void;
@@ -138,6 +148,10 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
   onToggleReportingOnBehalf,
   actualRequesterEmployeeId = '',
   onActualRequesterEmployeeIdChange,
+  coworkerProfile = null,
+  isCheckingCoworker = false,
+  coworkerError = null,
+  onPreviewCoworker,
   isSubmitting,
   onSubmit,
   onGoToTrack,
@@ -474,28 +488,101 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
                     </div>
 
                     {isReportingOnBehalf && (
-                      <div className="p-3 bg-surface border border-emerald-200 dark:border-emerald-500/30 rounded-xl space-y-1.5">
+                      <div className="p-3.5 bg-surface border border-emerald-200 dark:border-emerald-500/30 rounded-xl space-y-2.5">
                         <label htmlFor="kiosk-actual-emp-id" className="block text-xs font-bold text-ink">
                           Coworker&apos;s Employee ID
                         </label>
-                        <input
-                          id="kiosk-actual-emp-id"
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]{1,50}"
-                          maxLength={50}
-                          value={actualRequesterEmployeeId}
-                          onChange={(e) =>
-                            onActualRequesterEmployeeIdChange?.(
-                              e.target.value.replace(/\D/g, '').slice(0, 50)
-                            )
-                          }
-                          placeholder="Enter affected employee ID (e.g. 2099)"
-                          className="w-full px-3 py-2 bg-canvas border border-line rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
-                        />
-                        <p className="text-[11px] text-ink-subtle">
-                          We&apos;ll look up your coworker&apos;s station automatically and keep you listed as the person who reported it.
-                        </p>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            id="kiosk-actual-emp-id"
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]{1,50}"
+                            maxLength={50}
+                            value={actualRequesterEmployeeId}
+                            onChange={(e) =>
+                              onActualRequesterEmployeeIdChange?.(
+                                e.target.value.replace(/\D/g, '').slice(0, 50)
+                              )
+                            }
+                            placeholder="Enter affected employee ID (e.g. 2099)"
+                            className="flex-1 px-3 py-2 bg-canvas border border-line rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
+                          />
+                          {onPreviewCoworker && (
+                            <button
+                              type="button"
+                              disabled={isCheckingCoworker || !actualRequesterEmployeeId.trim()}
+                              onClick={onPreviewCoworker}
+                              className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors press-fx shrink-0"
+                            >
+                              {isCheckingCoworker ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Search className="w-3.5 h-3.5" />
+                              )}
+                              <span>{isCheckingCoworker ? 'Checking...' : 'Verify Coworker'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {coworkerError && (
+                          <div
+                            role="alert"
+                            className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2 font-medium"
+                          >
+                            <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                            <span>{coworkerError}</span>
+                          </div>
+                        )}
+
+                        {coworkerProfile ? (
+                          <div className="p-3 bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-xl space-y-2 animate-fade-in">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-emerald-900 dark:text-emerald-200 inline-flex items-center gap-1.5">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                Coworker Verified (ID {coworkerProfile.employeeId})
+                              </span>
+                              <span className="text-[10px] font-bold text-emerald-800 bg-surface border border-emerald-200 px-2 py-0.5 rounded-full">
+                                Disclosed on Ticket
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                              <div className="bg-surface p-2 rounded-lg border border-emerald-100">
+                                <span className="block text-[9px] uppercase font-semibold text-emerald-800">
+                                  Full Name
+                                </span>
+                                <strong className="text-ink block truncate mt-0.5">{coworkerProfile.fullName}</strong>
+                              </div>
+                              <div className="bg-surface p-2 rounded-lg border border-emerald-100">
+                                <span className="block text-[9px] uppercase font-semibold text-emerald-800">
+                                  Company
+                                </span>
+                                <strong className="text-ink block truncate mt-0.5">{coworkerProfile.company}</strong>
+                              </div>
+                              <div className="bg-surface p-2 rounded-lg border border-emerald-100">
+                                <span className="block text-[9px] uppercase font-semibold text-emerald-800">
+                                  Station
+                                </span>
+                                <strong className="text-ink block truncate mt-0.5">{coworkerProfile.location}</strong>
+                              </div>
+                              <div className="bg-surface p-2 rounded-lg border border-emerald-100">
+                                <span className="block text-[9px] uppercase font-semibold text-emerald-800">
+                                  Department
+                                </span>
+                                <strong className="text-ink block truncate mt-0.5">{coworkerProfile.department}</strong>
+                              </div>
+                            </div>
+                            <p className="text-[11px] text-emerald-900 dark:text-emerald-300">
+                              Ticket will route to <strong>{coworkerProfile.location}</strong> ({coworkerProfile.department}) and show{' '}
+                              <strong>{employeeProfile.fullName}</strong> as reporter on behalf of{' '}
+                              <strong>{coworkerProfile.fullName}</strong>.
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-ink-subtle">
+                            Enter your coworker&apos;s ID and click <strong>Verify Coworker</strong> to confirm their name, company, and department before submitting.
+                          </p>
+                        )}
                       </div>
                     )}
                   </div>

@@ -3,13 +3,31 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from app.api.deps import DB, CurrentUser, SupervisorOrAdmin
 from app.core.cache import invalidate_queue_version
 from app.core.permissions import DEFAULT_STAFF_TITLES
-from app.models import Location, RescheduleRequest, Ticket, User
+from app.core.security import encrypt
+from app.models import (
+    Company,
+    Department,
+    Employee,
+    Location,
+    LocationDepartment,
+    Requester,
+    RescheduleRequest,
+    TaskCategory,
+    TechnicianSchedule,
+    Ticket,
+    TicketTechnician,
+    User,
+    UserProfilePhoto,
+)
 from app.schemas import (
+    BranchScheduleCreate,
+    BranchScheduleOut,
+    BranchScheduleUpdate,
     CalendarAssignmentOut,
     CalendarResponse,
     RescheduleActionOut,
@@ -18,7 +36,21 @@ from app.schemas import (
     RescheduleRequestOut,
     StaffAvailabilityOut,
 )
-from app.services.tickets import get_ticket, now, record_ticket_event
+from app.services.assets import validate_ticket_asset
+from app.services.categories import (
+    resolve_category_risk,
+    validate_ticket_classification,
+)
+from app.services.directory import find_employee
+from app.services.tickets import (
+    ensure_employee_requester,
+    get_ticket,
+    local,
+    next_code,
+    now,
+    open_work_interval,
+    record_ticket_event,
+)
 
 router = APIRouter(prefix="/calendar", tags=["Calendar"])
 
@@ -51,6 +83,94 @@ async def _build_reschedule_out(
     )
 
 
+async def _get_photo_map(db, user_ids: set[UUID]) -> dict[UUID, str]:
+    if not user_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(UserProfilePhoto.user_id, UserProfilePhoto.updated_at).where(
+                UserProfilePhoto.user_id.in_(user_ids)
+            )
+        )
+    ).all()
+    return {
+        row.user_id: f"/api/v1/users/{row.user_id}/photo?v={int(row.updated_at.timestamp())}"
+        for row in rows
+    }
+
+
+async def _build_schedule_out(
+    db,
+    sched: TechnicianSchedule,
+    staff_map: dict[UUID, User] | None = None,
+    loc_map: dict[UUID, str] | None = None,
+    photo_map: dict[UUID, str] | None = None,
+    ticket_map: dict[UUID, Ticket] | None = None,
+    task_map: dict[str, str] | None = None,
+) -> BranchScheduleOut:
+    tech = staff_map.get(sched.technician_id) if staff_map else None
+    if not tech:
+        tech = await db.get(User, sched.technician_id)
+    creator = (
+        staff_map.get(sched.created_by_id)
+        if (staff_map and sched.created_by_id)
+        else None
+    )
+    if not creator and sched.created_by_id:
+        creator = await db.get(User, sched.created_by_id)
+
+    loc_name = loc_map.get(sched.location_id) if loc_map else None
+    if loc_name is None:
+        loc = await db.get(Location, sched.location_id)
+        loc_name = loc.name if loc else None
+
+    if photo_map is None:
+        photo_map = await _get_photo_map(db, {sched.technician_id})
+
+    linked_ticket: Ticket | None = None
+    if sched.ticket_id:
+        linked_ticket = ticket_map.get(sched.ticket_id) if ticket_map else None
+        if not linked_ticket:
+            linked_ticket = await db.get(Ticket, sched.ticket_id)
+
+    linked_task_name = None
+    if linked_ticket:
+        if task_map:
+            linked_task_name = task_map.get(linked_ticket.task_code)
+        if not linked_task_name:
+            cat = await db.get(TaskCategory, linked_ticket.task_code)
+            linked_task_name = cat.name if cat else linked_ticket.task_code
+
+    return BranchScheduleOut(
+        id=sched.id,
+        technician_id=sched.technician_id,
+        technician_name=tech.full_name if tech else "",
+        technician_avatar=photo_map.get(sched.technician_id),
+        technician_staff_title=(
+            tech.staff_title or DEFAULT_STAFF_TITLES.get(tech.role, "IT Staff")
+            if tech
+            else None
+        ),
+        technician_availability_status=(
+            tech.availability_status if tech else "available"
+        ),  # type: ignore
+        location_id=sched.location_id,
+        location_name=loc_name,
+        scheduled_date=sched.scheduled_date,
+        visit_type=sched.visit_type,
+        notes=sched.notes,
+        status=sched.status,  # type: ignore
+        ticket_id=linked_ticket.id if linked_ticket else None,
+        ticket_code=linked_ticket.ticket_code if linked_ticket else None,
+        task_code=linked_ticket.task_code if linked_ticket else None,
+        task_name=linked_task_name,
+        mode=linked_ticket.mode if linked_ticket else None,  # type: ignore
+        created_by_id=sched.created_by_id,
+        created_by_name=creator.full_name if creator else None,
+        created_at=sched.created_at,
+    )
+
+
 @router.get("", response_model=CalendarResponse)
 async def get_calendar(
     db: DB,
@@ -69,6 +189,29 @@ async def get_calendar(
     ).all()
     staff_map = {u.id: u for u in staff_rows}
     loc_map = {loc.id: loc.name for loc in (await db.scalars(select(Location))).all()}
+    dept_map = {d.id: d.name for d in (await db.scalars(select(Department))).all()}
+    comp_map = {c.id: c.name for c in (await db.scalars(select(Company))).all()}
+    task_map = {
+        cat.code: cat.name for cat in (await db.scalars(select(TaskCategory))).all()
+    }
+
+    schedule_rows = (
+        await db.scalars(
+            select(TechnicianSchedule)
+            .where(
+                TechnicianSchedule.scheduled_date.between(date_from, date_to),
+                TechnicianSchedule.status != "cancelled",
+            )
+            .order_by(
+                TechnicianSchedule.scheduled_date.asc(),
+                TechnicianSchedule.created_at.asc(),
+            )
+        )
+    ).all()
+
+    user_ids_for_photos = {u.id for u in staff_rows} | {
+        s.technician_id for s in schedule_rows
+    }
 
     undated_count = (
         await db.scalar(
@@ -83,7 +226,16 @@ async def get_calendar(
         or 0
     )
 
-    date_filter = Ticket.scheduled_date.between(date_from, date_to)
+    closed_fallback_date = func.coalesce(Ticket.date_finished, Ticket.date_started)
+    in_range_filter = or_(
+        Ticket.scheduled_date.between(date_from, date_to),
+        and_(
+            Ticket.status == "CLSD",
+            Ticket.scheduled_date.is_(None),
+            closed_fallback_date.between(date_from, date_to),
+        ),
+    )
+    date_filter = in_range_filter
     if include_undated:
         date_filter = or_(date_filter, Ticket.scheduled_date.is_(None))
 
@@ -92,7 +244,7 @@ async def get_calendar(
             select(Ticket)
             .where(
                 Ticket.assigned_tech_id.is_not(None),
-                Ticket.status.in_(["OPEN", "PROG", "RESL"]),
+                Ticket.status.in_(["OPEN", "PROG", "RESL", "CLSD"]),
                 date_filter,
             )
             .order_by(
@@ -100,6 +252,21 @@ async def get_calendar(
             )
         )
     ).all()
+
+    ticket_map: dict[UUID, Ticket] = {t.id: t for t in tickets}
+    missing_sched_ticket_ids = {
+        s.ticket_id
+        for s in schedule_rows
+        if s.ticket_id and s.ticket_id not in ticket_map
+    }
+    if missing_sched_ticket_ids:
+        extra_tickets = (
+            await db.scalars(
+                select(Ticket).where(Ticket.id.in_(missing_sched_ticket_ids))
+            )
+        ).all()
+        for et in extra_tickets:
+            ticket_map[et.id] = et
 
     ticket_ids = [t.id for t in tickets]
     pending_map: dict[UUID, RescheduleRequest] = {}
@@ -114,6 +281,11 @@ async def get_calendar(
         ).all()
         pending_map = {r.ticket_id: r for r in pending_rows}
 
+    photo_ids = user_ids_for_photos | {
+        t.assigned_tech_id for t in tickets if t.assigned_tech_id
+    }
+    photo_map = await _get_photo_map(db, photo_ids)
+
     assignments = []
     for t in tickets:
         assignee = staff_map.get(t.assigned_tech_id) if t.assigned_tech_id else None
@@ -122,14 +294,20 @@ async def get_calendar(
                 await db.get(User, t.assigned_tech_id) if t.assigned_tech_id else None
             )
         pending = pending_map.get(t.id)
+        effective_date = t.scheduled_date or (
+            (t.date_finished or t.date_started) if t.status == "CLSD" else None
+        )
         assignments.append(
             CalendarAssignmentOut(
                 ticket_id=t.id,
                 ticket_code=t.ticket_code,
                 status=t.status,
-                scheduled_date=t.scheduled_date,
+                scheduled_date=effective_date,
                 assignee_id=t.assigned_tech_id,  # type: ignore
                 assignee_name=assignee.full_name if assignee else "",
+                assignee_avatar=photo_map.get(t.assigned_tech_id)
+                if t.assigned_tech_id
+                else None,
                 assignee_staff_title=(
                     assignee.staff_title
                     or DEFAULT_STAFF_TITLES.get(assignee.role, "IT Staff")
@@ -141,6 +319,16 @@ async def get_calendar(
                 ),  # type: ignore
                 location_id=t.location_id,
                 location_name=loc_map.get(t.location_id),
+                department_name=dept_map.get(t.department_id),
+                company_name=comp_map.get(t.company_id),
+                requestor_name=t.requester_name,
+                task_code=t.task_code,
+                task_name=task_map.get(t.task_code, t.task_code),
+                mode=t.mode,  # type: ignore
+                resolved_risk=t.resolved_risk,  # type: ignore
+                date_started=t.date_started,
+                date_finished=t.date_finished,
+                duration=float(t.duration) if t.duration is not None else None,
                 pending_reschedule_id=pending.id if pending else None,
                 pending_proposed_date=pending.proposed_date if pending else None,
             )
@@ -162,8 +350,22 @@ async def get_calendar(
                 if u.availability_updated_by_id in staff_map
                 else None
             ),
+            avatar_url=photo_map.get(u.id),
         )
         for u in staff_rows
+    ]
+
+    schedules_out = [
+        await _build_schedule_out(
+            db,
+            s,
+            staff_map=staff_map,
+            loc_map=loc_map,
+            photo_map=photo_map,
+            ticket_map=ticket_map,
+            task_map=task_map,
+        )
+        for s in schedule_rows
     ]
 
     return CalendarResponse(
@@ -172,7 +374,334 @@ async def get_calendar(
         undated_count=undated_count,
         assignments=assignments,
         staff=staff_out,
+        schedules=schedules_out,
     )
+
+
+@router.post("/schedules", response_model=BranchScheduleOut, status_code=201)
+async def create_branch_schedule(
+    body: BranchScheduleCreate,
+    db: DB,
+    user: SupervisorOrAdmin,
+):
+    tech = await db.get(User, body.technician_id)
+    if not tech or not tech.is_active:
+        raise HTTPException(404, "Assigned technician not found or inactive")
+    if tech.role not in ("it", "intern", "admin"):
+        raise HTTPException(
+            422, "Assigned technician must have an active IT, intern, or admin role"
+        )
+    loc = await db.get(Location, body.location_id)
+    if not loc:
+        raise HTTPException(404, "Target branch location not found")
+
+    action_time = now()
+    reason_text = (body.description or "").strip() or (body.notes or "").strip()
+    if not reason_text:
+        reason_text = f"Scheduled {body.visit_type.strip()} at {loc.name}"
+    if len(reason_text) < 10:
+        reason_text = f"{reason_text} — scheduled site visit at {loc.name}"
+
+    linked_ticket_id: UUID | None = None
+    if body.create_ticket:
+        target_employee: Employee | None = None
+        target_requester: Requester | None = None
+        reporter_emp_id: UUID | None = None
+        reporter_name: str | None = None
+
+        if body.requester_id:
+            target_requester = await db.get(Requester, body.requester_id)
+            if not target_requester or not target_requester.is_active:
+                raise HTTPException(422, "Invalid or inactive requester_id")
+            if target_requester.employee_record_id:
+                target_employee = await db.get(
+                    Employee, target_requester.employee_record_id
+                )
+        elif body.employee_id:
+            target_employee = await find_employee(db, body.employee_id)
+            target_requester = await ensure_employee_requester(db, target_employee)
+
+        if body.reporter_employee_id:
+            rep = await find_employee(db, body.reporter_employee_id)
+            reporter_emp_id = rep.id
+            reporter_name = rep.full_name
+
+        # Determine valid (location_id, department_id) satisfying ForeignKeyConstraint
+        ticket_loc_id = body.location_id
+        ticket_comp_id = body.company_id or (
+            target_requester.company_id if target_requester else None
+        )
+        if not ticket_comp_id:
+            comp = await db.scalar(
+                select(Company).where(Company.is_active.is_(True)).limit(1)
+            )
+            if not comp:
+                comp = await db.scalar(select(Company).limit(1))
+            if not comp:
+                raise HTTPException(
+                    422, "No active company configured for ticket intake"
+                )
+            ticket_comp_id = comp.id
+
+        ticket_dept_id = body.department_id or (
+            target_requester.department_id
+            if target_requester and target_requester.location_id == ticket_loc_id
+            else None
+        )
+        if ticket_dept_id:
+            ld_exists = await db.scalar(
+                select(LocationDepartment).where(
+                    LocationDepartment.location_id == ticket_loc_id,
+                    LocationDepartment.department_id == ticket_dept_id,
+                )
+            )
+            if not ld_exists:
+                if body.department_id:
+                    raise HTTPException(
+                        422,
+                        "Selected department is not linked to the chosen branch/terminal hub",
+                    )
+                ticket_dept_id = None
+
+        if not ticket_dept_id:
+            ld = await db.scalar(
+                select(LocationDepartment)
+                .where(LocationDepartment.location_id == ticket_loc_id)
+                .limit(1)
+            )
+            if ld:
+                ticket_dept_id = ld.department_id
+            else:
+                # Auto-link IT or first active department if branch has no mappings yet
+                dept = await db.scalar(
+                    select(Department).where(Department.is_active.is_(True)).limit(1)
+                )
+                if not dept:
+                    raise HTTPException(
+                        422,
+                        "No department mapped to this branch; map a department in Locations first",
+                    )
+                db.add(
+                    LocationDepartment(location_id=ticket_loc_id, department_id=dept.id)
+                )
+                await db.flush()
+                ticket_dept_id = dept.id
+
+        selected_cat, parent_cat = await validate_ticket_classification(
+            db,
+            task_code=body.task_code,
+            subcategory_code=body.subcategory_code,
+            is_public=False,
+        )
+        effective_task_code = selected_cat.code
+        resolved_risk, risk_source = resolve_category_risk(selected_cat, parent_cat)
+
+        linked_asset = None
+        if body.asset_id:
+            linked_asset = await validate_ticket_asset(
+                db, body.asset_id, company_id=ticket_comp_id
+            )
+
+        contact_email = (
+            target_employee.email
+            if target_employee
+            else (target_requester.email if target_requester else None)
+        )
+        effective_req_name = (
+            (target_requester.full_name if target_requester else None)
+            or (body.requester_name.strip() if body.requester_name else None)
+            or f"{loc.name} Visit"
+        )
+        today_local = local(action_time).date()
+        ticket_row = Ticket(
+            ticket_code=await next_code(db, today_local),
+            employee_id=target_employee.id if target_employee else None,
+            requester_id=target_requester.id if target_requester else None,
+            reporter_employee_id=reporter_emp_id,
+            reporter_name=reporter_name,
+            creator_id=user.id,
+            company_id=ticket_comp_id,
+            location_id=ticket_loc_id,
+            department_id=ticket_dept_id,
+            requester_name=effective_req_name,
+            requester_contact_enc=encrypt(contact_email) if contact_email else None,
+            task_code=effective_task_code,
+            resolved_risk=resolved_risk,
+            risk_source=risk_source,
+            description_enc=encrypt(reason_text),
+            asset_id=linked_asset.id if linked_asset else None,
+            mode=body.mode,
+            date_started=today_local,
+            month=today_local.strftime("%B %Y"),
+            started_at=action_time,
+            scheduled_date=body.scheduled_date,
+            status="PROG",
+            assigned_tech_id=tech.id,
+        )
+        db.add(ticket_row)
+        await db.flush()
+
+        db.add(
+            TicketTechnician(
+                ticket_id=ticket_row.id,
+                technician_id=tech.id,
+                assigned_at=action_time,
+                is_primary=True,
+            )
+        )
+        await open_work_interval(db, ticket_row.id, tech.id, action_time)
+
+        record_ticket_event(
+            db,
+            ticket_id=ticket_row.id,
+            event_type="created",
+            actor_id=user.id,
+            actor_name=user.full_name,
+            actor_role=user.role,
+            changes={
+                "status": {"from": None, "to": "PROG"},
+                "task_code": {"from": None, "to": ticket_row.task_code},
+                "assigned_tech_id": {"from": None, "to": str(tech.id)},
+                "scheduled_date": {"from": None, "to": str(body.scheduled_date)},
+                "resolved_risk": {"from": None, "to": resolved_risk},
+                "risk_source": {"from": None, "to": risk_source},
+            },
+            at=action_time,
+        )
+        linked_ticket_id = ticket_row.id
+
+    sched_notes = (body.notes or "").strip() or (
+        reason_text[:500] if body.description else None
+    )
+    sched = TechnicianSchedule(
+        technician_id=body.technician_id,
+        location_id=body.location_id,
+        ticket_id=linked_ticket_id,
+        scheduled_date=body.scheduled_date,
+        visit_type=body.visit_type.strip(),
+        notes=sched_notes or None,
+        status="scheduled",
+        created_by_id=user.id,
+    )
+    db.add(sched)
+    await db.commit()
+    await invalidate_queue_version()
+    await db.refresh(sched)
+    return await _build_schedule_out(db, sched)
+
+
+@router.patch("/schedules/{schedule_id}", response_model=BranchScheduleOut)
+async def update_branch_schedule(
+    schedule_id: UUID,
+    body: BranchScheduleUpdate,
+    db: DB,
+    user: CurrentUser,
+):
+    sched = await db.scalar(
+        select(TechnicianSchedule)
+        .where(TechnicianSchedule.id == schedule_id)
+        .with_for_update()
+    )
+    if not sched:
+        raise HTTPException(404, "Schedule not found")
+
+    is_lead = user.role in ("admin", "supervisor")
+    if not is_lead and sched.technician_id != user.id:
+        raise HTTPException(
+            403, "Not authorized to modify another technician's schedule"
+        )
+    if not is_lead and (
+        body.technician_id is not None
+        or body.location_id is not None
+        or body.scheduled_date is not None
+        or body.visit_type is not None
+    ):
+        raise HTTPException(
+            403, "Only supervisors or admins can reassign technician, branch, or date"
+        )
+
+    linked_ticket = await db.get(Ticket, sched.ticket_id) if sched.ticket_id else None
+    active_linked = (
+        linked_ticket
+        if (linked_ticket and linked_ticket.status in ("OPEN", "PROG"))
+        else None
+    )
+
+    if body.technician_id is not None:
+        tech = await db.get(User, body.technician_id)
+        if not tech or not tech.is_active:
+            raise HTTPException(404, "Assigned technician not found or inactive")
+        if tech.role not in ("it", "intern", "admin"):
+            raise HTTPException(
+                422, "Assigned technician must have an active IT, intern, or admin role"
+            )
+        prev_tech_id = sched.technician_id
+        sched.technician_id = body.technician_id
+        if active_linked and prev_tech_id != body.technician_id:
+            action_time = now()
+            active_linked.assigned_tech_id = body.technician_id
+            active_linked.updated_at = action_time
+            tech_rows = (
+                await db.scalars(
+                    select(TicketTechnician).where(
+                        TicketTechnician.ticket_id == active_linked.id
+                    )
+                )
+            ).all()
+            found_assoc = None
+            for assoc in tech_rows:
+                assoc.is_primary = assoc.technician_id == body.technician_id
+                if assoc.technician_id == body.technician_id:
+                    found_assoc = assoc
+                    assoc.assigned_at = action_time
+            if not found_assoc:
+                db.add(
+                    TicketTechnician(
+                        ticket_id=active_linked.id,
+                        technician_id=body.technician_id,
+                        assigned_at=action_time,
+                        is_primary=True,
+                    )
+                )
+    if body.location_id is not None:
+        loc = await db.get(Location, body.location_id)
+        if not loc:
+            raise HTTPException(404, "Target branch location not found")
+        sched.location_id = body.location_id
+        if active_linked:
+            active_linked.location_id = body.location_id
+            active_linked.updated_at = now()
+    if body.scheduled_date is not None:
+        sched.scheduled_date = body.scheduled_date
+        if active_linked:
+            active_linked.scheduled_date = body.scheduled_date
+            active_linked.updated_at = now()
+    if body.visit_type is not None:
+        sched.visit_type = body.visit_type.strip()
+    if body.notes is not None:
+        sched.notes = body.notes.strip() if body.notes.strip() else None
+    if body.status is not None:
+        sched.status = body.status
+
+    await db.commit()
+    if sched.ticket_id:
+        await invalidate_queue_version()
+    await db.refresh(sched)
+    return await _build_schedule_out(db, sched)
+
+
+@router.delete("/schedules/{schedule_id}")
+async def delete_branch_schedule(
+    schedule_id: UUID,
+    db: DB,
+    user: SupervisorOrAdmin,
+):
+    sched = await db.get(TechnicianSchedule, schedule_id)
+    if not sched:
+        raise HTTPException(404, "Schedule not found")
+    await db.delete(sched)
+    await db.commit()
+    return {"ok": True, "id": str(schedule_id)}
 
 
 @router.post("/assignments/{ticket_id}/reschedule", response_model=RescheduleActionOut)

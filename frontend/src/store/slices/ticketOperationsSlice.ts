@@ -36,6 +36,7 @@ export interface TicketOperationsSlice {
   ) => Promise<boolean>;
   pauseTicketWorkApi: (ticketId: string, reason?: string) => Promise<boolean>;
   resumeTicketWorkApi: (ticketId: string) => Promise<boolean>;
+  startRepairApi: (ticketId: string) => Promise<boolean>;
   fetchTicketCommentsApi: (ticketId: string) => Promise<void>;
   sendTicketMessageApi: (
     ticketId: string,
@@ -146,13 +147,16 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
       const techName = res?.technician_name || sessionUser.name;
       const techId = res?.assigned_tech_id || sessionUser.id;
 
+      const mapped = res ? mapStaffTicket(res, get().serverDictionaries, techName) : null;
       set((state) =>
         updateTicketInState(state, ticketId, (t) => ({
           ...t,
+          ...(mapped || {}),
           status: 'PROG',
           workedBy: techName,
           workedById: techId,
           assigned_tech_id: techId,
+          messages: t.messages,
         }))
       );
 
@@ -645,6 +649,36 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to resume work on server';
       get().addToast('Resume Failed', msg, 'warning');
+      return false;
+    }
+  },
+
+  startRepairApi: async (ticketId) => {
+    const target = findTargetTicket(get(), ticketId);
+    if (!target) return false;
+    const sessionUser = get().currentUser;
+    if (!canEditTicket(sessionUser, target)) {
+      get().addToast('Permission Denied', `Only the assigned technician may start repair on ${target.ticketCode}.`, 'warning');
+      return false;
+    }
+    if (target.status !== 'PROG') {
+      return false;
+    }
+    try {
+      const updated = await ticketsApi.startRepair(ticketId);
+      const mapped = mapStaffTicket(updated, get().serverDictionaries, target.workedBy);
+      set((state) =>
+        updateTicketInState(state, ticketId, (t) => ({
+          ...t,
+          ...mapped,
+          messages: t.messages,
+        }))
+      );
+      get().addToast('Repair Timer Started', `Active repair timer started for ${target.ticketCode}.`, 'success');
+      return true;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to start repair timer on server');
+      get().addToast('Start Repair Failed', msg, 'warning');
       return false;
     }
   },

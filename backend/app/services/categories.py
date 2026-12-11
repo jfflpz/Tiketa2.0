@@ -4,7 +4,13 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import TaskCategory, TaskCategoryEvent, User
+from app.models import (
+    TaskCategory,
+    TaskCategoryEvent,
+    TicketTechnician,
+    TicketWorkInterval,
+    User,
+)
 
 
 def _utc_now() -> datetime:
@@ -181,17 +187,65 @@ async def expand_category_filter_codes(
 
 
 async def enrich_ticket_views(db: AsyncSession, views: list[dict]) -> list[dict]:
-    codes = {v.get("task_code") for v in views if v.get("task_code")}
-    if not codes:
+    if not views:
         return views
-    cats = (
-        await db.execute(
-            select(TaskCategory.code, TaskCategory.parent_code).where(
-                TaskCategory.code.in_(codes)
+
+    codes = {v.get("task_code") for v in views if v.get("task_code")}
+    if codes:
+        cats = (
+            await db.execute(
+                select(TaskCategory.code, TaskCategory.parent_code).where(
+                    TaskCategory.code.in_(codes)
+                )
             )
-        )
-    ).all()
-    parent_map = {code: parent_code for code, parent_code in cats}
-    for v in views:
-        v["parent_category_code"] = parent_map.get(v.get("task_code"))
+        ).all()
+        parent_map = {code: parent_code for code, parent_code in cats}
+        for v in views:
+            v["parent_category_code"] = parent_map.get(v.get("task_code"))
+
+    ticket_ids = [v["id"] for v in views if v.get("id")]
+    if ticket_ids:
+        open_intervals = (
+            await db.execute(
+                select(
+                    TicketWorkInterval.ticket_id, TicketWorkInterval.started_at
+                ).where(
+                    TicketWorkInterval.ticket_id.in_(ticket_ids),
+                    TicketWorkInterval.ended_at.is_(None),
+                )
+            )
+        ).all()
+        interval_map = {tid: started for tid, started in open_intervals}
+
+        missing_claim_ids = [
+            v["id"] for v in views if v.get("id") and v.get("claimed_at") is None
+        ]
+        claim_map: dict = {}
+        if missing_claim_ids:
+            tech_rows = (
+                await db.execute(
+                    select(TicketTechnician.ticket_id, TicketTechnician.assigned_at)
+                    .where(TicketTechnician.ticket_id.in_(missing_claim_ids))
+                    .order_by(
+                        TicketTechnician.ticket_id,
+                        TicketTechnician.is_primary.desc(),
+                        TicketTechnician.assigned_at.asc(),
+                    )
+                )
+            ).all()
+            for tid, assigned_at in tech_rows:
+                if tid not in claim_map:
+                    claim_map[tid] = assigned_at
+
+        for v in views:
+            tid = v.get("id")
+            if tid in interval_map and not v.get("is_paused"):
+                v["current_interval_started_at"] = interval_map[tid]
+            elif "current_interval_started_at" not in v:
+                v["current_interval_started_at"] = None
+
+            if v.get("claimed_at") is None:
+                v["claimed_at"] = claim_map.get(tid) or (
+                    v.get("started_at") if v.get("assigned_tech_id") else None
+                )
     return views

@@ -158,6 +158,11 @@ export const mapStaffTicket = (
     confirmedViaDelegationId: row.confirmed_via_delegation_id ?? null,
     isPaused: Boolean(row.is_paused),
     pausedAt: row.paused_at ?? undefined,
+    claimedAt: row.claimed_at ?? undefined,
+    repairStartedAt: row.repair_started_at ?? undefined,
+    activeLaborSeconds:
+      row.active_labor_seconds == null ? undefined : Number(row.active_labor_seconds),
+    currentIntervalStartedAt: row.current_interval_started_at ?? undefined,
     activeMinutes:
       (row.active_labor_minutes ?? row.active_minutes) == null
         ? undefined

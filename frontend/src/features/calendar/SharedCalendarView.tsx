@@ -3,23 +3,45 @@ import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
   ChevronRight,
-  Clock,
+  ChevronDown,
   RefreshCw,
   Check,
   X,
   AlertCircle,
   Loader2,
-  MapPin,
-  Users,
   CalendarClock,
-  ArrowRight,
   Calendar as CalendarIcon,
+  Plus,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { getAvailabilityMeta } from '../../utils/availability';
-import type { CalendarAssignmentItem, RescheduleStatus } from '../../types/calendar';
+import { StaffAvatar } from '../../components/common/StaffAvatar';
+import { ScheduleVisitModal } from './components/ScheduleVisitModal';
+import {
+  CalendarDetailModal,
+  type UnifiedCalendarEntry,
+} from './components/CalendarDetailModal';
+import type {
+  BranchScheduleItem,
+  CalendarAssignmentItem,
+  RescheduleStatus,
+} from '../../types/calendar';
 
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
+const MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
 
 function getManilaNow(): Date {
   const now = new Date();
@@ -47,7 +69,7 @@ function getMonthGridBounds(year: number, monthIdx: number) {
   const startOffset = (firstOfMonth.getDay() + 6) % 7;
   const gridStart = new Date(year, monthIdx, 1 - startOffset);
 
-  const endOffset = (7 - ((lastOfMonth.getDay() + 6) % 7 + 1)) % 7;
+  const endOffset = (7 - (((lastOfMonth.getDay() + 6) % 7) + 1)) % 7;
   const gridEnd = new Date(year, monthIdx + 1, endOffset);
 
   const days: { iso: string; dayNum: number; inMonth: boolean }[] = [];
@@ -91,16 +113,44 @@ function getWeekBounds(anchorIso: string) {
   };
 }
 
-function getChipStyle(status: string): string {
-  switch (status) {
-    case 'RESL':
-    case 'CLSD':
-      return 'bg-emerald-50 text-emerald-800 border-emerald-200/80 hover:border-emerald-400 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900';
-    case 'PROG':
-      return 'bg-orange-50 text-orange-800 border-orange-200/80 hover:border-orange-400 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-900';
-    default:
-      return 'bg-indigo-50 text-indigo-800 border-indigo-200/80 hover:border-indigo-400 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900';
+function isDoneStatus(status: string): boolean {
+  return status === 'CLSD' || status === 'RESL' || status === 'completed';
+}
+
+function getEntryVisualState(entry: UnifiedCalendarEntry, todayIso: string) {
+  const isDone = isDoneStatus(entry.status);
+  const isMissed = Boolean(!isDone && entry.scheduledDate && entry.scheduledDate < todayIso);
+  return { isDone, isMissed };
+}
+
+function getAvatarStatusDot(status: string, isMissed = false): string {
+  if (isMissed) return 'bg-yellow-400';
+  if (isDoneStatus(status)) return 'bg-zinc-400';
+  if (status === 'PROG') return 'bg-orange-500';
+  return 'bg-sky-500';
+}
+
+function getAvatarRingClass(status: string, isMissed = false): string {
+  if (isMissed) {
+    return 'ring-2 ring-yellow-400 dark:ring-yellow-400 shadow-xs';
   }
+  if (isDoneStatus(status)) {
+    return 'grayscale opacity-55 ring-2 ring-zinc-300 dark:ring-zinc-600 transition-all hover:grayscale-0 hover:opacity-100';
+  }
+  return 'ring-2 ring-surface shadow-xs';
+}
+
+function getStatusBorderStyle(status: string, isMissed = false): string {
+  if (isMissed) {
+    return 'bg-yellow-50/90 text-yellow-950 border-yellow-300 hover:border-yellow-500 dark:bg-yellow-950/35 dark:text-yellow-100 dark:border-yellow-700';
+  }
+  if (isDoneStatus(status)) {
+    return 'bg-zinc-100/80 text-zinc-600 border-zinc-200 hover:border-zinc-400 opacity-75 dark:bg-zinc-900/40 dark:text-zinc-400 dark:border-zinc-700';
+  }
+  if (status === 'PROG') {
+    return 'bg-orange-50/80 text-orange-900 border-orange-200 hover:border-orange-400 dark:bg-orange-950/35 dark:text-orange-200 dark:border-orange-800';
+  }
+  return 'bg-sky-50/80 text-sky-900 border-sky-200 hover:border-sky-400 dark:bg-sky-950/35 dark:text-sky-200 dark:border-sky-800';
 }
 
 export const SharedCalendarView: React.FC = () => {
@@ -109,13 +159,16 @@ export const SharedCalendarView: React.FC = () => {
   const rescheduleRequests = useAppStore((state) => state.rescheduleRequests);
   const isLoadingCalendar = useAppStore((state) => state.isLoadingCalendar);
   const calendarError = useAppStore((state) => state.calendarError);
-  const includeUndatedCalendar = useAppStore((state) => state.includeUndatedCalendar);
-  const setIncludeUndatedCalendar = useAppStore((state) => state.setIncludeUndatedCalendar);
   const fetchCalendarApi = useAppStore((state) => state.fetchCalendarApi);
   const fetchRescheduleRequestsApi = useAppStore((state) => state.fetchRescheduleRequestsApi);
   const rescheduleAssignmentApi = useAppStore((state) => state.rescheduleAssignmentApi);
   const decideRescheduleRequestApi = useAppStore((state) => state.decideRescheduleRequestApi);
+  const createBranchScheduleApi = useAppStore((state) => state.createBranchScheduleApi);
+  const updateBranchScheduleApi = useAppStore((state) => state.updateBranchScheduleApi);
+  const deleteBranchScheduleApi = useAppStore((state) => state.deleteBranchScheduleApi);
   const setSelectedTicketId = useAppStore((state) => state.setSelectedTicketId);
+  const setActiveWorkbenchTicketId = useAppStore((state) => state.setActiveWorkbenchTicketId);
+  const setActiveView = useAppStore((state) => state.setActiveView);
 
   const initialManila = useMemo(() => getManilaNow(), []);
   const todayIso = useMemo(() => getManilaDateIso(0), []);
@@ -126,12 +179,23 @@ export const SharedCalendarView: React.FC = () => {
   const [weekAnchorIso, setWeekAnchorIso] = useState<string>(() => todayIso);
   const [hubFilter, setHubFilter] = useState<string>('ALL');
   const [reqFilter, setReqFilter] = useState<'ALL' | RescheduleStatus>('ALL');
+  const [expandedDayIso, setExpandedDayIso] = useState<string | null>(null);
 
-  // Floating event popover state
-  const [activePopoverItem, setActivePopoverItem] = useState<CalendarAssignmentItem | null>(null);
-  const popoverContainerRef = useRef<HTMLDivElement>(null);
+  // Month/Year picker popover state
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState<number>(() => initialManila.getFullYear());
+  const datePickerRef = useRef<HTMLDivElement>(null);
 
-  // Reschedule modal state
+  // Selected entry -> opens complete detail pop-up modal
+  const [selectedEntry, setSelectedEntry] = useState<UnifiedCalendarEntry | null>(null);
+  const [isMutatingSchedule, setIsMutatingSchedule] = useState(false);
+
+  // Schedule Visit Modal (walk-in style creation & edit)
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState<BranchScheduleItem | null>(null);
+  const [presetScheduleDate, setPresetScheduleDate] = useState<string>(() => todayIso);
+
+  // Reschedule modal state (for ticket assignments)
   const [selectedAssignment, setSelectedAssignment] = useState<CalendarAssignmentItem | null>(null);
   const [proposedDate, setProposedDate] = useState<string>('');
   const [rescheduleReason, setRescheduleReason] = useState<string>('');
@@ -157,34 +221,33 @@ export const SharedCalendarView: React.FC = () => {
   }, [viewMode, monthGrid.dateFrom, monthGrid.dateTo, weekGrid.dateFrom, weekGrid.dateTo]);
 
   useEffect(() => {
-    fetchCalendarApi(activeRange.dateFrom, activeRange.dateTo, includeUndatedCalendar);
+    fetchCalendarApi(activeRange.dateFrom, activeRange.dateTo, false);
     fetchRescheduleRequestsApi();
   }, [
     activeRange.dateFrom,
     activeRange.dateTo,
-    includeUndatedCalendar,
     fetchCalendarApi,
     fetchRescheduleRequestsApi,
   ]);
 
-  // Escape & click-outside dismissal for popover / modal
+  // Escape & click-outside dismissal for Date Picker and Reschedule Modal
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (selectedAssignment && !isSubmittingReschedule) {
           setSelectedAssignment(null);
-        } else if (activePopoverItem) {
-          setActivePopoverItem(null);
+        } else if (datePickerOpen) {
+          setDatePickerOpen(false);
         }
       }
     };
     const onMouseDown = (e: MouseEvent) => {
       if (
-        activePopoverItem &&
-        popoverContainerRef.current &&
-        !popoverContainerRef.current.contains(e.target as Node)
+        datePickerOpen &&
+        datePickerRef.current &&
+        !datePickerRef.current.contains(e.target as Node)
       ) {
-        setActivePopoverItem(null);
+        setDatePickerOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -193,15 +256,18 @@ export const SharedCalendarView: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousedown', onMouseDown);
     };
-  }, [selectedAssignment, isSubmittingReschedule, activePopoverItem]);
+  }, [selectedAssignment, isSubmittingReschedule, datePickerOpen]);
 
   const hubOptions = useMemo(() => {
     const set = new Set<string>();
     for (const item of calendarData?.assignments || []) {
       if (item.location_name) set.add(item.location_name);
     }
+    for (const sched of calendarData?.schedules || []) {
+      if (sched.location_name) set.add(sched.location_name);
+    }
     return Array.from(set).sort();
-  }, [calendarData?.assignments]);
+  }, [calendarData?.assignments, calendarData?.schedules]);
 
   const filteredAssignments = useMemo(() => {
     const list = calendarData?.assignments || [];
@@ -209,26 +275,83 @@ export const SharedCalendarView: React.FC = () => {
     return list.filter((item) => item.location_name === hubFilter);
   }, [calendarData?.assignments, hubFilter]);
 
-  const assignmentsByDate = useMemo(() => {
-    const map = new Map<string, CalendarAssignmentItem[]>();
-    for (const item of filteredAssignments) {
-      const key = item.scheduled_date || 'UNSCHEDULED';
-      const arr = map.get(key) || [];
-      arr.push(item);
-      map.set(key, arr);
+  const filteredSchedules = useMemo(() => {
+    const list = calendarData?.schedules || [];
+    if (hubFilter === 'ALL') return list;
+    return list.filter((s) => s.location_name === hubFilter);
+  }, [calendarData?.schedules, hubFilter]);
+
+  // Unify schedules + assignments per date (deduplicating schedule-linked tickets)
+  const { entriesByDate, agendaGroups } = useMemo(() => {
+    const map = new Map<string, UnifiedCalendarEntry[]>();
+    const assignmentByTicketId = new Map<string, CalendarAssignmentItem>();
+
+    for (const a of filteredAssignments) {
+      assignmentByTicketId.set(a.ticket_id, a);
     }
-    return map;
-  }, [filteredAssignments]);
 
-  const unscheduledAssignments = assignmentsByDate.get('UNSCHEDULED') || [];
+    const handledTicketIds = new Set<string>();
 
-  const agendaGroups = useMemo(() => {
-    return Array.from(assignmentsByDate.entries()).sort(([a], [b]) => {
-      if (a === 'UNSCHEDULED') return 1;
-      if (b === 'UNSCHEDULED') return -1;
-      return a.localeCompare(b);
-    });
-  }, [assignmentsByDate]);
+    for (const sched of filteredSchedules) {
+      const linkedAssign = sched.ticket_id
+        ? assignmentByTicketId.get(sched.ticket_id) ?? null
+        : null;
+      if (sched.ticket_id && linkedAssign) {
+        handledTicketIds.add(sched.ticket_id);
+      }
+      const keyDate = linkedAssign?.scheduled_date || sched.scheduled_date;
+      const arr = map.get(keyDate) || [];
+      arr.push({
+        key: `sched-${sched.id}`,
+        technicianId: sched.technician_id,
+        technicianName: sched.technician_name,
+        technicianAvatar: sched.technician_avatar,
+        technicianStaffTitle: sched.technician_staff_title,
+        technicianAvailability: sched.technician_availability_status,
+        locationName: linkedAssign?.location_name || sched.location_name,
+        scheduledDate: keyDate,
+        status: linkedAssign?.status || sched.status,
+        ticketId: sched.ticket_id,
+        ticketCode: sched.ticket_code || linkedAssign?.ticket_code,
+        visitType: sched.visit_type,
+        schedule: sched,
+        assignment: linkedAssign,
+      });
+      map.set(keyDate, arr);
+    }
+
+    for (const item of filteredAssignments) {
+      if (handledTicketIds.has(item.ticket_id)) continue;
+      if (!item.scheduled_date) continue;
+      const arr = map.get(item.scheduled_date) || [];
+      arr.push({
+        key: `ticket-${item.ticket_id}`,
+        technicianId: item.assignee_id,
+        technicianName: item.assignee_name,
+        technicianAvatar: item.assignee_avatar,
+        technicianStaffTitle: item.assignee_staff_title,
+        technicianAvailability: item.assignee_availability_status,
+        locationName: item.location_name,
+        scheduledDate: item.scheduled_date,
+        status: item.status,
+        ticketId: item.ticket_id,
+        ticketCode: item.ticket_code,
+        visitType: item.task_name || item.task_code,
+        schedule: null,
+        assignment: item,
+      });
+      map.set(item.scheduled_date, arr);
+    }
+
+    const groups = Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([dateKey, entries]) => ({ dateKey, entries }));
+
+    return {
+      entriesByDate: map,
+      agendaGroups: groups,
+    };
+  }, [filteredAssignments, filteredSchedules]);
 
   const filteredRequests = useMemo(() => {
     if (reqFilter === 'ALL') return rescheduleRequests;
@@ -236,7 +359,7 @@ export const SharedCalendarView: React.FC = () => {
   }, [rescheduleRequests, reqFilter]);
 
   const handleNavigatePrev = () => {
-    setActivePopoverItem(null);
+    setDatePickerOpen(false);
     if (viewMode === 'week') {
       const [y, m, d] = weekAnchorIso.split('-').map(Number);
       const dt = new Date(y, m - 1, d - 7);
@@ -251,7 +374,7 @@ export const SharedCalendarView: React.FC = () => {
   };
 
   const handleNavigateNext = () => {
-    setActivePopoverItem(null);
+    setDatePickerOpen(false);
     if (viewMode === 'week') {
       const [y, m, d] = weekAnchorIso.split('-').map(Number);
       const dt = new Date(y, m - 1, d + 7);
@@ -266,15 +389,38 @@ export const SharedCalendarView: React.FC = () => {
   };
 
   const handleToday = () => {
-    setActivePopoverItem(null);
+    setDatePickerOpen(false);
     const now = getManilaNow();
     setCursorYear(now.getFullYear());
     setCursorMonth(now.getMonth());
+    setPickerYear(now.getFullYear());
     setWeekAnchorIso(toIsoDate(now));
   };
 
+  const handleSelectMonthYear = (year: number, monthIdx: number) => {
+    setCursorYear(year);
+    setCursorMonth(monthIdx);
+    setWeekAnchorIso(toIsoDate(new Date(year, monthIdx, 1)));
+    setDatePickerOpen(false);
+  };
+
+  const openCreateScheduleModal = (presetDate?: string) => {
+    setDatePickerOpen(false);
+    setSelectedEntry(null);
+    setEditingSchedule(null);
+    setPresetScheduleDate(presetDate || todayIso);
+    setScheduleModalOpen(true);
+  };
+
+  const openEditScheduleModal = (sched: BranchScheduleItem) => {
+    setSelectedEntry(null);
+    setEditingSchedule(sched);
+    setPresetScheduleDate(sched.scheduled_date);
+    setScheduleModalOpen(true);
+  };
+
   const handleOpenReschedule = (item: CalendarAssignmentItem) => {
-    setActivePopoverItem(null);
+    setSelectedEntry(null);
     setSelectedAssignment(item);
     setProposedDate(item.scheduled_date || getManilaDateIso(1));
     setRescheduleReason('');
@@ -294,12 +440,10 @@ export const SharedCalendarView: React.FC = () => {
         {
           dateFrom: activeRange.dateFrom,
           dateTo: activeRange.dateTo,
-          includeUndated: includeUndatedCalendar,
+          includeUndated: false,
         }
       );
-      if (ok) {
-        setSelectedAssignment(null);
-      }
+      if (ok) setSelectedAssignment(null);
     } finally {
       setIsSubmittingReschedule(false);
     }
@@ -315,11 +459,25 @@ export const SharedCalendarView: React.FC = () => {
         {
           dateFrom: activeRange.dateFrom,
           dateTo: activeRange.dateTo,
-          includeUndated: includeUndatedCalendar,
+          includeUndated: false,
         }
       );
     } finally {
       setDecidingId(null);
+    }
+  };
+
+  const handleDeleteSchedule = async (sched: BranchScheduleItem) => {
+    setIsMutatingSchedule(true);
+    try {
+      const ok = await deleteBranchScheduleApi(sched.id, {
+        dateFrom: activeRange.dateFrom,
+        dateTo: activeRange.dateTo,
+        includeUndated: false,
+      });
+      if (ok) setSelectedEntry(null);
+    } finally {
+      setIsMutatingSchedule(false);
     }
   };
 
@@ -330,14 +488,13 @@ export const SharedCalendarView: React.FC = () => {
 
   const staffList = calendarData?.staff ?? [];
   const availableStaffCount = staffList.filter((m) => m.availability_status === 'available').length;
-  const undatedCount = calendarData?.undated_count ?? 0;
 
   return (
-    <div className="space-y-4 pb-8 animate-fade-in">
-      {/* Slim Calendar Toolbar (Matching Reference Calendar Header Layout) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 animate-card-in stagger-1">
+    <div className="space-y-4 pb-8">
+      {/* Slim Calendar Toolbar — kept free of transform animations with z-30 so Month/Year picker floats above grid */}
+      <div className="flex flex-wrap items-center justify-between gap-3 relative z-30">
         <div className="flex items-center gap-2.5">
-          <div className="inline-flex items-center gap-1">
+          <div className="inline-flex items-center gap-1 relative" ref={datePickerRef}>
             <button
               type="button"
               onClick={handleNavigatePrev}
@@ -346,9 +503,24 @@ export const SharedCalendarView: React.FC = () => {
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <h2 className="text-base sm:text-lg font-extrabold text-ink tracking-tight min-w-[140px] text-center">
-              {headerTitle}
-            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setPickerYear(cursorYear);
+                setDatePickerOpen((v) => !v);
+              }}
+              aria-expanded={datePickerOpen}
+              aria-haspopup="dialog"
+              aria-label="Choose month and year"
+              className="px-2.5 py-1 rounded-xl hover:bg-surface border border-transparent hover:border-line text-base sm:text-lg font-extrabold text-ink tracking-tight inline-flex items-center gap-1.5 transition-colors press-fx"
+            >
+              <span>{headerTitle}</span>
+              <ChevronDown
+                className={`w-4 h-4 text-ink-subtle transition-transform ${
+                  datePickerOpen ? 'rotate-180 text-orange-500' : ''
+                }`}
+              />
+            </button>
             <button
               type="button"
               onClick={handleNavigateNext}
@@ -357,6 +529,62 @@ export const SharedCalendarView: React.FC = () => {
             >
               <ChevronRight className="w-4 h-4" />
             </button>
+
+            {datePickerOpen && (
+              <div
+                role="dialog"
+                aria-label="Select month and year"
+                className="absolute left-0 top-full mt-2 z-50 w-64 bg-surface border border-line rounded-2xl shadow-2xl p-3.5 space-y-3 animate-fade-in"
+              >
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => setPickerYear((y) => y - 1)}
+                    aria-label="Previous year"
+                    className="p-1 rounded-lg hover:bg-canvas text-ink-muted press-fx"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="text-xs font-extrabold text-ink tabular-nums">{pickerYear}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPickerYear((y) => y + 1)}
+                    aria-label="Next year"
+                    className="p-1 rounded-lg hover:bg-canvas text-ink-muted press-fx"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {MONTH_SHORT.map((label, idx) => {
+                    const isSelected = pickerYear === cursorYear && idx === cursorMonth;
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => handleSelectMonthYear(pickerYear, idx)}
+                        className={`py-1.5 rounded-xl text-xs font-bold transition-colors press-fx ${
+                          isSelected
+                            ? 'bg-orange-500 text-white shadow-2xs'
+                            : 'bg-canvas hover:bg-orange-50 dark:hover:bg-orange-500/15 text-ink hover:text-orange-600'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleToday}
+                  className="w-full py-1.5 rounded-xl bg-canvas hover:bg-line-subtle border border-line text-[11px] font-bold text-ink transition-colors"
+                >
+                  Jump to Today
+                </button>
+              </div>
+            )}
           </div>
 
           <button
@@ -370,17 +598,14 @@ export const SharedCalendarView: React.FC = () => {
           {isLoadingCalendar && <Loader2 className="w-4 h-4 text-orange-500 animate-spin" />}
         </div>
 
-        {/* Right Controls: Segmented View Switcher | Hub Filter | Unscheduled | Refresh */}
+        {/* Right Controls */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center bg-surface p-1 rounded-xl border border-line shadow-2xs">
             {(['month', 'week', 'agenda'] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
-                onClick={() => {
-                  setViewMode(mode);
-                  setActivePopoverItem(null);
-                }}
+                onClick={() => setViewMode(mode)}
                 className={`px-3 py-1 rounded-lg text-xs font-bold capitalize transition-all duration-150 ${
                   viewMode === mode
                     ? 'bg-orange-500 text-white shadow-2xs'
@@ -395,10 +620,7 @@ export const SharedCalendarView: React.FC = () => {
           <select
             aria-label="Filter by terminal hub"
             value={hubFilter}
-            onChange={(e) => {
-              setHubFilter(e.target.value);
-              setActivePopoverItem(null);
-            }}
+            onChange={(e) => setHubFilter(e.target.value)}
             className="px-3 py-1.5 rounded-xl bg-surface border border-line text-xs font-semibold text-ink focus:outline-none focus:border-orange-500 shadow-2xs"
           >
             <option value="ALL">All Terminal Hubs</option>
@@ -411,70 +633,48 @@ export const SharedCalendarView: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setIncludeUndatedCalendar(!includeUndatedCalendar)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors press-fx inline-flex items-center gap-1.5 ${
-              includeUndatedCalendar
-                ? 'bg-orange-500 border-orange-500 text-white shadow-2xs'
-                : 'bg-surface border-line text-ink hover:bg-canvas'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>
-              {includeUndatedCalendar ? 'Hide Unscheduled' : `Unscheduled (${undatedCount})`}
-            </span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => {
-              fetchCalendarApi(activeRange.dateFrom, activeRange.dateTo, includeUndatedCalendar);
+              fetchCalendarApi(activeRange.dateFrom, activeRange.dateTo, false);
               fetchRescheduleRequestsApi();
             }}
             className="p-2 rounded-xl bg-surface hover:bg-canvas border border-line text-ink-muted press-fx transition-colors shadow-2xs"
             aria-label="Refresh calendar"
             title="Refresh calendar"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCalendar ? 'animate-spin text-orange-500' : ''}`} />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isLoadingCalendar ? 'animate-spin text-orange-500' : ''}`}
+            />
           </button>
+
+          {isLead && (
+            <button
+              type="button"
+              onClick={() => openCreateScheduleModal(todayIso)}
+              className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors press-fx"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Schedule Visit</span>
+            </button>
+          )}
         </div>
       </div>
-
-      {/* Undated Work Notice Banner */}
-      {calendarData && calendarData.undated_count > 0 && (
-        <div className="bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 animate-fade-in">
-          <div className="flex items-center gap-2 text-xs text-amber-900 dark:text-amber-300">
-            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>
-              <strong>{calendarData.undated_count}</strong> active assigned ticket(s) have no scheduled date yet.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setIncludeUndatedCalendar(!includeUndatedCalendar)}
-            className="px-3 py-1 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold press-fx transition-colors"
-          >
-            {includeUndatedCalendar ? 'Hide Unscheduled' : 'Show Unscheduled'}
-          </button>
-        </div>
-      )}
 
       {calendarError && (
         <div
           role="alert"
-          className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-center gap-2 text-xs text-rose-700"
+          className="relative z-10 bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-center gap-2 text-xs text-rose-700"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{calendarError}</span>
         </div>
       )}
 
-      {/* 2-Zone Bento Layout: 8-Col Calendar Grid/Week/Agenda | 4-Col Reschedule & Team Coverage Rail */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      {/* 2-Zone Bento Layout */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start relative z-10">
         {/* LEFT MAIN CALENDAR CANVAS (8 Columns) */}
         <div className="xl:col-span-8 space-y-4">
           {viewMode === 'month' && (
-            <div className="bg-surface border border-line rounded-2xl shadow-card overflow-visible animate-card-in stagger-2">
-              {/* 7-Column Calendar Cells */}
+            <div className="bg-surface border border-line rounded-2xl shadow-card overflow-hidden">
               <div className="overflow-x-auto">
                 <div className="min-w-[640px]">
                   <div className="grid grid-cols-7 border-b border-line bg-canvas/50">
@@ -488,18 +688,21 @@ export const SharedCalendarView: React.FC = () => {
                     ))}
                   </div>
                   <div className="grid grid-cols-7 divide-x divide-y divide-line-subtle">
-                    {monthGrid.days.map((cell, cellIdx) => {
-                      const dayItems = assignmentsByDate.get(cell.iso) || [];
+                    {monthGrid.days.map((cell) => {
+                      const dayEntries = entriesByDate.get(cell.iso) || [];
                       const isToday = cell.iso === todayIso;
-                      const flipLeft = cellIdx % 7 >= 4;
+                      const isExpanded = expandedDayIso === cell.iso;
+                      const visibleEntries = isExpanded ? dayEntries : dayEntries.slice(0, 6);
+                      const hiddenCount = dayEntries.length - visibleEntries.length;
+
                       return (
                         <div
                           key={cell.iso}
-                          className={`min-h-[112px] p-2 flex flex-col gap-1.5 relative ${
+                          className={`min-h-[108px] p-2.5 flex flex-col justify-between gap-2 relative group/cell ${
                             cell.inMonth ? 'bg-surface' : 'bg-canvas/40'
                           }`}
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-1">
                             <span
                               className={`text-xs font-semibold tabular-nums inline-flex items-center justify-center ${
                                 isToday
@@ -511,159 +714,104 @@ export const SharedCalendarView: React.FC = () => {
                             >
                               {cell.dayNum}
                             </span>
-                            {dayItems.length > 0 && (
-                              <span className="text-[10px] font-bold text-ink-faint tabular-nums">
-                                {dayItems.length}
-                              </span>
-                            )}
-                          </div>
 
-                          <div className="space-y-1">
-                            {dayItems.map((item) => {
-                              const isOwner = currentUser?.id === item.assignee_id;
-                              const canReschedule =
-                                isOwner && item.status !== 'RESL' && item.status !== 'CLSD';
-                              const isPopoverOpen = activePopoverItem?.ticket_id === item.ticket_id;
-
-                              return (
-                                <div
-                                  key={item.ticket_id}
-                                  ref={isPopoverOpen ? popoverContainerRef : undefined}
-                                  className="relative"
+                            <div className="flex items-center gap-1">
+                              {dayEntries.length > 0 && (
+                                <span className="text-[10px] font-bold text-ink-faint tabular-nums">
+                                  {dayEntries.length}
+                                </span>
+                              )}
+                              {isLead && (
+                                <button
+                                  type="button"
+                                  onClick={() => openCreateScheduleModal(cell.iso)}
+                                  aria-label={`Schedule visit on ${cell.iso}`}
+                                  title={`Schedule visit on ${cell.iso}`}
+                                  className="opacity-0 group-hover/cell:opacity-100 focus:opacity-100 p-0.5 rounded-md bg-canvas hover:bg-orange-500 text-ink-subtle hover:text-white border border-line hover:border-orange-500 transition-all"
                                 >
-                                  <div
-                                    className={`px-2 py-1.5 rounded-lg border text-[11px] leading-tight transition-all duration-150 space-y-0.5 ${getChipStyle(
-                                      item.status
-                                    )} ${isPopoverOpen ? 'ring-2 ring-orange-400' : ''}`}
-                                  >
-                                    <div className="flex items-center justify-between gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setActivePopoverItem(isPopoverOpen ? null : item)
-                                        }
-                                        className="font-mono font-bold truncate text-left flex-1 hover:underline focus:outline-none"
-                                      >
-                                        {item.ticket_code}
-                                      </button>
-                                      {canReschedule && (
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleOpenReschedule(item);
-                                          }}
-                                          aria-label={isLead ? 'Move Schedule' : 'Request Reschedule'}
-                                          title={isLead ? 'Move Schedule' : 'Request Reschedule'}
-                                          className="p-0.5 rounded hover:bg-black/10 shrink-0"
-                                        >
-                                          <CalendarClock className="w-3 h-3" />
-                                        </button>
-                                      )}
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setActivePopoverItem(isPopoverOpen ? null : item)
-                                      }
-                                      className="w-full text-left focus:outline-none space-y-0.5"
-                                    >
-                                      <p className="text-[10px] font-medium truncate">
-                                        {item.location_name || item.assignee_name}
-                                      </p>
-                                      {item.pending_proposed_date && (
-                                        <p className="text-[9px] font-bold text-amber-800 dark:text-amber-200 truncate">
-                                          Pending move to {item.pending_proposed_date}
-                                        </p>
-                                      )}
-                                    </button>
-                                  </div>
-
-                                  {/* Floating Assignment Detail Popover (Matching Reference Mockup) */}
-                                  {isPopoverOpen && (
-                                    <div
-                                      className={`absolute ${
-                                        flipLeft
-                                          ? 'right-0 sm:left-auto sm:right-full sm:mr-2'
-                                          : 'left-0 sm:left-full sm:ml-2'
-                                      } top-0 z-40 w-72 bg-surface border border-line rounded-2xl shadow-2xl p-4 space-y-3 animate-fade-in`}
-                                    >
-                                      <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0">
-                                          <h4 className="text-xs font-extrabold text-ink truncate">
-                                            {item.ticket_code} • {item.location_name || 'Assigned Repair'}
-                                          </h4>
-                                          <p className="text-[11px] text-ink-subtle mt-0.5 flex items-center gap-1.5">
-                                            <span className="font-semibold text-emerald-600">
-                                              ● {item.pending_proposed_date ? 'Reschedule Pending' : item.status}
-                                            </span>
-                                            <span>•</span>
-                                            <span>{item.scheduled_date || 'Unscheduled'}</span>
-                                          </p>
-                                        </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => setActivePopoverItem(null)}
-                                          className="p-1 rounded-lg text-ink-faint hover:text-ink hover:bg-canvas"
-                                          aria-label="Close popover"
-                                        >
-                                          <X className="w-3.5 h-3.5" />
-                                        </button>
-                                      </div>
-
-                                      <div className="flex items-center gap-2 text-xs text-ink-muted py-1.5 px-2.5 rounded-xl bg-canvas border border-line">
-                                        <Users className="w-3.5 h-3.5 text-orange-500 shrink-0" />
-                                        <span className="truncate font-medium">
-                                          Assigned: <strong className="text-ink">{item.assignee_name}</strong>
-                                        </span>
-                                      </div>
-
-                                      <div className="flex flex-col gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setActivePopoverItem(null);
-                                            setSelectedTicketId(item.ticket_id);
-                                          }}
-                                          className="w-full py-1.5 px-3 rounded-xl bg-surface hover:bg-orange-50 border border-orange-400 text-orange-600 text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors press-fx"
-                                        >
-                                          <span>Open Ticket</span>
-                                          <ArrowRight className="w-3.5 h-3.5" />
-                                        </button>
-                                        {canReschedule && (
-                                          <button
-                                            type="button"
-                                            onClick={() => handleOpenReschedule(item)}
-                                            className="w-full py-1.5 px-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors press-fx"
-                                          >
-                                            <CalendarClock className="w-3.5 h-3.5" />
-                                            <span>{isLead ? 'Move Schedule' : 'Reschedule Date'}</span>
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
                           </div>
+
+                          {/* Clean Technician Profile Avatar Cluster (Zero ticket code or calendar icon clutter) */}
+                          {dayEntries.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1 pt-1">
+                              {visibleEntries.map((entry) => {
+                                const { isDone, isMissed } = getEntryVisualState(entry, todayIso);
+                                return (
+                                  <button
+                                    key={entry.key}
+                                    type="button"
+                                    onClick={() => setSelectedEntry(entry)}
+                                    data-schedule-state={isMissed ? 'missed' : isDone ? 'done' : 'active'}
+                                    aria-label={`${entry.technicianName} — ${entry.locationName || 'Branch'} (${entry.status})${isMissed ? ' — Missed date' : isDone ? ' — Done' : ''}`}
+                                    title={`${entry.technicianName} • ${entry.locationName || 'Branch'} (${entry.status})${isMissed ? ' • Missed date' : isDone ? ' • Done' : ''}`}
+                                    className="relative rounded-full focus:outline-none focus:ring-2 focus:ring-orange-500 transition-transform hover:scale-110 hover:z-10"
+                                  >
+                                    <StaffAvatar
+                                      name={entry.technicianName}
+                                      avatarUrl={entry.technicianAvatar}
+                                      size="sm"
+                                      className={getAvatarRingClass(entry.status, isMissed)}
+                                    />
+                                    <span
+                                      className={`w-2.5 h-2.5 rounded-full border-2 border-surface absolute -bottom-0.5 -right-0.5 ${getAvatarStatusDot(
+                                        entry.status,
+                                        isMissed
+                                      )}`}
+                                    />
+                                  </button>
+                                );
+                              })}
+                              {hiddenCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedDayIso(cell.iso)}
+                                  aria-label={`Show ${hiddenCount} more scheduled technicians on ${cell.iso}`}
+                                  className="w-7 h-7 rounded-full bg-canvas hover:bg-orange-50 border border-line text-[10px] font-bold text-ink-muted hover:text-orange-600 flex items-center justify-center transition-colors"
+                                >
+                                  +{hiddenCount}
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
                   </div>
                 </div>
               </div>
+              <div className="px-4 py-2 border-t border-line bg-canvas/40 flex flex-wrap items-center gap-4 text-[11px] text-ink-subtle">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-sky-500" />
+                  Scheduled
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-orange-500" />
+                  In Progress
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-yellow-700 dark:text-yellow-300">
+                  <span className="w-2.5 h-2.5 rounded-full bg-yellow-400 ring-2 ring-yellow-300/60" />
+                  Missed Date
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-zinc-400" />
+                  Done (Grayed)
+                </span>
+              </div>
             </div>
           )}
 
           {viewMode === 'week' && (
-            <div className="bg-surface border border-line rounded-2xl shadow-card overflow-hidden animate-card-in stagger-2">
+            <div className="bg-surface border border-line rounded-2xl shadow-card overflow-hidden">
               <div className="grid grid-cols-1 md:grid-cols-7 divide-y md:divide-y-0 md:divide-x divide-line-subtle">
                 {weekGrid.days.map((col) => {
-                  const items = assignmentsByDate.get(col.iso) || [];
+                  const dayEntries = entriesByDate.get(col.iso) || [];
                   const isToday = col.iso === todayIso;
                   return (
-                    <div key={col.iso} className="min-h-[320px] flex flex-col">
+                    <div key={col.iso} className="min-h-[300px] flex flex-col">
                       <div
                         className={`px-3 py-2.5 border-b border-line flex items-center justify-between ${
                           isToday ? 'bg-orange-50/80 dark:bg-orange-950/30' : 'bg-canvas/50'
@@ -680,50 +828,44 @@ export const SharedCalendarView: React.FC = () => {
                           {col.dayNum}
                         </span>
                       </div>
-                      <div className="p-2 space-y-2 flex-1">
-                        {items.length === 0 ? (
-                          <p className="text-[11px] text-ink-faint text-center py-6">No tasks</p>
+                      <div className="p-2.5 space-y-2 flex-1">
+                        {dayEntries.length === 0 ? (
+                          <p className="text-[11px] text-ink-faint text-center py-6">No visits</p>
                         ) : (
-                          items.map((item) => {
-                            const isOwner = currentUser?.id === item.assignee_id;
-                            const canReschedule =
-                              isOwner && item.status !== 'RESL' && item.status !== 'CLSD';
+                          dayEntries.map((entry) => {
+                            const { isMissed } = getEntryVisualState(entry, todayIso);
                             return (
-                              <div
-                                key={item.ticket_id}
-                                className={`p-2 rounded-xl border text-[11px] space-y-1 transition-all ${getChipStyle(
-                                  item.status
+                              <button
+                                key={entry.key}
+                                type="button"
+                                onClick={() => setSelectedEntry(entry)}
+                                className={`w-full text-left p-2 rounded-xl border text-[11px] flex items-center gap-2 transition-all press-fx ${getStatusBorderStyle(
+                                  entry.status,
+                                  isMissed
                                 )}`}
                               >
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedTicketId(item.ticket_id)}
-                                  className="w-full text-left space-y-1 focus:outline-none"
-                                >
-                                  <div className="font-mono font-bold">{item.ticket_code}</div>
-                                  <div className="font-semibold truncate">{item.assignee_name}</div>
-                                  {item.location_name && (
-                                    <div className="text-[10px] opacity-80 truncate">{item.location_name}</div>
-                                  )}
-                                  {item.pending_proposed_date && (
-                                    <div className="text-[9px] font-bold text-amber-800">
-                                      Pending move to {item.pending_proposed_date}
-                                    </div>
-                                  )}
-                                </button>
-                                {canReschedule && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleOpenReschedule(item);
-                                    }}
-                                    className="w-full mt-1 py-1 px-2 rounded-lg bg-surface text-ink border border-line text-[10px] font-bold hover:border-orange-400"
-                                  >
-                                    {isLead ? 'Move Schedule' : 'Request Reschedule'}
-                                  </button>
-                                )}
-                              </div>
+                                <div className="relative shrink-0">
+                                  <StaffAvatar
+                                    name={entry.technicianName}
+                                    avatarUrl={entry.technicianAvatar}
+                                    size="xs"
+                                    className={getAvatarRingClass(entry.status, isMissed)}
+                                  />
+                                  <span
+                                    className={`w-2 h-2 rounded-full border border-surface absolute -bottom-0.5 -right-0.5 ${getAvatarStatusDot(
+                                      entry.status,
+                                      isMissed
+                                    )}`}
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-bold truncate">{entry.technicianName}</div>
+                                  <div className="text-[10px] opacity-85 truncate">
+                                    {entry.locationName || entry.visitType || 'Branch'}
+                                    {isMissed ? ' • Missed' : ''}
+                                  </div>
+                                </div>
+                              </button>
                             );
                           })
                         )}
@@ -736,71 +878,76 @@ export const SharedCalendarView: React.FC = () => {
           )}
 
           {viewMode === 'agenda' && (
-            <div className="bg-surface border border-line rounded-2xl p-5 shadow-card space-y-4 animate-card-in stagger-2">
+            <div className="bg-surface border border-line rounded-2xl p-5 shadow-card space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-line-subtle">
                 <div className="flex items-center gap-2">
                   <CalendarIcon className="w-4 h-4 text-orange-500" />
-                  <h3 className="text-sm font-bold text-ink">Agenda Timeline ({filteredAssignments.length})</h3>
+                  <h3 className="text-sm font-bold text-ink">
+                    Agenda Timeline (
+                    {agendaGroups.reduce((acc, g) => acc + g.entries.length, 0)})
+                  </h3>
                 </div>
               </div>
               {agendaGroups.length === 0 ? (
                 <p className="text-xs text-ink-subtle py-8 text-center">
-                  No scheduled assignments found in this date range.
+                  No scheduled visits or assignments found in this date range.
                 </p>
               ) : (
-                agendaGroups.map(([dateKey, items]) => (
+                agendaGroups.map(({ dateKey, entries }) => (
                   <div key={dateKey} className="space-y-2">
                     <span className="inline-block px-2.5 py-1 rounded-lg bg-canvas border border-line text-xs font-mono font-bold text-ink">
-                      {dateKey === 'UNSCHEDULED' ? 'Unscheduled' : dateKey}
+                      {dateKey}
                     </span>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {items.map((item) => {
-                        const isOwner = currentUser?.id === item.assignee_id;
-                        const canReschedule =
-                          isOwner && item.status !== 'RESL' && item.status !== 'CLSD';
+                      {entries.map((entry) => {
+                        const { isDone, isMissed } = getEntryVisualState(entry, todayIso);
                         return (
-                          <div
-                            key={item.ticket_id}
-                            className="p-3.5 rounded-xl bg-canvas/60 border border-line flex items-center justify-between gap-3"
+                          <button
+                            key={entry.key}
+                            type="button"
+                            onClick={() => setSelectedEntry(entry)}
+                            className={`text-left p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-all press-fx ${getStatusBorderStyle(
+                              entry.status,
+                              isMissed
+                            )}`}
                           >
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-xs font-bold text-ink">
-                                  {item.ticket_code}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-surface border border-line text-[10px] font-bold text-ink-muted">
-                                  {item.status}
-                                </span>
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="relative shrink-0">
+                                <StaffAvatar
+                                  name={entry.technicianName}
+                                  avatarUrl={entry.technicianAvatar}
+                                  size="sm"
+                                  className={getAvatarRingClass(entry.status, isMissed)}
+                                />
+                                <span
+                                  className={`w-2.5 h-2.5 rounded-full border-2 border-surface absolute -bottom-0.5 -right-0.5 ${getAvatarStatusDot(
+                                    entry.status,
+                                    isMissed
+                                  )}`}
+                                />
                               </div>
-                              <p className="text-xs font-semibold text-ink truncate">
-                                {item.assignee_name}
-                                {item.location_name ? ` • ${item.location_name}` : ''}
-                              </p>
-                              {item.pending_proposed_date && (
-                                <p className="text-[11px] font-semibold text-amber-700">
-                                  Pending move to {item.pending_proposed_date}
-                                </p>
-                              )}
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold truncate">
+                                  {entry.technicianName}
+                                </div>
+                                <div className="text-[11px] opacity-85 truncate">
+                                  {entry.locationName || 'Branch'}
+                                  {entry.visitType ? ` • ${entry.visitType}` : ''}
+                                </div>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedTicketId(item.ticket_id)}
-                                className="px-2.5 py-1.5 rounded-xl bg-surface border border-line text-xs font-bold text-ink hover:border-orange-400"
-                              >
-                                Open
-                              </button>
-                              {canReschedule && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenReschedule(item)}
-                                  className="px-2.5 py-1.5 rounded-xl bg-orange-500 text-white text-xs font-bold hover:bg-orange-600"
-                                >
-                                  {isLead ? 'Move Schedule' : 'Request Reschedule'}
-                                </button>
-                              )}
-                            </div>
-                          </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-full border text-[10px] font-bold capitalize shrink-0 ${
+                                isMissed
+                                  ? 'bg-yellow-400/25 border-yellow-400 text-yellow-900 dark:text-yellow-200'
+                                  : isDone
+                                    ? 'bg-zinc-200/70 border-zinc-300 text-zinc-700 dark:bg-zinc-800 dark:border-zinc-600 dark:text-zinc-300'
+                                    : 'bg-surface border-line text-ink-muted'
+                              }`}
+                            >
+                              {isMissed ? 'Missed' : entry.status}
+                            </span>
+                          </button>
                         );
                       })}
                     </div>
@@ -809,13 +956,12 @@ export const SharedCalendarView: React.FC = () => {
               )}
             </div>
           )}
-
         </div>
 
-        {/* RIGHT RAIL (4 Columns): Upcoming & Reschedule Approvals + Hub Coverage Today */}
+        {/* RIGHT RAIL (4 Columns) */}
         <div className="xl:col-span-4 space-y-4">
-          {/* 1. Reschedule Requests & Upcoming Changes */}
-          <div className="bg-surface border border-line rounded-2xl p-5 shadow-card space-y-3.5 animate-card-in stagger-3">
+          {/* 1. Upcoming & Reschedules */}
+          <div className="bg-surface border border-line rounded-2xl p-5 shadow-card space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-ink">
                 Upcoming &amp; Reschedules ({filteredRequests.length})
@@ -848,13 +994,17 @@ export const SharedCalendarView: React.FC = () => {
             ) : (
               <div className="space-y-2.5 max-h-[360px] overflow-y-auto pr-0.5">
                 {filteredRequests.map((req) => {
-                  const dateLabel = req.proposed_date ? new Date(req.proposed_date + 'T00:00:00') : null;
-                  const monthTag = dateLabel && !isNaN(dateLabel.getTime())
-                    ? dateLabel.toLocaleDateString('en-US', { month: 'short' })
-                    : 'TBD';
-                  const dayTag = dateLabel && !isNaN(dateLabel.getTime())
-                    ? String(dateLabel.getDate()).padStart(2, '0')
-                    : '--';
+                  const dateLabel = req.proposed_date
+                    ? new Date(req.proposed_date + 'T00:00:00')
+                    : null;
+                  const monthTag =
+                    dateLabel && !isNaN(dateLabel.getTime())
+                      ? dateLabel.toLocaleDateString('en-US', { month: 'short' })
+                      : 'TBD';
+                  const dayTag =
+                    dateLabel && !isNaN(dateLabel.getTime())
+                      ? String(dateLabel.getDate()).padStart(2, '0')
+                      : '--';
 
                   return (
                     <div
@@ -872,25 +1022,22 @@ export const SharedCalendarView: React.FC = () => {
                             </span>
                           </div>
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-mono text-xs font-bold text-ink">
-                                {req.ticket_code}
-                              </span>
-                            </div>
+                            <span className="font-mono text-xs font-bold text-ink">
+                              {req.ticket_code}
+                            </span>
                             <p className="text-[11px] text-ink-subtle truncate mt-0.5">
                               {req.requester_name} • {req.original_date || 'Unscheduled'} →{' '}
                               <strong className="text-ink">{req.proposed_date}</strong>
                             </p>
                           </div>
                         </div>
-
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize shrink-0 ${
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize border shrink-0 ${
                             req.status === 'approved'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : req.status === 'rejected'
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
                           }`}
                         >
                           {req.status}
@@ -898,7 +1045,7 @@ export const SharedCalendarView: React.FC = () => {
                       </div>
 
                       {req.reason && (
-                        <p className="text-[11px] text-ink-muted italic pl-12 line-clamp-2">
+                        <p className="text-[11px] text-ink-muted italic pl-12">
                           &ldquo;{req.reason}&rdquo;
                         </p>
                       )}
@@ -918,7 +1065,10 @@ export const SharedCalendarView: React.FC = () => {
                             maxLength={250}
                             value={decisionNotes[req.id] || ''}
                             onChange={(e) =>
-                              setDecisionNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                              setDecisionNotes((prev) => ({
+                                ...prev,
+                                [req.id]: e.target.value,
+                              }))
                             }
                             placeholder="Optional note..."
                             className="flex-1 min-w-[110px] px-2.5 py-1 rounded-lg bg-surface border border-line text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500"
@@ -950,8 +1100,8 @@ export const SharedCalendarView: React.FC = () => {
             )}
           </div>
 
-          {/* 2. Hub Coverage & Team Availability Today */}
-          <div className="bg-surface border border-line rounded-2xl p-5 shadow-card space-y-3 animate-card-in stagger-4">
+          {/* 2. Hub Coverage Today */}
+          <div className="bg-surface border border-line rounded-2xl p-5 shadow-card space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-line-subtle">
               <h3 className="text-sm font-bold text-ink">Hub Coverage Today</h3>
               <span className="text-[11px] font-semibold text-emerald-700 tabular-nums">
@@ -996,70 +1146,6 @@ export const SharedCalendarView: React.FC = () => {
         </div>
       </div>
 
-      {/* FULL-WIDTH LOWER ROW: Unscheduled Backlog extending all the way across */}
-      {viewMode !== 'agenda' && unscheduledAssignments.length > 0 && (
-        <div className="bg-surface border border-line rounded-2xl p-5 shadow-card space-y-3.5 animate-card-in stagger-4">
-          <div className="flex items-center justify-between pb-2 border-b border-line-subtle">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-amber-600" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-ink">
-                Unscheduled Backlog ({unscheduledAssignments.length})
-              </h3>
-            </div>
-            <span className="text-[11px] font-medium text-ink-subtle">
-              Click any ticket to inspect or schedule a service date
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
-            {unscheduledAssignments.map((item) => {
-              const isOwner = currentUser?.id === item.assignee_id;
-              const canReschedule =
-                isOwner && item.status !== 'RESL' && item.status !== 'CLSD';
-              return (
-                <div
-                  key={item.ticket_id}
-                  className="p-3.5 rounded-xl bg-canvas/70 hover:bg-orange-50/40 dark:hover:bg-zinc-800/60 border border-line hover:border-orange-300 flex flex-col justify-between gap-2.5 group card-hover-lift transition-all"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTicketId(item.ticket_id)}
-                    className="w-full text-left space-y-1.5 focus:outline-none"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-lg bg-surface border border-line text-ink group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-500 transition-colors">
-                        {item.ticket_code}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-surface border border-line text-[10px] font-bold text-ink-muted">
-                        {item.status}
-                      </span>
-                    </div>
-                    <p className="text-xs font-bold text-ink truncate">{item.assignee_name}</p>
-                    {item.location_name && (
-                      <p className="text-[11px] text-ink-subtle flex items-center gap-1 truncate">
-                        <MapPin className="w-3 h-3 text-orange-500 shrink-0" />
-                        <span>{item.location_name}</span>
-                      </p>
-                    )}
-                  </button>
-                  {canReschedule && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenReschedule(item);
-                      }}
-                      className="w-full py-1.5 px-2.5 rounded-xl bg-surface hover:bg-orange-500 hover:text-white hover:border-orange-500 border border-line text-[11px] font-bold text-ink transition-colors press-fx"
-                    >
-                      {isLead ? 'Move Schedule' : 'Request Reschedule'}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* Reschedule Modal (portaled to document.body) */}
       {selectedAssignment &&
         typeof document !== 'undefined' &&
@@ -1083,7 +1169,8 @@ export const SharedCalendarView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <CalendarClock className="w-4 h-4 text-orange-500" />
                   <h3 className="text-sm font-bold text-ink">
-                    {isLead ? 'Move Schedule' : 'Request Reschedule'} — {selectedAssignment.ticket_code}
+                    {isLead ? 'Move Schedule' : 'Request Reschedule'} —{' '}
+                    {selectedAssignment.ticket_code}
                   </h3>
                 </div>
                 <button
@@ -1151,6 +1238,50 @@ export const SharedCalendarView: React.FC = () => {
           </div>,
           document.body
         )}
+
+      {/* Complete Details Pop-Up Modal on Avatar Click */}
+      <CalendarDetailModal
+        entry={selectedEntry}
+        currentUserId={currentUser?.id}
+        currentUserRole={currentUser?.role}
+        isLead={isLead}
+        isMutatingSchedule={isMutatingSchedule}
+        onClose={() => setSelectedEntry(null)}
+        onOpenTicketDrawer={(id) => setSelectedTicketId(id)}
+        onOpenWorkbench={(id) => {
+          setActiveWorkbenchTicketId(id);
+          setActiveView('workbench');
+        }}
+        onRescheduleAssignment={handleOpenReschedule}
+        onEditSchedule={openEditScheduleModal}
+        onDeleteSchedule={handleDeleteSchedule}
+      />
+
+      {/* Detailed Walk-In Style Schedule Visit Modal */}
+      <ScheduleVisitModal
+        isOpen={scheduleModalOpen}
+        editingSchedule={editingSchedule}
+        initialDate={presetScheduleDate}
+        staffList={staffList}
+        onClose={() => {
+          setScheduleModalOpen(false);
+          setEditingSchedule(null);
+        }}
+        onCreate={(payload) =>
+          createBranchScheduleApi(payload, {
+            dateFrom: activeRange.dateFrom,
+            dateTo: activeRange.dateTo,
+            includeUndated: false,
+          })
+        }
+        onUpdate={(id, payload) =>
+          updateBranchScheduleApi(id, payload, {
+            dateFrom: activeRange.dateFrom,
+            dateTo: activeRange.dateTo,
+            includeUndated: false,
+          })
+        }
+      />
     </div>
   );
 };

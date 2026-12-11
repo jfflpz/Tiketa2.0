@@ -470,6 +470,9 @@ def ticket_view(row, employee_id_number: str | None = None):
         "date_finished",
         "started_at",
         "resolved_at",
+        "repair_started_at",
+        "active_labor_seconds",
+        "elapsed_seconds",
         "duration",
         "status",
         "assigned_tech_id",
@@ -577,6 +580,14 @@ async def resolve_match_access(
         )
     if ticket.employee_id and emp.id == ticket.employee_id:
         return emp, None
+
+    if ticket.reporter_employee_id and emp.id == ticket.reporter_employee_id:
+        if action in ("track", "comment"):
+            return emp, None
+        raise HTTPException(
+            403,
+            "Only the affected employee or an authorized delegate may perform this action",
+        )
 
     delegations = (
         await db.scalars(

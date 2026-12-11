@@ -2,6 +2,7 @@ from datetime import timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, or_, select
 
@@ -12,7 +13,7 @@ from app.core.cache import (
     record_matching_attempt,
 )
 from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
-from app.core.security import digest, issue_match_token
+from app.core.security import digest, issue_match_token, verify_match_token
 from app.models import (
     Company,
     Department,
@@ -33,6 +34,8 @@ from app.schemas import (
     CompanyCreate,
     CompanyOut,
     CompanyUpdate,
+    CoworkerPreviewInput,
+    CoworkerPreviewOut,
     DepartmentCreate,
     DepartmentOut,
     DepartmentUpdate,
@@ -115,6 +118,56 @@ async def match_employee(
         match_token=token,
         employee=EmployeeScopeOut(
             full_name=employee.full_name,
+            company_name=company.name if company else "",
+            location_name=location.name if location else "",
+            department_name=department.name if department else "",
+        ),
+    )
+
+
+@router.post("/employees/preview-coworker", response_model=CoworkerPreviewOut)
+async def preview_coworker(
+    body: CoworkerPreviewInput,
+    request: Request,
+    db: DB,
+):
+    session_id = request.headers.get("X-Kiosk-Session-ID") or request.headers.get(
+        "x-kiosk-session-id"
+    )
+    if not session_id or len(session_id.strip()) < 8:
+        raise HTTPException(400, "X-Kiosk-Session-ID header is required")
+    session_id = session_id.strip()
+
+    client_ip = request.client.host if request.client else "unknown"
+    await rate_limit("coworker_preview_ip:" + digest(client_ip), 30, 60)
+    await rate_limit("coworker_preview:" + digest(session_id), 20, 60)
+
+    try:
+        verify_match_token(body.match_token, session_id)
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            403, "Invalid or expired match token. Please re-verify your Employee ID."
+        )
+
+    clean_id = body.employee_id.strip()
+    coworker = await db.scalar(
+        select(Employee).where(
+            Employee.employee_id == clean_id,
+            Employee.is_active.is_(True),
+        )
+    )
+    if not coworker:
+        raise HTTPException(404, "Coworker Employee ID was not found or is inactive.")
+
+    company = await db.get(Company, coworker.company_id)
+    location = await db.get(Location, coworker.location_id)
+    department = await db.get(Department, coworker.department_id)
+
+    return CoworkerPreviewOut(
+        found=True,
+        employee_id=coworker.employee_id,
+        employee=EmployeeScopeOut(
+            full_name=coworker.full_name,
             company_name=company.name if company else "",
             location_name=location.name if location else "",
             department_name=department.name if department else "",

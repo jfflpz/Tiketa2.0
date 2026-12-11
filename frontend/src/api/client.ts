@@ -6,6 +6,9 @@ import type { SupportMode, TicketStatus } from '../types/ticket';
 import { getOrCreateKioskSessionId } from '../utils/session';
 import { AccountRequest, AvailabilityStatus, StaffAvailabilityItem } from '../types/team';
 import type {
+    BranchScheduleCreateInput,
+    BranchScheduleItem,
+    BranchScheduleStatus,
     CalendarResponse,
     RescheduleActionResult,
     RescheduleRequestItem,
@@ -69,6 +72,7 @@ export const isPublicEndpoint = (url?: string): boolean => {
         url.includes('/reopen') ||
         url.startsWith('/employees/lookup') ||
         url.startsWith('/employees/match') ||
+        url.startsWith('/employees/preview-coworker') ||
         url.includes('/public')
     );
 };
@@ -212,6 +216,12 @@ export interface EmployeeMatchOut {
     employee: EmployeeScopeOut;
 }
 
+export interface CoworkerPreviewOut {
+    found: boolean;
+    employee_id: string;
+    employee: EmployeeScopeOut;
+}
+
 export interface LocationObservationInput {
     latitude: number;
     longitude: number;
@@ -231,6 +241,17 @@ export interface PublicTicketResponse {
     created_at: string;
 }
 
+export interface PublicSubmitTicketResponse extends PublicTicketResponse {
+    id?: string;
+    requester_name?: string | null;
+    reporter_name?: string | null;
+    employee_id_number?: string | null;
+    company_name?: string | null;
+    location_name?: string | null;
+    department_name?: string | null;
+    task_name?: string | null;
+}
+
 export interface StaffTicketResponse extends PublicTicketResponse {
     id: string;
     company_id: string;
@@ -240,10 +261,14 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     employee_id_number?: string | null;
     task_code: string;
     description: string;
+    diagnosis?: string | null;
+    resolution_notes?: string | null;
     mode: SupportMode | null;
     month: string;
     date_started: string;
     date_finished: string | null;
+    started_at?: string | null;
+    resolved_at?: string | null;
     time_started: string | null;
     time_finished: string | null;
     duration: string | number | null;
@@ -275,6 +300,11 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     risk_source?: RiskSource | 'override' | null;
     risk_overridden_by_id?: string | null;
     risk_overridden_at?: string | null;
+    claimed_at?: string | null;
+    closed_at?: string | null;
+    repair_started_at?: string | null;
+    active_labor_seconds?: number | null;
+    current_interval_started_at?: string | null;
 }
 
 export interface RequesterItem {
@@ -500,6 +530,14 @@ export const directoryApi = {
     const res = await apiClient.post<EmployeeMatchOut>('/employees/match', payload, { headers });
     return res.data;
     },
+    previewCoworker: async (
+    payload: { employee_id: string; match_token: string },
+    sessionId?: string
+    ): Promise<CoworkerPreviewOut> => {
+    const headers = sessionId ? { 'X-Kiosk-Session-ID': sessionId } : undefined;
+    const res = await apiClient.post<CoworkerPreviewOut>('/employees/preview-coworker', payload, { headers });
+    return res.data;
+    },
     listRequesters: async (params?: {
     q?: string;
     requester_type?: 'employee' | 'nonemployee';
@@ -564,9 +602,9 @@ export const ticketsApi = {
     description: string;
     match_token: string;
     observation_id?: string | null;
-    }, sessionId?: string): Promise<PublicTicketResponse> => {
+    }, sessionId?: string): Promise<PublicSubmitTicketResponse> => {
     const headers = sessionId ? { 'X-Kiosk-Session-ID': sessionId } : undefined;
-    const res = await apiClient.post<PublicTicketResponse>('/tickets/submit', payload, { headers });
+    const res = await apiClient.post<PublicSubmitTicketResponse>('/tickets/submit', payload, { headers });
     return res.data;
     },
     trackTicket: async (code: string) => {
@@ -665,6 +703,10 @@ export const ticketsApi = {
     reason?: string
     ): Promise<StaffTicketResponse> => {
     const res = await apiClient.post<StaffTicketResponse>(`/tickets/${ticketId}/pause`, reason ? { reason } : {});
+    return res.data;
+    },
+    startRepair: async (ticketId: string): Promise<StaffTicketResponse> => {
+    const res = await apiClient.post<StaffTicketResponse>(`/tickets/${ticketId}/start-repair`, {});
     return res.data;
     },
     resumeTicketWork: async (ticketId: string): Promise<StaffTicketResponse> => {
@@ -1616,6 +1658,37 @@ export const calendarApi = {
         const res = await apiClient.post<RescheduleRequestItem>(
             `/calendar/reschedule-requests/${requestId}/decision`,
             payload
+        );
+        return res.data;
+    },
+    createBranchSchedule: async (
+        payload: BranchScheduleCreateInput
+    ): Promise<BranchScheduleItem> => {
+        const res = await apiClient.post<BranchScheduleItem>('/calendar/schedules', payload);
+        return res.data;
+    },
+    updateBranchSchedule: async (
+        scheduleId: string,
+        payload: {
+            technician_id?: string;
+            location_id?: string;
+            scheduled_date?: string;
+            visit_type?: string;
+            notes?: string | null;
+            status?: BranchScheduleStatus;
+        }
+    ): Promise<BranchScheduleItem> => {
+        const res = await apiClient.patch<BranchScheduleItem>(
+            `/calendar/schedules/${scheduleId}`,
+            payload
+        );
+        return res.data;
+    },
+    deleteBranchSchedule: async (
+        scheduleId: string
+    ): Promise<{ ok: boolean; id: string }> => {
+        const res = await apiClient.delete<{ ok: boolean; id: string }>(
+            `/calendar/schedules/${scheduleId}`
         );
         return res.data;
     },

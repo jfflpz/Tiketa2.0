@@ -436,8 +436,8 @@ describe('TerminalHubsView & TerminalHubDetailModal', () => {
       expect(screen.getByText(/Printer Troubleshoot — Pasay/i)).toBeTruthy();
     });
 
-    // Explicit claiming: OPEN ticket must display "Claim & Start Repair" and must NOT be claimed automatically
-    const claimBtn = screen.getByRole('button', { name: /Claim & Start Repair/i });
+    // Explicit claiming: OPEN ticket must display "Accept / Claim Ticket" and must NOT be claimed automatically
+    const claimBtn = screen.getByRole('button', { name: /Accept \/ Claim Ticket/i });
     expect(claimBtn).toBeTruthy();
     expect(ticketsApi.claimTicket).not.toHaveBeenCalled();
 

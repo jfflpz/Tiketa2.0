@@ -25,7 +25,13 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
       ? ticket.employeeId === employeeProfile.employeeId
       : ticket.requestor === employeeProfile.fullName
     : false;
-  const isDelegatedTicket = Boolean(employeeProfile && !isOwnerMatch);
+  const isReporterViewing = Boolean(
+    !isOwnerMatch &&
+      ticket.reporterName &&
+      employeeProfile &&
+      ticket.reporterName === employeeProfile.fullName
+  );
+  const isDelegatedTicket = Boolean(employeeProfile && !isOwnerMatch && !isReporterViewing);
   const isOwnerWithSession = Boolean(employeeMatchToken && isOwnerMatch);
 
   const handleCopy = async () => {
@@ -65,6 +71,11 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
         </button>
 
         <div className="flex flex-wrap items-center gap-2">
+          {ticket.reporterName && (
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200">
+              Submitted On Behalf
+            </span>
+          )}
           {isDelegatedTicket && (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
               Delegated Access
@@ -190,10 +201,17 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
             <span className="font-semibold text-ink">{ticket.location} • {ticket.department}</span>
           </div>
           <div>
-            <span className="text-ink-subtle block text-[11px]">Requestor:</span>
+            <span className="text-ink-subtle block text-[11px]">
+              {ticket.reporterName ? 'Requested On Behalf Of:' : 'Requestor:'}
+            </span>
             <span className="font-medium text-ink">
               {ticket.requestor} {ticket.employeeId ? `(${ticket.employeeId})` : ''}
             </span>
+            {ticket.reporterName && (
+              <span className="block text-[11px] text-ink-subtle mt-0.5">
+                Reported by: <strong className="text-ink">{ticket.reporterName}</strong>
+              </span>
+            )}
           </div>
           <div>
             <span className="text-ink-subtle block text-[11px]">Assigned Technician:</span>

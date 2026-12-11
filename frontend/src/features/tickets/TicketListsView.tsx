@@ -65,7 +65,8 @@ export const TicketListsView: React.FC = () => {
 
   const isMyActiveTicket = (t: Ticket) =>
     t.status === 'PROG' &&
-    (Boolean(t.workedById && currentUser?.id && t.workedById === currentUser.id) ||
+    (isReadOnlySupervisor ||
+      Boolean(t.workedById && currentUser?.id && t.workedById === currentUser.id) ||
       t.workedBy === currentTechName ||
       !t.workedBy);
 
@@ -199,7 +200,7 @@ export const TicketListsView: React.FC = () => {
             <span className="text-2xl font-extrabold text-ink tabular-nums">{progTickets.length}</span>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-400">
               <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse" />
-              {myActiveCount} yours
+              {isReadOnlySupervisor ? `${progTickets.length} active` : `${myActiveCount} yours`}
             </span>
           </div>
         </button>

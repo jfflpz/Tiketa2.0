@@ -85,6 +85,7 @@ class UserOut(BaseModel):
     availability_updated_at: datetime | None = None
     availability_updated_by_id: UUID | None = None
     availability_updated_by_name: str | None = None
+    avatar_url: str | None = None
 
     @model_validator(mode="after")
     def fill_default_staff_title(self):
@@ -112,6 +113,7 @@ class StaffAvailabilityOut(BaseModel):
     availability_updated_at: datetime | None = None
     availability_updated_by_id: UUID | None = None
     availability_updated_by_name: str | None = None
+    avatar_url: str | None = None
 
 
 class TokenOut(BaseModel):
@@ -145,6 +147,17 @@ class EmployeeScopeOut(BaseModel):
 class EmployeeMatchOut(BaseModel):
     matched: bool = True
     match_token: str
+    employee: EmployeeScopeOut
+
+
+class CoworkerPreviewInput(Input):
+    employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
+    match_token: str = Field(min_length=10, max_length=2048)
+
+
+class CoworkerPreviewOut(BaseModel):
+    found: bool = True
+    employee_id: str
     employee: EmployeeScopeOut
 
 
@@ -366,6 +379,11 @@ class TicketOut(PublicTicket):
     risk_source: Literal["explicit", "inherited", "missing", "override"] | None = None
     risk_overridden_by_id: UUID | None = None
     risk_overridden_at: datetime | None = None
+    claimed_at: datetime | None = None
+    closed_at: datetime | None = None
+    repair_started_at: datetime | None = None
+    active_labor_seconds: int | None = None
+    current_interval_started_at: datetime | None = None
 
 
 class PauseInput(Input):
@@ -708,12 +726,82 @@ class CalendarAssignmentOut(BaseModel):
     scheduled_date: date | None = None
     assignee_id: UUID
     assignee_name: str
+    assignee_avatar: str | None = None
     assignee_staff_title: str | None = None
     assignee_availability_status: AvailabilityStatus = "available"
     location_id: UUID
     location_name: str | None = None
+    department_name: str | None = None
+    company_name: str | None = None
+    requestor_name: str | None = None
+    task_code: str | None = None
+    task_name: str | None = None
+    mode: Literal["REM", "SITE"] | None = None
+    resolved_risk: Literal["Low", "Medium", "High", "Critical"] | None = None
+    date_started: date | None = None
+    date_finished: date | None = None
+    duration: float | None = None
     pending_reschedule_id: UUID | None = None
     pending_proposed_date: date | None = None
+
+
+BranchScheduleStatus = Literal["scheduled", "completed", "cancelled"]
+
+
+class BranchScheduleCreate(Input):
+    technician_id: UUID
+    location_id: UUID
+    scheduled_date: date
+    visit_type: str = Field(default="Branch Visit", min_length=2, max_length=40)
+    notes: str | None = Field(default=None, max_length=500)
+    company_id: UUID | None = None
+    department_id: UUID | None = None
+    employee_id: str | None = Field(
+        default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
+    )
+    requester_id: UUID | None = None
+    reporter_employee_id: str | None = Field(
+        default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
+    )
+    requester_name: str | None = Field(default=None, max_length=150)
+    task_code: str = Field(default="PC-PMS", min_length=1, max_length=50)
+    subcategory_code: str | None = Field(default=None, max_length=50)
+    mode: Literal["REM", "SITE"] = "SITE"
+    description: str | None = Field(default=None, min_length=10, max_length=20000)
+    asset_id: UUID | None = None
+    create_ticket: bool = True
+
+
+class BranchScheduleUpdate(Input):
+    technician_id: UUID | None = None
+    location_id: UUID | None = None
+    scheduled_date: date | None = None
+    visit_type: str | None = Field(default=None, min_length=2, max_length=40)
+    notes: str | None = Field(default=None, max_length=500)
+    status: BranchScheduleStatus | None = None
+
+
+class BranchScheduleOut(BaseModel):
+    id: UUID
+    technician_id: UUID
+    technician_name: str
+    technician_avatar: str | None = None
+    technician_staff_title: str | None = None
+    technician_availability_status: AvailabilityStatus = "available"
+    location_id: UUID
+    location_name: str | None = None
+    scheduled_date: date
+    visit_type: str
+    notes: str | None = None
+    status: BranchScheduleStatus
+    ticket_id: UUID | None = None
+    ticket_code: str | None = None
+    task_code: str | None = None
+    task_name: str | None = None
+    mode: Literal["REM", "SITE"] | None = None
+    created_by_id: UUID | None = None
+    created_by_name: str | None = None
+    created_at: datetime
 
 
 class CalendarResponse(BaseModel):
@@ -722,6 +810,7 @@ class CalendarResponse(BaseModel):
     undated_count: int
     assignments: list[CalendarAssignmentOut]
     staff: list[StaffAvailabilityOut]
+    schedules: list[BranchScheduleOut] = Field(default_factory=list)
 
 
 class NonEmployeeRequesterCreate(Input):
