@@ -36,10 +36,12 @@ def send_recovery(recipient: str, username: str, token: str):
     message["To"] = recipient
     message["Subject"] = "Tiketa: password recovery"
     message.set_content(
-        f"A password recovery was requested for account '{username}'.\n"
-        f"Confirm with POST {settings.PUBLIC_BASE_URL}/api/v1/auth/password-recovery/confirm\n"
-        f'JSON body: {{"token": "{token}", "new_password": "...", "confirm_password": "..."}}\n'
-        "This token expires in 15 minutes and is single-use."
+        f"A password recovery was requested for your Tiketa account '{username}'.\n\n"
+        f"Recovery Code:\n{token}\n\n"
+        f"Paste this code into the Staff Sign In -> Forgot Password screen on {settings.PUBLIC_BASE_URL} "
+        "and choose a new password (12+ characters).\n"
+        "This code expires in 15 minutes and can only be used once.\n\n"
+        "If you did not request this, you can ignore this email."
     )
     with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as smtp:
         if settings.SMTP_STARTTLS:

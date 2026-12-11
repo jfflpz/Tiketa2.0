@@ -140,7 +140,7 @@ def check_origin(request: Request):
 async def login(body: Login, request: Request, response: Response, db: DB):
     check_origin(request)
     keys = [
-        "login:ip:" + digest(request.client.host),
+        "login:ip:" + digest(f"{request.client.host}:{body.username.lower()}"),
         "login:user:" + digest(body.username.lower()),
     ]
     if any(int(value or 0) >= 5 for value in await cache.mget(keys)):
@@ -168,7 +168,7 @@ async def login(body: Login, request: Request, response: Response, db: DB):
         user.password_hash = await run_in_threadpool(hash_password, body.password)
         await db.commit()
     # Successful logins do not reset IP counters for other accounts.
-    await cache.delete(keys[1])
+    await cache.delete(*keys)
     sid = str(uuid4())
     access, _ = issue_token(user, "access", sid)
     refresh, claims = issue_token(user, "refresh", sid)
