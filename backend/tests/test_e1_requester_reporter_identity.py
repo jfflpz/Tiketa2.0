@@ -110,7 +110,9 @@ async def test_e1_same_name_nonemployees_focal_reporting_and_legacy_history(
         headers={"X-Match-Token": match_token, "X-Kiosk-Session-ID": session_id},
     )
     assert reporter_tickets.status_code == 200
-    my_entry = next((t for t in reporter_tickets.json() if t["id"] == fs_json["id"]), None)
+    my_entry = next(
+        (t for t in reporter_tickets.json() if t["id"] == fs_json["id"]), None
+    )
     assert my_entry is not None
     assert my_entry["requester_name"] == "Second Employee"
     assert my_entry["reporter_name"] == emp.full_name

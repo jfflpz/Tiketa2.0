@@ -224,9 +224,7 @@ async def enrich_ticket_views(db: AsyncSession, views: list[dict]) -> list[dict]
         if missing_claim_ids:
             tech_rows = (
                 await db.execute(
-                    select(
-                        TicketTechnician.ticket_id, TicketTechnician.assigned_at
-                    )
+                    select(TicketTechnician.ticket_id, TicketTechnician.assigned_at)
                     .where(TicketTechnician.ticket_id.in_(missing_claim_ids))
                     .order_by(
                         TicketTechnician.ticket_id,

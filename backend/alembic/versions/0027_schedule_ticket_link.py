@@ -35,5 +35,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_technician_schedules_ticket_id", table_name="technician_schedules")
+    op.drop_index(
+        "ix_technician_schedules_ticket_id", table_name="technician_schedules"
+    )
     op.drop_column("technician_schedules", "ticket_id")

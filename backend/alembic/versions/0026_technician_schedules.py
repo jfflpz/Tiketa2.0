@@ -20,7 +20,9 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.create_table(
         "technician_schedules",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, nullable=False),
+        sa.Column(
+            "id", postgresql.UUID(as_uuid=True), primary_key=True, nullable=False
+        ),
         sa.Column(
             "technician_id",
             postgresql.UUID(as_uuid=True),
@@ -83,6 +85,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_technician_schedules_tech_date", table_name="technician_schedules")
-    op.drop_index("ix_technician_schedules_date_status", table_name="technician_schedules")
+    op.drop_index(
+        "ix_technician_schedules_tech_date", table_name="technician_schedules"
+    )
+    op.drop_index(
+        "ix_technician_schedules_date_status", table_name="technician_schedules"
+    )
     op.drop_table("technician_schedules")

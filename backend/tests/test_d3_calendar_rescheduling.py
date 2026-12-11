@@ -154,6 +154,7 @@ async def test_d3_calendar_visibility_own_moves_and_approval_races(client, accou
 @pytest.mark.asyncio
 async def test_d3_branch_schedules_crud_and_permissions(client, accounts):
     from sqlalchemy import select
+
     from app.models import Location, User
 
     today = local(now()).date()
@@ -247,7 +248,9 @@ async def test_d3_branch_schedules_crud_and_permissions(client, accounts):
     assert cal.status_code == 200
     assert any(s["id"] == sched_id for s in cal.json()["schedules"])
     assert any(
-        a["ticket_id"] == closed_id and a["status"] == "CLSD" and a["scheduled_date"] == str(today)
+        a["ticket_id"] == closed_id
+        and a["status"] == "CLSD"
+        and a["scheduled_date"] == str(today)
         for a in cal.json()["assignments"]
     )
     closed_detail = await client.get(

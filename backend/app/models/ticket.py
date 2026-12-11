@@ -481,7 +481,10 @@ class TechnicianSchedule(Base, TimestampMixin):
     )
     scheduled_date: Mapped[date] = mapped_column(Date, nullable=False)
     visit_type: Mapped[str] = mapped_column(
-        String(40), nullable=False, default="Branch Visit", server_default="Branch Visit"
+        String(40),
+        nullable=False,
+        default="Branch Visit",
+        server_default="Branch Visit",
     )
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
     status: Mapped[str] = mapped_column(

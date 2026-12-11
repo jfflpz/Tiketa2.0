@@ -37,7 +37,10 @@ from app.schemas import (
     StaffAvailabilityOut,
 )
 from app.services.assets import validate_ticket_asset
-from app.services.categories import resolve_category_risk, validate_ticket_classification
+from app.services.categories import (
+    resolve_category_risk,
+    validate_ticket_classification,
+)
 from app.services.directory import find_employee
 from app.services.tickets import (
     ensure_employee_requester,
@@ -108,7 +111,11 @@ async def _build_schedule_out(
     tech = staff_map.get(sched.technician_id) if staff_map else None
     if not tech:
         tech = await db.get(User, sched.technician_id)
-    creator = staff_map.get(sched.created_by_id) if (staff_map and sched.created_by_id) else None
+    creator = (
+        staff_map.get(sched.created_by_id)
+        if (staff_map and sched.created_by_id)
+        else None
+    )
     if not creator and sched.created_by_id:
         creator = await db.get(User, sched.created_by_id)
 
@@ -184,7 +191,9 @@ async def get_calendar(
     loc_map = {loc.id: loc.name for loc in (await db.scalars(select(Location))).all()}
     dept_map = {d.id: d.name for d in (await db.scalars(select(Department))).all()}
     comp_map = {c.id: c.name for c in (await db.scalars(select(Company))).all()}
-    task_map = {cat.code: cat.name for cat in (await db.scalars(select(TaskCategory))).all()}
+    task_map = {
+        cat.code: cat.name for cat in (await db.scalars(select(TaskCategory))).all()
+    }
 
     schedule_rows = (
         await db.scalars(
@@ -246,7 +255,9 @@ async def get_calendar(
 
     ticket_map: dict[UUID, Ticket] = {t.id: t for t in tickets}
     missing_sched_ticket_ids = {
-        s.ticket_id for s in schedule_rows if s.ticket_id and s.ticket_id not in ticket_map
+        s.ticket_id
+        for s in schedule_rows
+        if s.ticket_id and s.ticket_id not in ticket_map
     }
     if missing_sched_ticket_ids:
         extra_tickets = (
@@ -294,7 +305,9 @@ async def get_calendar(
                 scheduled_date=effective_date,
                 assignee_id=t.assigned_tech_id,  # type: ignore
                 assignee_name=assignee.full_name if assignee else "",
-                assignee_avatar=photo_map.get(t.assigned_tech_id) if t.assigned_tech_id else None,
+                assignee_avatar=photo_map.get(t.assigned_tech_id)
+                if t.assigned_tech_id
+                else None,
                 assignee_staff_title=(
                     assignee.staff_title
                     or DEFAULT_STAFF_TITLES.get(assignee.role, "IT Staff")
@@ -425,7 +438,9 @@ async def create_branch_schedule(
             if not comp:
                 comp = await db.scalar(select(Company).limit(1))
             if not comp:
-                raise HTTPException(422, "No active company configured for ticket intake")
+                raise HTTPException(
+                    422, "No active company configured for ticket intake"
+                )
             ticket_comp_id = comp.id
 
         ticket_dept_id = body.department_id or (
@@ -592,7 +607,9 @@ async def update_branch_schedule(
 
     is_lead = user.role in ("admin", "supervisor")
     if not is_lead and sched.technician_id != user.id:
-        raise HTTPException(403, "Not authorized to modify another technician's schedule")
+        raise HTTPException(
+            403, "Not authorized to modify another technician's schedule"
+        )
     if not is_lead and (
         body.technician_id is not None
         or body.location_id is not None
@@ -605,7 +622,9 @@ async def update_branch_schedule(
 
     linked_ticket = await db.get(Ticket, sched.ticket_id) if sched.ticket_id else None
     active_linked = (
-        linked_ticket if (linked_ticket and linked_ticket.status in ("OPEN", "PROG")) else None
+        linked_ticket
+        if (linked_ticket and linked_ticket.status in ("OPEN", "PROG"))
+        else None
     )
 
     if body.technician_id is not None:
