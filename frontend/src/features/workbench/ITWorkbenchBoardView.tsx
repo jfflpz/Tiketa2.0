@@ -32,6 +32,29 @@ import { TicketChecklistSection } from '../../components/tickets/checklist/Ticke
 import { canEditTicket } from '../../store/slices/ticketOperationsSlice';
 import { formatStandardTime } from '../../utils/timeFormat';
 
+function formatHMS(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return [hrs, mins, secs].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+function formatManilaTime(iso?: string | null): string | null {
+  if (!iso) return null;
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return null;
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Manila',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  }).format(dt);
+}
+
 const WORKBENCH_QUICK_REPLIES = [
   'Please share your AnyDesk ID so I can check remotely.',
   'I am heading to your terminal booth now.',
@@ -57,6 +80,7 @@ export const ITWorkbenchBoardView: React.FC = () => {
   const updateTicketStatusApi = useAppStore((state) => state.updateTicketStatusApi);
   const pauseTicketWorkApi = useAppStore((state) => state.pauseTicketWorkApi);
   const resumeTicketWorkApi = useAppStore((state) => state.resumeTicketWorkApi);
+  const startRepairApi = useAppStore((state) => state.startRepairApi);
   const claimTicketApi = useAppStore((state) => state.claimTicketApi);
   const addToast = useAppStore((state) => state.addToast);
   const updateTicketDescription = useAppStore((state) => state.updateTicketDescription);
@@ -65,6 +89,8 @@ export const ITWorkbenchBoardView: React.FC = () => {
   const isIntern = currentUser?.role === 'intern';
   const [adminWorkbenchFilter, setAdminWorkbenchFilter] = useState<'claimed' | 'assigned'>('claimed');
   const [isTogglingPause, setIsTogglingPause] = useState(false);
+  const [isStartingRepair, setIsStartingRepair] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const [chatDraft, setChatDraft] = useState('');
   const [diagnosisDraft, setDiagnosisDraft] = useState('');
@@ -146,6 +172,24 @@ export const ITWorkbenchBoardView: React.FC = () => {
       setDiagnosisDraft('');
     }
   }, [focusedTicket?.id]);
+
+  // Tick 1s live timer while repair is started and ticket is in PROG
+  useEffect(() => {
+    if (!focusedTicket || focusedTicket.status !== 'PROG' || !focusedTicket.repairStartedAt) {
+      return;
+    }
+    setNowMs(Date.now());
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [
+    focusedTicket?.id,
+    focusedTicket?.status,
+    focusedTicket?.repairStartedAt,
+    focusedTicket?.isPaused,
+    focusedTicket?.pausedAt,
+  ]);
 
   const handleSaveDiagnosis = async () => {
     if (!focusedTicket || !isOwner) return;
@@ -550,49 +594,291 @@ export const ITWorkbenchBoardView: React.FC = () => {
   }
 
   // =========================================================================
-  // STATE 2: 3-COLUMN FOCUSED REPAIR CONSOLE
-  // Maximizes desktop horizontal space: Left Bench Rail | Center Repair & SOP | Right Live Chat
+  // STATE 2: 2-COLUMN FOCUSED REPAIR CONSOLE
+  // Maximizes desktop horizontal space: Center Repair & SOP | Right Live Chat
   // =========================================================================
+  const isRepairStarted = Boolean(focusedTicket.repairStartedAt);
+  let activeRepairSeconds = 0;
+  let totalPausedSeconds = 0;
+  let currentPauseSeconds = 0;
+
+  if (focusedTicket.status === 'PROG' && focusedTicket.repairStartedAt) {
+    const startMs = Date.parse(focusedTicket.repairStartedAt);
+    const priorActive = focusedTicket.activeLaborSeconds ?? 0;
+    if (focusedTicket.isPaused) {
+      const pausedMs = focusedTicket.pausedAt ? Date.parse(focusedTicket.pausedAt) : nowMs;
+      activeRepairSeconds =
+        focusedTicket.activeLaborSeconds != null
+          ? priorActive
+          : Math.max(0, Math.floor((pausedMs - startMs) / 1000));
+      const elapsedSinceStart = Math.max(activeRepairSeconds, Math.floor((nowMs - startMs) / 1000));
+      totalPausedSeconds = Math.max(0, elapsedSinceStart - activeRepairSeconds);
+      currentPauseSeconds = Math.max(0, Math.floor((nowMs - pausedMs) / 1000));
+    } else {
+      const segStartMs = Date.parse(
+        focusedTicket.currentIntervalStartedAt || focusedTicket.repairStartedAt
+      );
+      activeRepairSeconds = priorActive + Math.max(0, Math.floor((nowMs - segStartMs) / 1000));
+      const elapsedSinceStart = Math.max(activeRepairSeconds, Math.floor((nowMs - startMs) / 1000));
+      totalPausedSeconds = Math.max(0, elapsedSinceStart - activeRepairSeconds);
+    }
+  } else if (focusedTicket.status === 'RESL' || focusedTicket.status === 'CLSD') {
+    activeRepairSeconds =
+      focusedTicket.activeLaborSeconds ??
+      Math.round((focusedTicket.activeMinutes ?? (focusedTicket.duration ?? 0) * 60) * 60);
+    const totalElapsedSeconds = Math.round((focusedTicket.elapsedMinutes ?? 0) * 60);
+    totalPausedSeconds = Math.max(0, totalElapsedSeconds - activeRepairSeconds);
+  }
+
+  const acceptedLabel =
+    formatManilaTime(focusedTicket.claimedAt) ||
+    (focusedTicket.dateStarted && focusedTicket.timeStarted
+      ? `${focusedTicket.dateStarted} • ${formatStandardTime(focusedTicket.timeStarted)}`
+      : formatManilaTime(focusedTicket.createdAt));
+  const repairStartedLabel = formatManilaTime(focusedTicket.repairStartedAt);
+
   return (
     <div className="space-y-4 pb-8 animate-fade-in">
-      {/* Slim Console Action & Mode Bar */}
-      <div className="bg-surface border border-line rounded-2xl px-4 py-3 shadow-card flex flex-wrap items-center justify-between gap-3 animate-card-in stagger-1">
-        <div className="flex items-center gap-2.5 flex-wrap">
+      {/* Slim Single-Row Console Action Bar */}
+      <div className="bg-surface border border-line rounded-2xl px-4 py-2.5 shadow-card flex flex-wrap items-center justify-between gap-2.5 relative z-30">
+        <button
+          type="button"
+          onClick={() => setActiveWorkbenchTicketId(null)}
+          className="px-3 py-1.5 rounded-xl bg-canvas hover:bg-orange-50 hover:text-orange-600 border border-line text-ink-muted text-xs font-bold inline-flex items-center gap-1.5 transition-colors press-fx"
+          title="Return to Active Bench Ticket Picker"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to My Bench</span>
+        </button>
+
+        {/* Right Controls: Copy Link + Timer/Repair Controls + Drawer */}
+        <div className="flex flex-wrap items-center gap-2">
+
+          {!hasValidationBanner && (
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className="px-3 py-1.5 rounded-xl bg-canvas hover:bg-orange-50 text-ink border border-line text-xs font-semibold inline-flex items-center gap-1.5 transition-colors press-fx"
+              title="Copy employee confirmation link"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-orange-500" />
+                  <span>Copy Link</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {focusedTicket.status === 'CLSD' ||
+          focusedTicket.status === 'RESL' ||
+          (focusedTicket.status as string) === 'PVER' ? (
+            isRepairStarted || activeRepairSeconds > 0 ? (
+              <div
+                data-testid="workbench-repair-timer"
+                className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-mono font-bold inline-flex items-center gap-2 tabular-nums"
+              >
+                <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Repair: {formatHMS(activeRepairSeconds)}</span>
+                {totalPausedSeconds > 0 && (
+                  <span className="text-[11px] font-semibold text-amber-700">
+                    • Paused {formatHMS(totalPausedSeconds)}
+                  </span>
+                )}
+              </div>
+            ) : null
+          ) : focusedTicket.status === 'OPEN' ? (
+            <button
+              type="button"
+              onClick={async () => {
+                await claimTicketApi(focusedTicket.id);
+              }}
+              className="px-4 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors press-fx"
+            >
+              <UserCheck className="w-4 h-4" />
+              <span>Accept / Claim Ticket</span>
+            </button>
+          ) : isOwner ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {focusedTicket.status === 'PROG' && !isRepairStarted ? (
+                <>
+                  <div
+                    data-testid="workbench-repair-timer"
+                    className="px-3 py-1.5 rounded-xl bg-canvas border border-line text-ink-subtle text-xs font-mono font-bold inline-flex items-center gap-1.5 tabular-nums"
+                    title="Repair timer starts when you click Start Repairing"
+                  >
+                    <Clock className="w-3.5 h-3.5 text-ink-faint" />
+                    <span>00:00:00</span>
+                    <span className="text-[10px] font-sans font-semibold text-ink-faint">
+                      Ready
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="workbench-start-repair"
+                    disabled={isStartingRepair}
+                    onClick={async () => {
+                      if (isStartingRepair) return;
+                      setIsStartingRepair(true);
+                      try {
+                        await startRepairApi(focusedTicket.id);
+                      } finally {
+                        setIsStartingRepair(false);
+                      }
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors press-fx disabled:opacity-50"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>{isStartingRepair ? 'Starting...' : 'Start Repairing'}</span>
+                  </button>
+                </>
+              ) : focusedTicket.status === 'PROG' ? (
+                <>
+                  <div
+                    data-testid="workbench-repair-timer"
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-bold inline-flex items-center gap-1.5 tabular-nums ${
+                      focusedTicket.isPaused
+                        ? 'bg-zinc-100 border-zinc-300 text-zinc-700 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        focusedTicket.isPaused ? 'bg-zinc-400' : 'bg-emerald-500 animate-pulse'
+                      }`}
+                    />
+                    <span>{formatHMS(activeRepairSeconds)}</span>
+                    {!focusedTicket.isPaused && totalPausedSeconds > 0 && (
+                      <span className="text-[10px] text-ink-faint font-semibold">
+                        (Paused {formatHMS(totalPausedSeconds)})
+                      </span>
+                    )}
+                  </div>
+
+                  {focusedTicket.isPaused && (
+                    <div
+                      data-testid="workbench-paused-timer"
+                      className="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 dark:bg-amber-950/40 dark:border-amber-700 dark:text-amber-300 text-xs font-mono font-bold inline-flex items-center gap-1.5 tabular-nums"
+                      title={`Total paused: ${formatHMS(totalPausedSeconds)}`}
+                    >
+                      <Pause className="w-3 h-3 text-amber-600 animate-pulse" />
+                      <span>Paused {formatHMS(currentPauseSeconds)}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    data-testid="workbench-pause-toggle"
+                    disabled={isTogglingPause}
+                    onClick={async () => {
+                      if (isTogglingPause) return;
+                      setIsTogglingPause(true);
+                      try {
+                        if (focusedTicket.isPaused) {
+                          await resumeTicketWorkApi(focusedTicket.id);
+                        } else {
+                          await pauseTicketWorkApi(focusedTicket.id);
+                        }
+                      } finally {
+                        setIsTogglingPause(false);
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors press-fx disabled:opacity-50 ${
+                      focusedTicket.isPaused
+                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                        : 'bg-amber-600 hover:bg-amber-700'
+                    }`}
+                  >
+                    {focusedTicket.isPaused ? (
+                      <>
+                        <Play className="w-3.5 h-3.5" />
+                        <span>{isTogglingPause ? 'Resuming...' : 'Resume Work'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="w-3.5 h-3.5" />
+                        <span>{isTogglingPause ? 'Pausing...' : 'Pause Work'}</span>
+                      </>
+                    )}
+                  </button>
+                </>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await updateTicketStatusApi(focusedTicket.id, 'RESL', focusedTicket.mode);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors press-fx"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Mark Repair Resolved</span>
+              </button>
+            </div>
+          ) : (
+            <div className="px-3 py-1.5 rounded-xl bg-canvas border border-line text-ink-subtle text-xs font-semibold inline-flex items-center gap-1.5">
+              <User className="w-3.5 h-3.5 text-ink-faint" />
+              <span>Assigned to {focusedTicket.workedBy || 'another technician'}</span>
+            </div>
+          )}
+
           <button
             type="button"
-            onClick={() => setActiveWorkbenchTicketId(null)}
-            className="px-3 py-1.5 rounded-xl bg-canvas hover:bg-orange-50 hover:text-orange-600 border border-line text-ink-muted text-xs font-bold inline-flex items-center gap-1.5 transition-colors press-fx"
-            title="Return to Active Bench Ticket Picker"
+            onClick={() => setSelectedTicketId(focusedTicket.id)}
+            className="w-8 h-8 rounded-xl bg-canvas hover:bg-orange-500 text-ink hover:text-white border border-line flex items-center justify-center transition-colors press-fx"
+            title="Open 15-Column Job Log Side Drawer"
+            aria-label="Open 15-Column Job Log Side Drawer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>← Back to My Bench</span>
+            <ArrowUpRight className="w-4 h-4" />
           </button>
-
-          <div className="h-4 w-[1px] bg-line hidden sm:block" />
-
-          <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-lg bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-400 border border-orange-200/80">
-            {focusedTicket.ticketCode}
-          </span>
-          <StatusBadge status={focusedTicket.status} size="sm" />
-          <span
-            className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${getPriorityBadge(
-              focusedTicket.priority
-            )}`}
-          >
-            {focusedTicket.priority}
-          </span>
-          {focusedTicket.status === 'CLSD' && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-              <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-              <span>Closed &amp; Verified</span>
-            </span>
-          )}
         </div>
+      </div>
 
-        {/* Right Controls: Support Mode Switcher + Pause/Resolve + Drawer */}
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Simplified Header Card (relative z-20 & no transform so DiagnosedTaskSelector popover sits above lower cards) */}
+      <div className="bg-surface border border-line rounded-2xl p-4 shadow-card space-y-3.5 relative z-20">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-2xs">
+              <Wrench className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-base font-bold text-ink">
+                  {focusedTicket.task} — {focusedTicket.location}
+                </h2>
+                <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-canvas/80 text-ink-subtle border border-line/70 opacity-75">
+                  {focusedTicket.ticketCode}
+                </span>
+                <span className="inline-flex items-center gap-1.5 opacity-75">
+                  <StatusBadge status={focusedTicket.status} size="sm" />
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${getPriorityBadge(
+                      focusedTicket.priority
+                    )}`}
+                  >
+                    {focusedTicket.priority}
+                  </span>
+                </span>
+                {focusedTicket.status === 'CLSD' && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold opacity-85">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                    <span>Closed &amp; Verified</span>
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-ink-subtle mt-0.5 truncate">
+                Requested by <strong className="text-ink">{focusedTicket.requestor}</strong> &bull; {focusedTicket.department} ({focusedTicket.companyCode}) &bull; {focusedTicket.locationCode}
+              </p>
+            </div>
+          </div>
+
           <div
-            className={`inline-flex items-center bg-canvas p-1 rounded-xl border border-line ${
+            className={`inline-flex items-center bg-canvas p-1 rounded-xl border border-line shrink-0 ${
               focusedTicket.status === 'RESL' || (focusedTicket.status as string) === 'PVER' || !isOwner
                 ? 'opacity-80'
                 : ''
@@ -629,126 +915,6 @@ export const ITWorkbenchBoardView: React.FC = () => {
                 </button>
               );
             })}
-          </div>
-
-          {!hasValidationBanner && (
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              className="px-3 py-1.5 rounded-xl bg-canvas hover:bg-orange-50 text-ink border border-line text-xs font-semibold inline-flex items-center gap-1.5 transition-colors press-fx"
-              title="Copy employee confirmation link"
-            >
-              {copiedLink ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 text-orange-500" />
-                  <span>Copy Link</span>
-                </>
-              )}
-            </button>
-          )}
-
-          {focusedTicket.status === 'CLSD' ||
-          focusedTicket.status === 'RESL' ||
-          (focusedTicket.status as string) === 'PVER' ? null : focusedTicket.status === 'OPEN' ? (
-            <button
-              type="button"
-              onClick={async () => {
-                await claimTicketApi(focusedTicket.id);
-              }}
-              className="px-4 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors press-fx"
-            >
-              <UserCheck className="w-4 h-4" />
-              <span>Claim & Start Repair</span>
-            </button>
-          ) : isOwner ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {focusedTicket.status === 'PROG' && (
-                <button
-                  type="button"
-                  data-testid="workbench-pause-toggle"
-                  disabled={isTogglingPause}
-                  onClick={async () => {
-                    if (isTogglingPause) return;
-                    setIsTogglingPause(true);
-                    try {
-                      if (focusedTicket.isPaused) {
-                        await resumeTicketWorkApi(focusedTicket.id);
-                      } else {
-                        await pauseTicketWorkApi(focusedTicket.id);
-                      }
-                    } finally {
-                      setIsTogglingPause(false);
-                    }
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors press-fx disabled:opacity-50 ${
-                    focusedTicket.isPaused
-                      ? 'bg-emerald-600 hover:bg-emerald-700'
-                      : 'bg-amber-600 hover:bg-amber-700'
-                  }`}
-                >
-                  {focusedTicket.isPaused ? (
-                    <>
-                      <Play className="w-3.5 h-3.5" />
-                      <span>{isTogglingPause ? 'Resuming...' : 'Resume Work'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Pause className="w-3.5 h-3.5" />
-                      <span>{isTogglingPause ? 'Pausing...' : 'Pause Work'}</span>
-                    </>
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={async () => {
-                  await updateTicketStatusApi(focusedTicket.id, 'RESL', focusedTicket.mode);
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors press-fx"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Mark Repair Resolved</span>
-              </button>
-            </div>
-          ) : (
-            <div className="px-3 py-1.5 rounded-xl bg-canvas border border-line text-ink-subtle text-xs font-semibold inline-flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-ink-faint" />
-              <span>Assigned to {focusedTicket.workedBy || 'another technician'}</span>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setSelectedTicketId(focusedTicket.id)}
-            className="w-8 h-8 rounded-xl bg-canvas hover:bg-orange-500 text-ink hover:text-white border border-line flex items-center justify-center transition-colors press-fx"
-            title="Open 15-Column Job Log Side Drawer"
-            aria-label="Open 15-Column Job Log Side Drawer"
-          >
-            <ArrowUpRight className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Banners & Canonical 4-Column Metadata Card */}
-      <div className="bg-surface border border-line rounded-2xl p-4 shadow-card space-y-3.5 animate-card-in stagger-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-2xs">
-              <Wrench className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-bold text-ink">
-                {focusedTicket.task} — {focusedTicket.location}
-              </h2>
-              <p className="text-xs text-ink-subtle">
-                Requested by <strong className="text-ink">{focusedTicket.requestor}</strong> ({focusedTicket.department})
-              </p>
-            </div>
           </div>
         </div>
 
@@ -838,8 +1004,8 @@ export const ITWorkbenchBoardView: React.FC = () => {
           </div>
         )}
 
-        {/* 4-Column Canonical Metadata Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Compact 2-Column Task & Timing Strip */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {isOwner ? (
             <DiagnosedTaskSelector
               ticketId={focusedTicket.id}
@@ -861,97 +1027,28 @@ export const ITWorkbenchBoardView: React.FC = () => {
           )}
 
           <div className="px-3.5 py-2 rounded-xl bg-canvas border border-line flex items-center gap-2.5">
-            <MapPin className="w-4 h-4 text-orange-500 shrink-0" />
-            <div className="min-w-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint block">
-                Terminal &amp; Dept
-              </span>
-              <span className="text-xs font-bold text-ink truncate block">
-                {focusedTicket.location} ({focusedTicket.locationCode}) • {focusedTicket.department}
-              </span>
-            </div>
-          </div>
-
-          <div className="px-3.5 py-2 rounded-xl bg-canvas border border-line flex items-center gap-2.5">
-            <User className="w-4 h-4 text-orange-500 shrink-0" />
-            <div className="min-w-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint block">
-                Requested By
-              </span>
-              <span className="text-xs font-bold text-ink truncate block">
-                {focusedTicket.requestor} ({focusedTicket.companyCode})
-              </span>
-            </div>
-          </div>
-
-          <div className="px-3.5 py-2 rounded-xl bg-canvas border border-line flex items-center gap-2.5">
             <Clock className="w-4 h-4 text-orange-500 shrink-0" />
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint block">
-                Date &amp; Time Started
+                {repairStartedLabel ? 'Repair Started' : 'Accepted • Timing'}
               </span>
               <span className="text-xs font-mono font-bold text-orange-600 truncate block tabular-nums">
-                {focusedTicket.dateStarted} • {formatStandardTime(focusedTicket.timeStarted)}
+                {repairStartedLabel || (focusedTicket.status === 'OPEN' ? 'Not accepted' : 'Ready to start')}
               </span>
+              {acceptedLabel && (
+                <span className="text-[10px] text-ink-subtle truncate block tabular-nums">
+                  Accepted: {acceptedLabel}
+                </span>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Dense 3-Column Bento Repair Workspace (Left Switcher | Center Diagnosis & SOP | Right Live Chat) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-        {/* LEFT COLUMN (3 cols): Quick Assigned Bench Switcher */}
-        <div className="xl:col-span-3 flex flex-col">
-          <div className="bg-surface border border-line rounded-2xl p-4 shadow-card flex-1 flex flex-col space-y-3 animate-card-in stagger-3">
-            <div className="flex items-center justify-between pb-2 border-b border-line-subtle">
-              <div className="flex items-center gap-2">
-                <span className="w-1 h-4 rounded-full bg-orange-500" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-ink">
-                  Assigned Bench ({progTickets.length})
-                </h3>
-              </div>
-            </div>
-
-            <div className="space-y-2 overflow-y-auto max-h-[540px] pr-0.5">
-              {progTickets.map((t) => {
-                const isSelected = t.id === focusedTicket.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setActiveWorkbenchTicketId(t.id)}
-                    className={`w-full text-left p-3 rounded-xl border transition-all duration-150 space-y-1.5 press-fx ${
-                      isSelected
-                        ? 'bg-orange-50/70 dark:bg-orange-950/30 border-orange-400 shadow-2xs'
-                        : 'bg-canvas/70 hover:bg-surface border-line hover:border-orange-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span
-                        className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${
-                          isSelected
-                            ? 'bg-orange-500 text-white border-orange-500'
-                            : 'bg-surface text-ink border-line'
-                        }`}
-                      >
-                        {t.ticketCode}
-                      </span>
-                      <StatusBadge status={t.status} size="sm" />
-                    </div>
-                    <p className="text-xs font-bold text-ink line-clamp-1">{t.task}</p>
-                    <div className="flex items-center justify-between text-[10px] text-ink-subtle">
-                      <span className="truncate">{t.locationCode || t.location}</span>
-                      <span className="font-mono tabular-nums">{formatStandardTime(t.timeStarted)}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* CENTER COLUMN (5 cols): Original Report, Technician Notes & SOP Checklist */}
-        <div className="xl:col-span-5 space-y-4">
+      {/* Focused 2-Column Bento Repair Workspace (Center Report, Notes & SOP | Right Live Chat) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch relative z-10">
+        {/* CENTER COLUMN (7 cols): Original Report, Technician Notes & SOP Checklist */}
+        <div className="xl:col-span-7 space-y-4">
           {/* Original Employee Report & Context */}
           <div className="bg-surface border border-line rounded-2xl p-4 shadow-card space-y-2.5 animate-card-in stagger-3">
             <div className="flex items-center justify-between">
@@ -1054,8 +1151,8 @@ export const ITWorkbenchBoardView: React.FC = () => {
           />
         </div>
 
-        {/* RIGHT COLUMN (4 cols): Two-Way Live Chat with Employee */}
-        <div className="xl:col-span-4 flex flex-col">
+        {/* RIGHT COLUMN (5 cols): Two-Way Live Chat with Employee */}
+        <div className="xl:col-span-5 flex flex-col">
           <div className="bg-surface border border-line rounded-2xl p-4 shadow-card flex-1 flex flex-col justify-between gap-3 animate-card-in stagger-4">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-line-subtle">
               <div className="flex items-center gap-2 min-w-0">

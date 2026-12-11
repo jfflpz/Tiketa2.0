@@ -170,6 +170,9 @@ class Ticket(Base, TimestampMixin):
     paused_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    repair_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     active_labor_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     elapsed_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     auto_close_at: Mapped[datetime | None] = mapped_column(
@@ -451,4 +454,39 @@ class TaskCategoryEvent(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
+    )
+
+
+class TechnicianSchedule(Base, TimestampMixin):
+    __tablename__ = "technician_schedules"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('scheduled', 'completed', 'cancelled')",
+            name="ck_technician_schedules_status",
+        ),
+        Index("ix_technician_schedules_date_status", "scheduled_date", "status"),
+        Index("ix_technician_schedules_tech_date", "technician_id", "scheduled_date"),
+        Index("ix_technician_schedules_ticket_id", "ticket_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    technician_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("locations.id", ondelete="CASCADE"), nullable=False
+    )
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tickets.id", ondelete="SET NULL"), nullable=True
+    )
+    scheduled_date: Mapped[date] = mapped_column(Date, nullable=False)
+    visit_type: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="Branch Visit", server_default="Branch Visit"
+    )
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="scheduled", server_default="scheduled"
+    )
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

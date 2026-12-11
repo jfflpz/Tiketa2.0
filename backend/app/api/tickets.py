@@ -10,7 +10,7 @@ from uuid import UUID
 import jwt
 from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFile
 from pydantic import TypeAdapter
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.deps import DB, CurrentUser, SupervisorOrAdmin, validated_user
@@ -39,6 +39,7 @@ from app.models import (
     TicketDelegation,
     TicketEvent,
     TicketTechnician,
+    TicketWorkInterval,
     User,
 )
 from app.schemas import (
@@ -268,6 +269,7 @@ async def my_tickets(request: Request, db: DB):
             .where(
                 or_(
                     Ticket.employee_id == emp.id,
+                    Ticket.reporter_employee_id == emp.id,
                     Ticket.id.in_(delegated_ticket_ids),
                 )
             )
@@ -457,6 +459,12 @@ async def verify_access(
             )
         else:
             can_close = False
+            if (
+                ticket.reporter_employee_id
+                and matched_emp.id == ticket.reporter_employee_id
+                and ticket.employee_id != matched_emp.id
+            ):
+                can_reopen = False
             token_scope = "ticket_conversation"
 
     if not is_authorized:
@@ -930,6 +938,10 @@ async def detail(ticket_id: UUID, db: DB, user: CurrentUser):
     if tech_name:
         v["technician_name"] = tech_name
 
+    v["closed_at"] = row.user_confirmed_at or (
+        (row.updated_at or row.auto_close_at) if row.status == "CLSD" else None
+    )
+
     return (await enrich_ticket_views(db, [v]))[0]
 
 
@@ -990,6 +1002,50 @@ async def claim_ticket(ticket_id: UUID, db: DB, user: CurrentUser):
     res["technician_name"] = user.full_name
 
     return (await enrich_ticket_views(db, [res]))[0]
+
+
+@router.post("/{ticket_id}/start-repair", response_model=TicketOut)
+async def start_repair_ticket(
+    ticket_id: UUID,
+    db: DB,
+    user: CurrentUser,
+):
+    row = await get_ticket(db, ticket_id, lock=True)
+    enforce_ticket_mutation_scope(row, user)
+    if row.status != "PROG":
+        raise HTTPException(
+            409, "Only in-progress (PROG) tickets can start a repair timer"
+        )
+
+    if row.repair_started_at is not None:
+        return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
+
+    start_time = now()
+    await db.execute(
+        delete(TicketWorkInterval).where(TicketWorkInterval.ticket_id == row.id)
+    )
+    row.repair_started_at = start_time
+    row.started_at = start_time
+    row.date_started = local(start_time).date()
+    row.is_paused = False
+    row.paused_at = None
+    row.active_labor_seconds = 0
+    row.updated_at = start_time
+
+    await open_work_interval(db, row.id, row.assigned_tech_id or user.id, start_time)
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="repair_started",
+        actor_id=user.id,
+        actor_name=user.full_name,
+        actor_role=user.role,
+        changes={"repair_started_at": {"from": None, "to": start_time.isoformat()}},
+        at=start_time,
+    )
+    await db.commit()
+    await invalidate_queue_version()
+    return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
 
 
 @router.post("/{ticket_id}/pause", response_model=TicketOut)

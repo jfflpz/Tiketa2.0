@@ -332,6 +332,12 @@ export const EmployeeTicketScreen: React.FC = () => {
                 onToggleReportingOnBehalf={intake.setIsReportingOnBehalf}
                 actualRequesterEmployeeId={intake.actualRequesterEmployeeId}
                 onActualRequesterEmployeeIdChange={intake.setActualRequesterEmployeeId}
+                coworkerProfile={intake.coworkerProfile}
+                isCheckingCoworker={intake.isCheckingCoworker}
+                coworkerError={intake.coworkerError}
+                onPreviewCoworker={() => {
+                  void intake.handlePreviewCoworker();
+                }}
                 isSubmitting={intake.isSubmitting}
                 onSubmit={intake.handleSubmit}
                 onGoToTrack={() => {

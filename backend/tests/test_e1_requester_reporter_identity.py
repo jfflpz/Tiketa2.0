@@ -66,9 +66,31 @@ async def test_e1_same_name_nonemployees_focal_reporting_and_legacy_history(
     assert r2.status_code == 201
     assert r1.json()["id"] != r2.json()["id"]
 
-    # 3. Focal-person public report for another employee credits actual requester, records reporter
+    # 3. Focal-person coworker preview & public report for another employee credits actual requester, records reporter
     session_id = "e1-kiosk-session"
     match_token = issue_match_token("1042", session_id)
+
+    bad_preview = await client.post(
+        "/api/v1/employees/preview-coworker",
+        json={"employee_id": "2099", "match_token": "invalid-token-12345"},
+        headers={"X-Kiosk-Session-ID": session_id},
+    )
+    assert bad_preview.status_code == 403
+
+    preview = await client.post(
+        "/api/v1/employees/preview-coworker",
+        json={"employee_id": "2099", "match_token": match_token},
+        headers={"X-Kiosk-Session-ID": session_id},
+    )
+    assert preview.status_code == 200, preview.text
+    p_data = preview.json()
+    assert p_data["found"] is True
+    assert p_data["employee_id"] == "2099"
+    assert p_data["employee"]["full_name"] == "Second Employee"
+    assert p_data["employee"]["company_name"]
+    assert p_data["employee"]["location_name"]
+    assert p_data["employee"]["department_name"]
+
     focal_sub = await client.post(
         "/api/v1/tickets/submit",
         json={
@@ -80,6 +102,28 @@ async def test_e1_same_name_nonemployees_focal_reporting_and_legacy_history(
         headers={"X-Kiosk-Session-ID": session_id},
     )
     assert focal_sub.status_code == 201, focal_sub.text
+    fs_json = focal_sub.json()
+
+    # Reporter sees on-behalf-of ticket in my-tickets with coworker as requester and can verify read-only track access
+    reporter_tickets = await client.get(
+        "/api/v1/tickets/my-tickets",
+        headers={"X-Match-Token": match_token, "X-Kiosk-Session-ID": session_id},
+    )
+    assert reporter_tickets.status_code == 200
+    my_entry = next((t for t in reporter_tickets.json() if t["id"] == fs_json["id"]), None)
+    assert my_entry is not None
+    assert my_entry["requester_name"] == "Second Employee"
+    assert my_entry["reporter_name"] == emp.full_name
+    assert my_entry["employee_id_number"] == "2099"
+
+    reporter_verify = await client.post(
+        f"/api/v1/tickets/{fs_json['ticket_code']}/verify-access",
+        json={"match_token": match_token},
+        headers={"X-Kiosk-Session-ID": session_id},
+    )
+    assert reporter_verify.status_code == 200
+    assert reporter_verify.json()["can_close"] is False
+    assert reporter_verify.json()["can_reopen"] is False
 
     focal_detail = (
         await client.get(

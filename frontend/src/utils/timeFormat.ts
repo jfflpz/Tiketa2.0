@@ -44,3 +44,92 @@ export function formatStandardTime(timeStr?: unknown): string {
 
   return clean;
 }
+
+const MANILA_TZ = 'Asia/Manila';
+
+export function getManilaDateKey(createdAt?: string | null, dateStarted?: string | null): string {
+  if (createdAt) {
+    const dt = new Date(createdAt);
+    if (!Number.isNaN(dt.getTime())) {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: MANILA_TZ,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(dt);
+    }
+  }
+  if (dateStarted && /^\d{4}-\d{2}-\d{2}/.test(dateStarted.trim())) {
+    return dateStarted.trim().slice(0, 10);
+  }
+  return 'unknown';
+}
+
+export function formatManilaShortDate(dateKey: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return 'Earlier';
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: MANILA_TZ,
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+  }).format(dt);
+}
+
+export function getManilaDateHeadingMeta(dateKey: string): {
+  label: string;
+  tag: 'Today' | 'Yesterday' | null;
+} {
+  if (dateKey === 'unknown' || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+    return { label: 'Older Tickets', tag: null };
+  }
+  const nowMs = Date.now();
+  const fmtKey = (ms: number) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: MANILA_TZ,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(ms));
+
+  const todayKey = fmtKey(nowMs);
+  const yesterdayKey = fmtKey(nowMs - 86_400_000);
+  const tag = dateKey === todayKey ? 'Today' : dateKey === yesterdayKey ? 'Yesterday' : null;
+  return {
+    label: `Tickets created on ${formatManilaShortDate(dateKey)}`,
+    tag,
+  };
+}
+
+export function formatManilaCreatedTime(
+  createdAt?: string | null,
+  timeStarted?: string | null
+): string {
+  if (createdAt) {
+    const dt = new Date(createdAt);
+    if (!Number.isNaN(dt.getTime())) {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: MANILA_TZ,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }).format(dt);
+    }
+  }
+  return formatStandardTime(timeStarted);
+}
+
+export function formatManilaReceiptDateTime(
+  createdAt?: string | null,
+  dateStarted?: string | null,
+  timeStarted?: string | null
+): string {
+  const dateKey = getManilaDateKey(createdAt, dateStarted);
+  const datePart = dateKey !== 'unknown' ? formatManilaShortDate(dateKey) : '—';
+  const timePart = formatManilaCreatedTime(createdAt, timeStarted);
+  if (datePart === '—' && timePart === '—') return '—';
+  if (datePart === '—') return timePart;
+  if (timePart === '—') return datePart;
+  return `${datePart} • ${timePart}`;
+}

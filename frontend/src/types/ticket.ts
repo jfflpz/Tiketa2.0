@@ -138,6 +138,10 @@ export interface Ticket {
   validationRequestedAt?: string;
   isPaused?: boolean;
   pausedAt?: string;
+  claimedAt?: string;
+  repairStartedAt?: string;
+  activeLaborSeconds?: number;
+  currentIntervalStartedAt?: string;
   activeMinutes?: number;
   elapsedMinutes?: number;
   scheduledDate?: string | null;

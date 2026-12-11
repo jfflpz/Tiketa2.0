@@ -125,3 +125,51 @@ async def test_c2_resolve_while_paused_preserves_active_labor(client, accounts):
     assert body["is_paused"] is False
     assert body["active_labor_minutes"] == 15.0
     assert body["elapsed_minutes"] >= 29.9
+
+
+@pytest.mark.asyncio
+async def test_c2_start_repair_endpoint_and_non_owner_guard(client, accounts):
+    created = await client.post(
+        "/api/v1/tickets/quick-intake",
+        json={
+            "employee_id": "1042",
+            "task_code": "PRN-TS",
+            "description": "Start repair trigger test",
+        },
+        headers=accounts["tech"],
+    )
+    assert created.status_code == 201
+    ticket_id = created.json()["id"]
+
+    claimed = await client.patch(
+        f"/api/v1/tickets/{ticket_id}/claim", headers=accounts["tech"]
+    )
+    assert claimed.status_code == 200
+    assert claimed.json()["claimed_at"] is not None
+    assert claimed.json()["repair_started_at"] is None
+    original_claimed_at = claimed.json()["claimed_at"]
+
+    # Non-owner tech2 cannot start repair -> 403
+    forbidden = await client.post(
+        f"/api/v1/tickets/{ticket_id}/start-repair", headers=accounts["tech2"]
+    )
+    assert forbidden.status_code == 403
+
+    # Owner starts repair -> sets repair_started_at + active_labor_seconds=0 while preserving claimed_at
+    started = await client.post(
+        f"/api/v1/tickets/{ticket_id}/start-repair", headers=accounts["tech"]
+    )
+    assert started.status_code == 200, started.text
+    s_data = started.json()
+    assert s_data["claimed_at"] == original_claimed_at
+    assert s_data["repair_started_at"] is not None
+    assert s_data["current_interval_started_at"] is not None
+    assert s_data["active_labor_seconds"] == 0
+    assert s_data["is_paused"] is False
+
+    # Idempotent repeat call preserves repair_started_at
+    again = await client.post(
+        f"/api/v1/tickets/{ticket_id}/start-repair", headers=accounts["tech"]
+    )
+    assert again.status_code == 200
+    assert again.json()["repair_started_at"] == s_data["repair_started_at"]

@@ -215,7 +215,7 @@ export const DiagnosedTaskSelector: React.FC<DiagnosedTaskSelectorProps> = ({
         <div
           className={`absolute ${
             align === 'right' ? 'right-0' : 'left-0'
-          } top-full mt-1.5 w-[calc(100vw-2.5rem)] sm:w-96 max-w-sm bg-surface border border-line rounded-2xl shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150`}
+          } top-full mt-1.5 w-[calc(100vw-2.5rem)] sm:w-96 max-w-sm bg-surface border border-line rounded-2xl shadow-2xl z-[70] overflow-hidden animate-in fade-in zoom-in-95 duration-150`}
         >
           {/* Header & Search */}
           <div className="p-3 bg-canvas border-b border-line-subtle">

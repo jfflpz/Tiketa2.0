@@ -1582,6 +1582,464 @@
         "title": "Body_upload_my_photo_api_v1_users_me_photo_put",
         "type": "object"
       },
+      "BranchScheduleCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Id"
+          },
+          "company_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Id"
+          },
+          "create_ticket": {
+            "default": true,
+            "title": "Create Ticket",
+            "type": "boolean"
+          },
+          "department_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "minLength": 10,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "employee_id": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[0-9]{1,50}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Id"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "mode": {
+            "default": "SITE",
+            "enum": [
+              "REM",
+              "SITE"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "reporter_employee_id": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[0-9]{1,50}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reporter Employee Id"
+          },
+          "requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Id"
+          },
+          "requester_name": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Name"
+          },
+          "scheduled_date": {
+            "format": "date",
+            "title": "Scheduled Date",
+            "type": "string"
+          },
+          "subcategory_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory Code"
+          },
+          "task_code": {
+            "default": "PC-PMS",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Task Code",
+            "type": "string"
+          },
+          "technician_id": {
+            "format": "uuid",
+            "title": "Technician Id",
+            "type": "string"
+          },
+          "visit_type": {
+            "default": "Branch Visit",
+            "maxLength": 40,
+            "minLength": 2,
+            "title": "Visit Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "technician_id",
+          "location_id",
+          "scheduled_date"
+        ],
+        "title": "BranchScheduleCreate",
+        "type": "object"
+      },
+      "BranchScheduleOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Id"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "location_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Name"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "REM",
+                  "SITE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "scheduled_date": {
+            "format": "date",
+            "title": "Scheduled Date",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "scheduled",
+              "completed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Code"
+          },
+          "task_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Name"
+          },
+          "technician_availability_status": {
+            "default": "available",
+            "enum": [
+              "available",
+              "busy",
+              "on_leave",
+              "off_duty"
+            ],
+            "title": "Technician Availability Status",
+            "type": "string"
+          },
+          "technician_avatar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technician Avatar"
+          },
+          "technician_id": {
+            "format": "uuid",
+            "title": "Technician Id",
+            "type": "string"
+          },
+          "technician_name": {
+            "title": "Technician Name",
+            "type": "string"
+          },
+          "technician_staff_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technician Staff Title"
+          },
+          "ticket_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Code"
+          },
+          "ticket_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Id"
+          },
+          "visit_type": {
+            "title": "Visit Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "technician_id",
+          "technician_name",
+          "location_id",
+          "scheduled_date",
+          "visit_type",
+          "status",
+          "created_at"
+        ],
+        "title": "BranchScheduleOut",
+        "type": "object"
+      },
+      "BranchScheduleUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "location_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "scheduled_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled Date"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "scheduled",
+                  "completed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "technician_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technician Id"
+          },
+          "visit_type": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Type"
+          }
+        },
+        "title": "BranchScheduleUpdate",
+        "type": "object"
+      },
       "CalendarAssignmentOut": {
         "properties": {
           "assignee_availability_status": {
@@ -1594,6 +2052,17 @@
             ],
             "title": "Assignee Availability Status",
             "type": "string"
+          },
+          "assignee_avatar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee Avatar"
           },
           "assignee_id": {
             "format": "uuid",
@@ -1615,6 +2084,63 @@
             ],
             "title": "Assignee Staff Title"
           },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "date_finished": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Finished"
+          },
+          "date_started": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Started"
+          },
+          "department_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Name"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
           "location_id": {
             "format": "uuid",
             "title": "Location Id",
@@ -1630,6 +2156,21 @@
               }
             ],
             "title": "Location Name"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "REM",
+                  "SITE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
           },
           "pending_proposed_date": {
             "anyOf": [
@@ -1655,6 +2196,34 @@
             ],
             "title": "Pending Reschedule Id"
           },
+          "requestor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requestor Name"
+          },
+          "resolved_risk": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Low",
+                  "Medium",
+                  "High",
+                  "Critical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Risk"
+          },
           "scheduled_date": {
             "anyOf": [
               {
@@ -1670,6 +2239,28 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "task_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Code"
+          },
+          "task_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Name"
           },
           "ticket_code": {
             "title": "Ticket Code",
@@ -1710,6 +2301,13 @@
             "format": "date",
             "title": "Date To",
             "type": "string"
+          },
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/BranchScheduleOut"
+            },
+            "title": "Schedules",
+            "type": "array"
           },
           "staff": {
             "items": {
@@ -2939,6 +3537,52 @@
           }
         },
         "title": "CompanyUpdate",
+        "type": "object"
+      },
+      "CoworkerPreviewInput": {
+        "additionalProperties": false,
+        "properties": {
+          "employee_id": {
+            "maxLength": 50,
+            "minLength": 1,
+            "pattern": "^[0-9]{1,50}$",
+            "title": "Employee Id",
+            "type": "string"
+          },
+          "match_token": {
+            "maxLength": 2048,
+            "minLength": 10,
+            "title": "Match Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "employee_id",
+          "match_token"
+        ],
+        "title": "CoworkerPreviewInput",
+        "type": "object"
+      },
+      "CoworkerPreviewOut": {
+        "properties": {
+          "employee": {
+            "$ref": "#/components/schemas/EmployeeScopeOut"
+          },
+          "employee_id": {
+            "title": "Employee Id",
+            "type": "string"
+          },
+          "found": {
+            "default": true,
+            "title": "Found",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "employee_id",
+          "employee"
+        ],
+        "title": "CoworkerPreviewOut",
         "type": "object"
       },
       "DelegationCreate": {
@@ -4983,6 +5627,17 @@
             ],
             "title": "Availability Updated By Name"
           },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
           "full_name": {
             "title": "Full Name",
             "type": "string"
@@ -5683,6 +6338,17 @@
             ],
             "title": "Active Labor Minutes"
           },
+          "active_labor_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Labor Seconds"
+          },
           "asset_id": {
             "anyOf": [
               {
@@ -5718,6 +6384,30 @@
               }
             ],
             "title": "Auto Close At"
+          },
+          "claimed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
           },
           "closure_reason": {
             "anyOf": [
@@ -5797,6 +6487,18 @@
               }
             ],
             "title": "Creator Id"
+          },
+          "current_interval_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Interval Started At"
           },
           "date_finished": {
             "anyOf": [
@@ -5936,6 +6638,18 @@
               }
             ],
             "title": "Paused At"
+          },
+          "repair_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repair Started At"
           },
           "reported_issue_code": {
             "anyOf": [
@@ -8747,6 +9461,154 @@
         ]
       }
     },
+    "/api/v1/calendar/schedules": {
+      "post": {
+        "operationId": "create_branch_schedule_api_v1_calendar_schedules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchScheduleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchScheduleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Branch Schedule",
+        "tags": [
+          "Calendar"
+        ]
+      }
+    },
+    "/api/v1/calendar/schedules/{schedule_id}": {
+      "delete": {
+        "operationId": "delete_branch_schedule_api_v1_calendar_schedules__schedule_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Schedule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Branch Schedule",
+        "tags": [
+          "Calendar"
+        ]
+      },
+      "patch": {
+        "operationId": "update_branch_schedule_api_v1_calendar_schedules__schedule_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Schedule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchScheduleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchScheduleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Branch Schedule",
+        "tags": [
+          "Calendar"
+        ]
+      }
+    },
     "/api/v1/categories": {
       "get": {
         "operationId": "list_categories_api_v1_categories_get",
@@ -9415,6 +10277,47 @@
           }
         },
         "summary": "Match Employee",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
+    "/api/v1/employees/preview-coworker": {
+      "post": {
+        "operationId": "preview_coworker_api_v1_employees_preview_coworker_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoworkerPreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoworkerPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Coworker",
         "tags": [
           "Directory"
         ]
@@ -13229,6 +14132,54 @@
           }
         ],
         "summary": "Update Service Record",
+        "tags": [
+          "Tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{ticket_id}/start-repair": {
+      "post": {
+        "operationId": "start_repair_ticket_api_v1_tickets__ticket_id__start_repair_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Repair Ticket",
         "tags": [
           "Tickets"
         ]

@@ -26,6 +26,9 @@ vi.mock('../src/api/client', async () => {
       getComments: vi.fn().mockResolvedValue([]),
       updateStatus: vi.fn().mockResolvedValue({}),
       updateServiceRecord: vi.fn().mockResolvedValue({}),
+      startRepair: vi.fn(),
+      pauseTicketWork: vi.fn(),
+      resumeTicketWork: vi.fn(),
       addComment: vi.fn().mockResolvedValue({
         id: 'c-new',
         ticket_id: 't-1',
@@ -337,5 +340,76 @@ describe('F-02: Ticket Details Unification & Work Controls Cleanup (s502)', () =
     // Reopen Ticket button and Copy Viber Link button are retained
     expect(screen.getByRole('button', { name: /Reopen Ticket/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Copy Viber Link/i })).toBeTruthy();
+  });
+
+  it('6. Focused Workbench hides Assigned Bench rail, starts repair timer via Start Repairing, and shows paused timer', async () => {
+    const startIso = new Date(Date.now() - 5000).toISOString();
+    const pausedIso = new Date(Date.now() - 4000).toISOString();
+    vi.mocked(ticketsApi.startRepair).mockResolvedValueOnce({
+      id: ticketA.id,
+      ticket_code: ticketA.ticketCode,
+      status: 'PROG',
+      created_at: ticketA.createdAt,
+      claimed_at: ticketA.createdAt,
+      repair_started_at: startIso,
+      current_interval_started_at: startIso,
+      active_labor_seconds: 0,
+      company_id: 'comp-1',
+      location_id: 'loc-1',
+      department_id: 'dept-1',
+      requester_name: ticketA.requestor,
+      task_code: ticketA.taskCode,
+      description: ticketA.description,
+      mode: ticketA.mode,
+      month: ticketA.month,
+      date_started: ticketA.dateStarted,
+      date_finished: null,
+      time_started: ticketA.timeStarted,
+      time_finished: null,
+      duration: null,
+      assigned_tech_id: ticketA.assigned_tech_id ?? null,
+      user_confirmed_at: null,
+      is_paused: false,
+      paused_at: null,
+    });
+
+    useAppStore.setState({
+      activeWorkbenchTicketId: ticketA.id,
+      tickets: [{ ...ticketA, claimedAt: ticketA.createdAt }, ticketB, ticketResolved],
+    });
+
+    render(<ITWorkbenchBoardView />);
+
+    // Left Assigned Bench rail is removed in focused view
+    expect(screen.queryByText(/Assigned Bench \(/i)).toBeNull();
+
+    // Ready state before clicking Start Repairing
+    expect(screen.getByTestId('workbench-repair-timer').textContent).toContain('00:00:00');
+    const startBtn = screen.getByTestId('workbench-start-repair');
+    fireEvent.click(startBtn);
+
+    await waitFor(() => {
+      expect(ticketsApi.startRepair).toHaveBeenCalledWith(ticketA.id);
+      expect(screen.getByTestId('workbench-pause-toggle').textContent).toContain('Pause Work');
+    });
+
+    // Simulate paused state: both active timer and live paused timer are visible
+    useAppStore.setState({
+      tickets: [
+        {
+          ...ticketA,
+          repairStartedAt: new Date(Date.now() - 65000).toISOString(),
+          activeLaborSeconds: 61,
+          isPaused: true,
+          pausedAt: pausedIso,
+        },
+      ],
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('workbench-repair-timer').textContent).toContain('00:01:01');
+      expect(screen.getByTestId('workbench-paused-timer').textContent).toContain('Paused');
+      expect(screen.getByTestId('workbench-pause-toggle').textContent).toContain('Resume Work');
+    });
   });
 });
