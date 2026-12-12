@@ -4,7 +4,8 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import Integer, cast, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 
 from app.api.deps import DB, Admin, CurrentUser, require_permission, require_roles
 from app.core.cache import (
@@ -25,6 +26,7 @@ from app.models import (
     Requester,
     TaskCategory,
     Ticket,
+    TicketCounter,
     TicketTechnician,
     User,
     UserProfilePhoto,
@@ -94,15 +96,38 @@ async def match_employee(
     await rate_limit("match_ip:" + ip_hash, 60, 60)
     await check_session_cooldown(session_id, extra_buckets=extra_buckets)
 
-    employee = await db.scalar(
-        select(Employee).where(
-            Employee.employee_id == clean_id,
-            func.lower(Employee.email) == clean_email,
-            Employee.is_active.is_(True),
-        )
-    )
+    norm_id = clean_id.upper()
+    matched_subject: str | None = None
+    matched_record: Employee | Requester | None = None
 
-    if not employee:
+    if norm_id.isdigit():
+        emp = await db.scalar(
+            select(Employee).where(
+                Employee.employee_id == norm_id,
+                Employee.email.is_not(None),
+                func.lower(Employee.email) == clean_email,
+                Employee.is_active.is_(True),
+            )
+        )
+        if emp:
+            matched_record = emp
+            matched_subject = emp.employee_id
+    else:
+        req = await db.scalar(
+            select(Requester).where(
+                Requester.requester_type == "nonemployee",
+                Requester.external_ref.is_not(None),
+                func.upper(Requester.external_ref) == norm_id,
+                Requester.email.is_not(None),
+                func.lower(Requester.email) == clean_email,
+                Requester.is_active.is_(True),
+            )
+        )
+        if req and req.external_ref:
+            matched_record = req
+            matched_subject = req.external_ref.upper()
+
+    if not matched_record or not matched_subject:
         await record_matching_attempt(
             session_id, is_mismatch=True, extra_buckets=extra_buckets
         )
@@ -114,17 +139,17 @@ async def match_employee(
         session_id, is_mismatch=False, extra_buckets=extra_buckets
     )
 
-    company = await db.get(Company, employee.company_id)
-    location = await db.get(Location, employee.location_id)
-    department = await db.get(Department, employee.department_id)
+    company = await db.get(Company, matched_record.company_id)
+    location = await db.get(Location, matched_record.location_id)
+    department = await db.get(Department, matched_record.department_id)
 
-    token = issue_match_token(employee.employee_id, session_id)
+    token = issue_match_token(matched_subject, session_id)
 
     return EmployeeMatchOut(
         matched=True,
         match_token=token,
         employee=EmployeeScopeOut(
-            full_name=employee.full_name,
+            full_name=matched_record.full_name,
             company_name=company.name if company else "",
             location_name=location.name if location else "",
             department_name=department.name if department else "",
@@ -590,7 +615,7 @@ async def employees(
 async def create_employee(body: EmployeeInput, db: DB, admin: Admin):
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
     row = Employee(**body.model_dump())
-    row.email = str(row.email).lower()
+    row.email = str(row.email).strip().lower() if row.email else None
     db.add(row)
     await db.commit()
     return await employee_view(db, row)
@@ -604,7 +629,17 @@ async def update_employee(employee_id: UUID, body: EmployeeInput, db: DB, admin:
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
     for key, value in body.model_dump().items():
         setattr(row, key, value)
-    row.email = str(row.email).lower()
+    row.email = str(row.email).strip().lower() if row.email else None
+    linked_req = await db.scalar(
+        select(Requester).where(Requester.employee_record_id == row.id)
+    )
+    if linked_req:
+        linked_req.full_name = row.full_name
+        linked_req.email = row.email
+        linked_req.company_id = row.company_id
+        linked_req.location_id = row.location_id
+        linked_req.department_id = row.department_id
+        linked_req.is_active = row.is_active
     await db.commit()
     return await employee_view(db, row)
 
@@ -890,6 +925,25 @@ async def update_company(company_id: UUID, body: CompanyUpdate, db: DB, admin: A
     return comp
 
 
+async def _next_nonemployee_ref(db: DB) -> str:
+    await db.execute(
+        insert(TicketCounter)
+        .values(month="NE", value=0)
+        .on_conflict_do_nothing(index_elements=[TicketCounter.month])
+    )
+    counter = await db.scalar(
+        select(TicketCounter).where(TicketCounter.month == "NE").with_for_update()
+    )
+    highest = await db.scalar(
+        select(
+            func.max(cast(func.substring(Requester.external_ref, 4), Integer))
+        ).where(Requester.external_ref.op("~")("^NE-[0-9]{4,}$"))
+    )
+    counter.value = max(counter.value, highest or 0) + 1
+    await db.flush()
+    return f"NE-{counter.value:04d}"
+
+
 @router.post("/requesters/nonemployees", status_code=201, response_model=RequesterOut)
 async def register_nonemployee_requester(
     body: NonEmployeeRequesterCreate,
@@ -897,11 +951,20 @@ async def register_nonemployee_requester(
     user: Annotated[User, Depends(require_roles("it", "admin", "supervisor"))],
 ):
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
+    ext_ref = (
+        body.external_ref.strip()
+        if body.external_ref and body.external_ref.strip()
+        else None
+    )
+    if ext_ref is None:
+        ext_ref = await _next_nonemployee_ref(db)
+    elif ext_ref.upper().startswith("NE-"):
+        ext_ref = ext_ref.upper()
     req = Requester(
         requester_type="nonemployee",
         full_name=body.full_name.strip(),
         email=str(body.email).strip().lower() if body.email else None,
-        external_ref=body.external_ref.strip() if body.external_ref else None,
+        external_ref=ext_ref,
         company_id=body.company_id,
         location_id=body.location_id,
         department_id=body.department_id,
@@ -932,6 +995,7 @@ async def list_requesters(
             or_(
                 func.lower(Requester.full_name).like(clean_q),
                 func.lower(Requester.email).like(clean_q),
+                func.lower(Requester.external_ref).like(clean_q),
             )
         )
     return (

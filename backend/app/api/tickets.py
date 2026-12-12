@@ -32,6 +32,7 @@ from app.models import (
     Employee,
     Location,
     LocationDepartment,
+    Requester,
     TaskCategory,
     Ticket,
     TicketAttachment,
@@ -286,37 +287,54 @@ async def my_tickets(request: Request, db: DB):
             401, "Verified employee credentials required to view My Tickets"
         )
 
-    emp = await db.scalar(
-        select(Employee).where(
-            Employee.employee_id == target_emp_id,
-            Employee.is_active.is_(True),
+    clean_ident = target_emp_id.strip()
+    if clean_ident.isdigit():
+        emp = await db.scalar(
+            select(Employee).where(
+                Employee.employee_id == clean_ident,
+                Employee.is_active.is_(True),
+            )
         )
-    )
-
-    if not emp:
-        return []
-
-    current_time = now()
-    delegated_ticket_ids = select(TicketDelegation.ticket_id).where(
-        TicketDelegation.delegate_employee_id == emp.id,
-        TicketDelegation.can_track.is_(True),
-        TicketDelegation.revoked_at.is_(None),
-        or_(
-            TicketDelegation.expires_at.is_(None),
-            TicketDelegation.expires_at > current_time,
-        ),
-    )
+        if not emp:
+            return []
+        linked_req = await db.scalar(
+            select(Requester).where(Requester.employee_record_id == emp.id)
+        )
+        current_time = now()
+        delegated_ticket_ids = select(TicketDelegation.ticket_id).where(
+            TicketDelegation.delegate_employee_id == emp.id,
+            TicketDelegation.can_track.is_(True),
+            TicketDelegation.revoked_at.is_(None),
+            or_(
+                TicketDelegation.expires_at.is_(None),
+                TicketDelegation.expires_at > current_time,
+            ),
+        )
+        owner_filters = [
+            Ticket.employee_id == emp.id,
+            Ticket.reporter_employee_id == emp.id,
+            Ticket.id.in_(delegated_ticket_ids),
+        ]
+        if linked_req:
+            owner_filters.append(Ticket.requester_id == linked_req.id)
+        where_clause = or_(*owner_filters)
+    else:
+        nonemp_req = await db.scalar(
+            select(Requester).where(
+                Requester.requester_type == "nonemployee",
+                Requester.external_ref.is_not(None),
+                func.upper(Requester.external_ref) == clean_ident.upper(),
+                Requester.is_active.is_(True),
+            )
+        )
+        if not nonemp_req:
+            return []
+        where_clause = Ticket.requester_id == nonemp_req.id
 
     ticket_rows = (
         await db.scalars(
             select(Ticket)
-            .where(
-                or_(
-                    Ticket.employee_id == emp.id,
-                    Ticket.reporter_employee_id == emp.id,
-                    Ticket.id.in_(delegated_ticket_ids),
-                )
-            )
+            .where(where_clause)
             .order_by(Ticket.created_at.desc(), Ticket.id.desc())
             .limit(100)
         )
@@ -393,11 +411,22 @@ async def verify_access(
         raise HTTPException(404, "Ticket not found")
 
     linked_emp = None
+    linked_req = None
 
     if ticket.employee_id:
         linked_emp = await db.get(Employee, ticket.employee_id)
+    if ticket.requester_id:
+        linked_req = await db.get(Requester, ticket.requester_id)
 
-    linked_emp_num = linked_emp.employee_id if linked_emp else None
+    linked_emp_num = (
+        linked_emp.employee_id
+        if linked_emp
+        else (
+            linked_req.external_ref
+            if linked_req and linked_req.requester_type == "nonemployee"
+            else None
+        )
+    )
 
     staff_user, emp_claims = await get_requester_identity(request, db)
 
@@ -440,14 +469,26 @@ async def verify_access(
             raise HTTPException(400, "Invalid or expired closure verification token")
 
         if body.employee_id:
-            if not linked_emp or linked_emp.employee_id != body.employee_id.strip():
+            clean_body_id = body.employee_id.strip().upper()
+            matches_emp = bool(linked_emp and linked_emp.employee_id == clean_body_id)
+            matches_req = bool(
+                linked_req
+                and linked_req.requester_type == "nonemployee"
+                and linked_req.external_ref
+                and linked_req.external_ref.upper() == clean_body_id
+            )
+            if not (matches_emp or matches_req):
                 raise HTTPException(
                     403,
                     "Registered Email & Employee ID does not match the ticket requester",
                 )
 
         if body.email:
-            expected_email = linked_emp.email if linked_emp else None
+            expected_email = (
+                linked_emp.email
+                if linked_emp and linked_emp.email
+                else (linked_req.email if linked_req and linked_req.email else None)
+            )
             if not expected_email and ticket.requester_contact_enc:
                 try:
                     expected_email = decrypt(ticket.requester_contact_enc)
@@ -490,7 +531,9 @@ async def verify_access(
             db, ticket, matched_emp_num, action="track"
         )
         is_authorized = True
-        token_emp_num = matched_emp.employee_id
+        token_emp_num = (
+            matched_emp.employee_id if matched_emp else matched_emp_num.strip().upper()
+        )
         if delegation:
             delegation_id_str = str(delegation.id)
             can_close = bool(delegation.can_confirm and ticket.status == "RESL")
@@ -504,7 +547,8 @@ async def verify_access(
         else:
             can_close = False
             if (
-                ticket.reporter_employee_id
+                matched_emp
+                and ticket.reporter_employee_id
                 and matched_emp.id == ticket.reporter_employee_id
                 and ticket.employee_id != matched_emp.id
             ):

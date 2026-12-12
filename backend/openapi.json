@@ -3879,10 +3879,17 @@
             "type": "string"
           },
           "email": {
-            "format": "email",
-            "maxLength": 150,
-            "title": "Email",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "email",
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
           },
           "employee_id": {
             "maxLength": 50,
@@ -3911,7 +3918,6 @@
         "required": [
           "employee_id",
           "full_name",
-          "email",
           "company_id",
           "location_id",
           "department_id"
@@ -3931,7 +3937,7 @@
           "employee_id": {
             "maxLength": 50,
             "minLength": 1,
-            "pattern": "^[0-9]{1,50}$",
+            "pattern": "^([0-9]{1,50}|[Nn][Ee]-[0-9]{4,})$",
             "title": "Employee Id",
             "type": "string"
           }
