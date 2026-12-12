@@ -163,6 +163,9 @@ class Ticket(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
     user_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     historical_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     is_paused: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
