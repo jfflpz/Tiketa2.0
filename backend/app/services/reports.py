@@ -204,10 +204,15 @@ def build_report(name, rows, now):
                 )
             )
     elif name == "staff-productivity":
-        for (tech_id, tech), items in groups(
-            [row for row in rows if row.assigned_tech_id],
-            ["assigned_tech_id", "technician"],
-        ):
+        by_tech = defaultdict(list)
+        for row in rows:
+            members = getattr(row, "collaborators", None) or (
+                [(row.assigned_tech_id, row.technician)] if row.assigned_tech_id else []
+            )
+            for pair in dict.fromkeys(members):
+                if pair[0]:
+                    by_tech[pair].append(row)
+        for (tech_id, tech), items in by_tech.items():
             done = completed(items)
             result.append(
                 dict(

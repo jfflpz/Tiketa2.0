@@ -275,6 +275,7 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     status: TicketStatus;
     assigned_tech_id: string | null;
     technician_name?: string | null;
+    collaborator_ids?: string[];
     user_confirmed_at: string | null;
     is_paused?: boolean;
     paused_at?: string | null;

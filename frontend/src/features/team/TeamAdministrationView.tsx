@@ -145,12 +145,13 @@ export const TeamAdministrationView: React.FC = () => {
   // Combine authoritative server metrics with reactive client ticket mutations
   const itStaffWithLiveMetrics = useMemo(() => {
     return filteredITStaff.map((m) => {
-      const userTickets = tickets.filter(
-        (t) =>
-          t.assigned_tech_id === m.id ||
-          t.workedById === m.id ||
-          (t.workedBy && t.workedBy.toLowerCase() === m.name.toLowerCase())
-      );
+        const userTickets = tickets.filter(
+          (t) =>
+            t.assigned_tech_id === m.id ||
+            t.workedById === m.id ||
+            Boolean(t.collaborator_ids?.includes(m.id)) ||
+            (t.workedBy && t.workedBy.toLowerCase() === m.name.toLowerCase())
+        );
       const clientClosed = userTickets.filter(
         (t) => t.status === 'CLSD' || t.status === 'RESL'
       ).length;

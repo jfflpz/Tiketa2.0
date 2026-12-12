@@ -147,6 +147,7 @@ export const mapStaffTicket = (
     workedBy: row.technician_name ?? technicianName,
     workedById: row.assigned_tech_id ?? undefined,
     assigned_tech_id: row.assigned_tech_id ?? undefined,
+    collaborator_ids: row.collaborator_ids ?? undefined,
     priority: row.resolved_risk ?? task?.defaultPriority ?? 'Medium',
     createdAt: row.created_at,
     userConfirmedAt: row.user_confirmed_at ?? undefined,

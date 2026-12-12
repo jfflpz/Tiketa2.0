@@ -117,6 +117,7 @@ export interface Ticket {
   workedBy?: string; // 15. Worked by (Technician name)
   workedById?: string; // Assigned tech UUID
   assigned_tech_id?: string; // Backend direct assignee UUID
+  collaborator_ids?: string[];
 
   // Additional metadata, Closure Verification, Two-Way Chat & Editable Checklist
   priority: 'Low' | 'Medium' | 'High' | 'Critical';

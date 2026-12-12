@@ -75,13 +75,16 @@ export const ITOverviewDashboard: React.FC = () => {
   }, [fetchQueueApi, fetchKPIsApi]);
 
   // Personal KPI calculations for the logged-in IT Specialist (Strict UUID matching first)
-  const myTickets = useMemo(() => {
-    return tickets.filter(
-      (t) =>
-        (currentUser?.id && (t.assigned_tech_id === currentUser.id || t.workedById === currentUser.id)) ||
-        (techName && t.workedBy === techName)
-    );
-  }, [tickets, currentUser?.id, techName]);
+    const myTickets = useMemo(() => {
+      return tickets.filter(
+        (t) =>
+          (currentUser?.id &&
+            (t.assigned_tech_id === currentUser.id ||
+              t.workedById === currentUser.id ||
+              t.collaborator_ids?.includes(currentUser.id))) ||
+          (techName && t.workedBy === techName)
+      );
+    }, [tickets, currentUser?.id, techName]);
 
   const myActiveRepairs = myTickets.filter((t) => t.status === 'PROG');
   const myResolvedCount = myTickets.filter((t) => t.status === 'RESL' || t.status === 'CLSD').length;
