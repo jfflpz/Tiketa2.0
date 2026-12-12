@@ -1,10 +1,13 @@
 import asyncio
 
+import pandas as pd
 import pytest
 from sqlalchemy import select
 
 from app.db.session import AsyncSessionLocal
-from app.models import Employee
+from app.models import Employee, Requester, Ticket
+from scripts.seed_directory import import_directory
+from scripts.seed_historical_logs import import_file
 
 
 @pytest.mark.asyncio
@@ -193,3 +196,114 @@ async def test_ep3_r3_promote_nonemployee_preserves_history_and_switches_id(
     assert any(
         t["id"] == tid and t["employee_id_number"] == "4042" for t in mine.json()
     )
+
+
+@pytest.mark.asyncio
+async def test_ep3_r4_directory_import_and_conservative_historical_linking(
+    tmp_path, accounts
+):
+    dir_path = tmp_path / "directory.xlsx"
+    report_path = tmp_path / "dir_report.csv"
+    pd.DataFrame(
+        [
+            {
+                "Employee ID": "0071",
+                "Full Name": "Unique Driver",
+                "Email": "unique.driver@example.com",
+                "Company": "FS",
+                "Location": "PSY",
+                "Department": "CASH",
+            },
+            {
+                "Employee ID": "0072",
+                "Full Name": "Alex Duplicate",
+                "Email": "",
+                "Company": "FS",
+                "Location": "PSY",
+                "Department": "CASH",
+            },
+            {
+                "Employee ID": "0073",
+                "Full Name": "Alex Duplicate",
+                "Email": None,
+                "Company": "FS",
+                "Location": "PSY",
+                "Department": "CASH",
+            },
+        ]
+    ).to_excel(dir_path, index=False)
+
+    dry = await import_directory(dir_path, dry_run=True, report_out=report_path)
+    assert dry["would_insert"] == 3 and dry["missing_email"] == 2
+    assert report_path.exists()
+
+    live = await import_directory(dir_path, dry_run=False, report_out=report_path)
+    assert live["inserted"] == 3 and live["missing_email"] == 2
+
+    async with AsyncSessionLocal() as db:
+        emp_unique = await db.scalar(
+            select(Employee).where(Employee.employee_id == "0071")
+        )
+        assert (
+            emp_unique is not None and emp_unique.email == "unique.driver@example.com"
+        )
+        req_unique = await db.scalar(
+            select(Requester).where(Requester.employee_record_id == emp_unique.id)
+        )
+        assert req_unique is not None
+
+    # Historical job logs: unambiguous name links requester_id; ambiguous duplicate stays unlinked
+    logs_path = tmp_path / "logs.xlsx"
+    pd.DataFrame(
+        [
+            {
+                "Company": "FS",
+                "Mode": "REM",
+                "Dept": "CASH",
+                "Requestor": "Unique Driver",
+                "Task": "PRN-TS",
+                "Description": "Unambiguous historical ticket",
+                "Month": "Nov",
+                "Date started": "2026-11-01",
+                "Time Started": "09:00:00",
+                "Time Finished": "10:00:00",
+                "Duration": 1,
+                "Date finished": "2026-11-01",
+                "Status": "CLSD",
+                "Location": "PSY",
+                "Tech": "tech",
+            },
+            {
+                "Company": "FS",
+                "Mode": "REM",
+                "Dept": "CASH",
+                "Requestor": "Alex Duplicate",
+                "Task": "PRN-TS",
+                "Description": "Ambiguous historical ticket",
+                "Month": "Nov",
+                "Date started": "2026-11-02",
+                "Time Started": "09:00:00",
+                "Time Finished": "10:00:00",
+                "Duration": 1,
+                "Date finished": "2026-11-02",
+                "Status": "CLSD",
+                "Location": "PSY",
+                "Tech": "tech",
+            },
+        ]
+    ).to_excel(logs_path, index=False)
+
+    res = await import_file(logs_path)
+    assert res["inserted"] == 2 and res["errors"] == []
+
+    async with AsyncSessionLocal() as db:
+        t_unique = await db.scalar(
+            select(Ticket).where(Ticket.requester_name == "Unique Driver")
+        )
+        t_ambig = await db.scalar(
+            select(Ticket).where(Ticket.requester_name == "Alex Duplicate")
+        )
+        assert t_unique.requester_id == req_unique.id
+        assert t_unique.employee_id == emp_unique.id
+        assert t_ambig.requester_id is None
+        assert t_ambig.employee_id is None
