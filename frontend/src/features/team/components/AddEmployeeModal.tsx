@@ -95,8 +95,8 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
       return;
     }
 
-    if (!cleanEmail) {
-      setFormError('Email address is required.');
+    if (cleanEmail && !cleanEmail.includes('@')) {
+      setFormError('Please enter a valid email address or leave blank.');
       return;
     }
 
@@ -110,7 +110,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
       const success = await onSubmit({
         employee_id: cleanEmpId,
         full_name: cleanName,
-        email: cleanEmail,
+        email: cleanEmail || null,
         company_id: companyId,
         location_id: locationId,
         department_id: deptId,
@@ -216,18 +216,18 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
             />
           </div>
 
-          {/* Email Address */}
+          {/* Email Address (Optional for imported / unverified staff) */}
           <div>
             <label className="font-semibold text-zinc-700 block mb-1">
-              Email Address <span className="text-rose-500">*</span>
+              Email Address <span className="text-zinc-400 font-normal">(Optional)</span>
             </label>
             <input
               type="email"
-              required
-              placeholder="e.bautista@fivestarbus.com"
+              placeholder="e.bautista@fivestarbus.com (leave blank if missing)"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
+              className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+              focus:border-orange-500"
             />
           </div>
 

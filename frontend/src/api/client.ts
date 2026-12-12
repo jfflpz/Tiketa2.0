@@ -188,7 +188,7 @@ export interface EmployeeLookupResult {
     id: string;
     employee_id: string;
     full_name: string;
-    email: string;
+    email: string | null;
     company_id: string;
     company_name: string;
     location_id: string;
@@ -478,7 +478,7 @@ export interface AdminEmployeeItem {
   id: string;
   employee_id: string;
   full_name: string;
-  email: string;
+  email: string | null;
   company_id: string;
   company_name: string;
   location_id: string;
@@ -544,6 +544,7 @@ export const directoryApi = {
     listRequesters: async (params?: {
     q?: string;
     requester_type?: 'employee' | 'nonemployee';
+    missing_email?: boolean;
     offset?: number;
     limit?: number;
     }): Promise<RequesterItem[]> => {
@@ -1392,10 +1393,25 @@ export interface UserUpdateInput {
 export interface EmployeeCreateInput {
     employee_id: string;
     full_name: string;
-    email: string;
+    email?: string | null;
     company_id: string;
     location_id: string;
     department_id: string;
+}
+
+export interface PromoteRequesterInput {
+    employee_id: string;
+    full_name?: string | null;
+    email?: string | null;
+    company_id?: string | null;
+    location_id?: string | null;
+    department_id?: string | null;
+}
+
+export interface PromoteRequesterOut {
+    requester: RequesterItem;
+    employee_id_number: string;
+    backfilled_tickets: number;
 }
 
 export interface DictionaryItem {
@@ -1485,12 +1501,27 @@ export const adminApi = {
         const res = await apiClient.patch<{ username: string; next_eligible_at: string | null }>(`/admin/users/${userId}/username`, payload);
         return res.data;
     },
-    getEmployees: async (params?: { offset?: number; limit?: number }): Promise<EmployeeLookupResult[]> => {
+    getEmployees: async (params?: {
+        offset?: number;
+        limit?: number;
+        missing_email?: boolean;
+        q?: string;
+    }): Promise<EmployeeLookupResult[]> => {
         const res = await apiClient.get<EmployeeLookupResult[]>('/admin/employees', { params });
         return res.data;
     },
     createEmployee: async (payload: EmployeeCreateInput): Promise<EmployeeLookupResult> => {
         const res = await apiClient.post<EmployeeLookupResult>('/admin/employees', payload);
+        return res.data;
+    },
+    promoteRequester: async (
+        requesterId: string,
+        payload: PromoteRequesterInput
+    ): Promise<PromoteRequesterOut> => {
+        const res = await apiClient.post<PromoteRequesterOut>(
+            `/admin/requesters/${requesterId}/promote`,
+            payload
+        );
         return res.data;
     },
     getDictionaries: async (): Promise<DictionariesResponse> => {

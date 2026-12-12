@@ -4,6 +4,7 @@ import type { TeamMember, TeamRole, TeamMemberStatus, AvailabilityStatus, StaffA
 import type { EmployeeProfile, StaffRole } from '../../types';
 import {
   adminApi,
+  directoryApi,
   usersApi,
   accountRequestsApi,
   extractApiErrorMessage,
@@ -13,12 +14,16 @@ import {
   EmployeeCreateInput,
   DictionariesResponse,
   AdminEmployeeItem,
+  RequesterItem,
+  PromoteRequesterInput,
+  PromoteRequesterOut,
 } from '../../api/client';
 
 export interface TeamSlice {
   itTeamMembers: TeamMember[];
   staffAvailability: StaffAvailabilityItem[];
   verifiedEmployeesList: EmployeeProfile[];
+  nonEmployeesList: RequesterItem[];
   serverDictionaries: DictionariesResponse | null;
   isLoadingTeam: boolean;
   teamError: string | null;
@@ -56,6 +61,11 @@ export interface TeamSlice {
   deactivateITMemberApi: (id: string, name?: string) => Promise<boolean>;
 
   fetchEmployees: () => Promise<void>;
+  fetchNonEmployees: () => Promise<void>;
+  promoteRequesterApi: (
+    requesterId: string,
+    payload: PromoteRequesterInput
+  ) => Promise<PromoteRequesterOut | null>;
   createEmployeeApi: (payload: EmployeeCreateInput) => Promise<boolean>;
   updateEmployeeApi: (
     id: string,
@@ -169,6 +179,7 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
   itTeamMembers: [],
   staffAvailability: [],
   verifiedEmployeesList: [],
+  nonEmployeesList: [],
   serverDictionaries: null,
   isLoadingTeam: false,
   teamError: null,
@@ -445,12 +456,12 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
   fetchEmployees: async () => {
     try {
-      const employees = await adminApi.getEmployees({ offset: 0, limit: 100 });
+      const employees = await adminApi.getEmployees({ offset: 0, limit: 200 });
       const mapped: EmployeeProfile[] = employees.map((e) => ({
         id: e.id,
         employee_id: e.employee_id,
         full_name: e.full_name,
-        email: e.email,
+        email: e.email ?? null,
         company_id: e.company_id,
         company_name: e.company_name || 'Five Star Bus Co.',
         location_id: e.location_id,
@@ -462,6 +473,37 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       set({ verifiedEmployeesList: mapped });
     } catch (err: unknown) {
       console.warn('Could not load employees:', err);
+    }
+  },
+
+  fetchNonEmployees: async () => {
+    try {
+      const requesters = await directoryApi.listRequesters({
+        requester_type: 'nonemployee',
+        offset: 0,
+        limit: 200,
+      });
+      set({ nonEmployeesList: requesters });
+    } catch (err: unknown) {
+      console.warn('Could not load non-employee requesters:', err);
+    }
+  },
+
+  promoteRequesterApi: async (requesterId, payload) => {
+    try {
+      const result = await adminApi.promoteRequester(requesterId, payload);
+      await Promise.all([get().fetchNonEmployees(), get().fetchEmployees()]);
+      get().addToast(
+        'Requester Promoted',
+        `${result.requester.full_name} regularized as Employee ${result.employee_id_number}. ${result.backfilled_tickets} historical ticket(s)
+        linked.`,
+        'success'
+      );
+      return result;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to promote non-employee requester');
+      get().addToast('Promotion Failed', msg, 'warning');
+      return null;
     }
   },
 
