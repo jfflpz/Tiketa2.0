@@ -185,12 +185,14 @@ async def test_audit_3_4_5_7_service_record_status_reclass_reopen_and_delegated_
     ).json()["id"]
     await client.patch(f"/api/v1/tickets/{t_nonemp}/claim", headers=accounts["tech"])
 
-    resl_blocked = await client.patch(
+    resl_ok = await client.patch(
         f"/api/v1/tickets/{t_nonemp}/status",
         json={"status": "RESL", "mode": "REM"},
         headers=accounts["tech"],
     )
-    assert resl_blocked.status_code == 409
+    assert resl_ok.status_code == 200
+    assert resl_ok.json()["status"] == "RESL"
+    assert resl_ok.json()["notification_status"] == "skipped_no_email"
 
     await client.post(
         f"/api/v1/tickets/{t_nonemp}/delegations",
@@ -201,13 +203,6 @@ async def test_audit_3_4_5_7_service_record_status_reclass_reopen_and_delegated_
         },
         headers=accounts["tech"],
     )
-    resl_ok = await client.patch(
-        f"/api/v1/tickets/{t_nonemp}/status",
-        json={"status": "RESL", "mode": "REM"},
-        headers=accounts["tech"],
-    )
-    assert resl_ok.status_code == 200
-    assert resl_ok.json()["status"] == "RESL"
 
     match_res = await client.post(
         "/api/v1/employees/match",
