@@ -9,6 +9,7 @@ import {
   Wrench,
   Clock,
   CheckCircle2,
+  Link2,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { Ticket } from '../../types/ticket';
@@ -17,6 +18,7 @@ import { TicketQueueTable } from './components/TicketQueueTable';
 import { TicketQueueKanbanBoard } from './components/TicketQueueKanbanBoard';
 import { TicketResolveModal } from './components/TicketResolveModal';
 import { TicketAssignModal } from './components/TicketAssignModal';
+import { LinkTicketRequesterModal } from '../../components/tickets/LinkTicketRequesterModal';
 
 interface PendingAssignment {
   ticketId: string;
@@ -51,11 +53,16 @@ export const TicketListsView: React.FC = () => {
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [ticketToResolve, setTicketToResolve] = useState<Ticket | null>(null);
+  const [ticketToLink, setTicketToLink] = useState<Ticket | null>(null);
+  const [unlinkedOnly, setUnlinkedOnly] = useState(false);
   const [pendingAssignment, setPendingAssignment] = useState<PendingAssignment | null>(null);
 
   const currentTechName = currentUser?.name ?? 'Nathaniel D. Esguerra';
   const isAdmin = currentUser?.role === 'admin';
   const isReadOnlySupervisor = currentUser?.role === 'supervisor';
+  const canLinkRequester =
+    currentUser?.role === 'it' || currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
+  const unlinkedCount = tickets.filter((t) => !t.requesterId).length;
 
   // Counts for tabs and kanban columns
   const openTickets = tickets.filter((t) => t.status === 'OPEN');
@@ -73,6 +80,9 @@ export const TicketListsView: React.FC = () => {
   const myActiveCount = progTickets.filter(isMyActiveTicket).length;
 
   const matchesLocationAndSearch = (t: Ticket) => {
+    if (unlinkedOnly && t.requesterId) {
+      return false;
+    }
     if (locationFilter !== 'ALL' && t.locationCode !== locationFilter) {
       return false;
     }
@@ -259,6 +269,22 @@ export const TicketListsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          {canLinkRequester && (
+            <button
+              type="button"
+              onClick={() => setUnlinkedOnly((v) => !v)}
+              aria-pressed={unlinkedOnly}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors press-fx ${
+                unlinkedOnly
+                  ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                  : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>Unlinked Only ({unlinkedCount})</span>
+            </button>
+          )}
+
           {/* View Mode Switcher: Table vs 3-Col Kanban */}
           <div className="inline-flex items-center bg-surface p-1 rounded-xl border border-line shadow-2xs">
             <button
@@ -344,6 +370,7 @@ export const TicketListsView: React.FC = () => {
           }}
           onCopyVerification={handleCopyVerification}
           onAssignTicket={handleRequestAssign}
+          onLinkRequester={canLinkRequester ? (ticket) => setTicketToLink(ticket) : undefined}
         />
       ) : (
         /* VIEW 2: 3-COLUMN KANBAN BOARD */
@@ -378,6 +405,12 @@ export const TicketListsView: React.FC = () => {
         techName={pendingAssignment?.techName || ''}
         onConfirm={handleConfirmAssign}
         onCancel={() => setPendingAssignment(null)}
+      />
+
+      <LinkTicketRequesterModal
+        ticket={ticketToLink}
+        onClose={() => setTicketToLink(null)}
+        onLinked={() => fetchQueueApi()}
       />
     </div>
   );

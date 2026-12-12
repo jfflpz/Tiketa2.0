@@ -557,7 +557,62 @@ export const directoryApi = {
     const res = await apiClient.post<RequesterItem>('/requesters/nonemployees', payload);
     return res.data;
     },
+    getIncompleteSummary: async (): Promise<IncompleteSummaryOut> => {
+    const res = await apiClient.get<IncompleteSummaryOut>('/directory/incomplete-summary');
+    return res.data;
+    },
+    listIncompleteEmails: async (params?: {
+    kind?: 'all' | 'employee' | 'nonemployee';
+    q?: string;
+    offset?: number;
+    limit?: number;
+    }): Promise<IncompleteEmailRecordOut[]> => {
+    const res = await apiClient.get<IncompleteEmailRecordOut[]>('/directory/incomplete-emails', { params });
+    return res.data;
+    },
+    completeEmail: async (payload: CompleteEmailInput): Promise<IncompleteEmailRecordOut> => {
+    const res = await apiClient.patch<IncompleteEmailRecordOut>('/directory/complete-email', payload);
+    return res.data;
+    },
 };
+
+export interface IncompleteSummaryOut {
+    missing_email_employees: number;
+    missing_email_requesters: number;
+    unlinked_tickets: number;
+    unpromoted_nonemployees: number;
+}
+
+export interface IncompleteEmailRecordOut {
+    kind: 'employee' | 'nonemployee';
+    record_id: string;
+    identifier?: string | null;
+    full_name: string;
+    company_name: string;
+    location_name: string;
+    department_name: string;
+}
+
+export interface CompleteEmailInput {
+    kind: 'employee' | 'nonemployee';
+    record_id: string;
+    email: string;
+}
+
+export interface LinkTicketRequesterInput {
+    ticket_id: string;
+    target_kind: 'employee' | 'requester';
+    target_id: string;
+    batch_matching_scope?: boolean;
+}
+
+export interface LinkTicketRequesterOut {
+    linked_count: number;
+    ticket_ids: string[];
+    requester_id: string;
+    employee_id?: string | null;
+    requester_name: string;
+}
 
 export interface LocationDepartmentSummary {
     id: string;
@@ -623,6 +678,8 @@ export const ticketsApi = {
     location_id?: string;
     order?: 'asc' | 'desc';
     risk?: RiskLevel;
+    q?: string;
+    unlinked_only?: boolean;
     }) => {
     const res = await apiClient.get<StaffTicketResponse[]>('/tickets', { params });
     return res.data;
@@ -635,10 +692,18 @@ export const ticketsApi = {
     limit?: number;
     order?: 'asc' | 'desc';
     risk?: RiskLevel;
+    q?: string;
+    unlinked_only?: boolean;
     }) => {
     const res = await apiClient.get<StaffTicketResponse[]>('/tickets/history', {
     params: { status: 'ALL', ...params },
     });
+    return res.data;
+    },
+    linkRequester: async (
+    payload: LinkTicketRequesterInput
+    ): Promise<LinkTicketRequesterOut> => {
+    const res = await apiClient.post<LinkTicketRequesterOut>('/tickets/link-requester', payload);
     return res.data;
     },
     getTicket: async (ticketId: string): Promise<StaffTicketResponse> => {
