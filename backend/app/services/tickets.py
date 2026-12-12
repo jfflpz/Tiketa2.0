@@ -413,6 +413,7 @@ async def close_expired_resolved_tickets(
         row.closure_token_expires_at = None
         row.auto_close_at = None
         row.closure_reason = "auto_closed_1h"
+        row.closed_at = cutoff
         row.updated_at = cutoff
         record_ticket_event(
             db,
@@ -441,6 +442,7 @@ def apply_reopen_reset(row: Ticket, at: datetime) -> None:
     row.date_finished = None
     row.auto_close_at = None
     row.closure_reason = None
+    row.closed_at = None
     row.confirmed_by_employee_id = None
     row.confirmed_by_name = None
     row.confirmed_via_delegation_id = None
@@ -479,6 +481,7 @@ def ticket_view(row, employee_id_number: str | None = None):
         "created_at",
         "updated_at",
         "user_confirmed_at",
+        "closed_at",
         "is_paused",
         "paused_at",
         "auto_close_at",
@@ -495,6 +498,10 @@ def ticket_view(row, employee_id_number: str | None = None):
         "risk_overridden_at",
     )
     result = {key: getattr(row, key, None) for key in fields}
+    if result.get("closed_at") is None and row.status == "CLSD":
+        result["closed_at"] = (
+            row.user_confirmed_at or row.updated_at or row.auto_close_at
+        )
     result["employee_id_number"] = employee_id_number
     result["description"] = decrypt(row.description_enc) if row.description_enc else ""
     result["diagnosis"] = (

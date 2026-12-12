@@ -12,6 +12,7 @@ from app.core.cache import (
     rate_limit,
     record_matching_attempt,
 )
+from app.core.config import settings
 from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
 from app.core.security import digest, issue_match_token, verify_match_token
 from app.models import (
@@ -80,10 +81,15 @@ async def match_employee(
     clean_id = body.employee_id.strip()
     clean_email = str(body.email).strip().lower()
     ip_hash = digest(client_ip)
-    extra_buckets = (
+    extra_buckets: tuple[tuple[str, int], ...] = (
         (f"ip:{ip_hash}:id:{digest(clean_id)}", 3),
-        (f"ip:{ip_hash}:spray", 9),
     )
+    # Behind Tailscale Funnel in production, all callers share 127.0.0.1.
+    if not (
+        settings.ENVIRONMENT == "production"
+        and client_ip in ("127.0.0.1", "::1", "unknown")
+    ):
+        extra_buckets = (*extra_buckets, (f"ip:{ip_hash}:spray", 9))
 
     await rate_limit("match_ip:" + ip_hash, 60, 60)
     await check_session_cooldown(session_id, extra_buckets=extra_buckets)

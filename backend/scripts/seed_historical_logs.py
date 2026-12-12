@@ -480,6 +480,7 @@ def convert(row, refs, number):
         collaborator_ids=collaborator_ids,
         historical_hash=fingerprint,
         user_confirmed_at=resolved if status == "CLSD" else None,
+        closed_at=resolved if status == "CLSD" else None,
         created_at=created,
         updated_at=resolved or started or created,
         employee_id=None,

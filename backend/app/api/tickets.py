@@ -956,10 +956,6 @@ async def detail(ticket_id: UUID, db: DB, user: CurrentUser):
     if tech_name:
         v["technician_name"] = tech_name
 
-    v["closed_at"] = row.user_confirmed_at or (
-        (row.updated_at or row.auto_close_at) if row.status == "CLSD" else None
-    )
-
     return (await enrich_ticket_views(db, [v]))[0]
 
 
@@ -1590,14 +1586,28 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 
         row.auto_close_at = None
 
+        override_time = now()
+
         row.closure_reason = "admin_override"
 
-        row.user_confirmed_at = now()
+        row.user_confirmed_at = override_time
 
-        row.updated_at = now()
+        row.closed_at = override_time
+
+        row.updated_at = override_time
 
     elif row.status in ("RESL", "CLSD") and body.status == "PROG":
-        if row.status == "CLSD" and (now() - row.updated_at > timedelta(hours=72)):
+        if user.role == "supervisor":
+            raise HTTPException(
+                403, "Supervisor role does not have operational mutation permissions"
+            )
+        if user.role != "admin" and row.assigned_tech_id != user.id:
+            raise HTTPException(
+                403,
+                "Only the assigned technician or administrator can reopen this ticket",
+            )
+        closed_ref = row.closed_at or row.user_confirmed_at or row.updated_at
+        if row.status == "CLSD" and (now() - closed_ref > timedelta(hours=72)):
             raise HTTPException(
                 409,
                 "Tickets closed over 72 hours ago cannot be reopened; create a new linked ticket",
@@ -1812,6 +1822,7 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
     row.auto_close_at = None
     row.closure_reason = "requester_confirmed"
     row.user_confirmed_at = confirm_time
+    row.closed_at = confirm_time
     row.confirmed_by_employee_id = confirm_emp.id if confirm_emp else None
     row.confirmed_by_name = confirming_name
     row.confirmed_via_delegation_id = delegation.id if delegation else None
@@ -1895,7 +1906,8 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
     if row.status not in ("RESL", "CLSD"):
         raise HTTPException(409, f"Ticket in status {row.status} cannot be reopened")
 
-    if row.status == "CLSD" and (now() - row.updated_at > timedelta(hours=72)):
+    closed_ref = row.closed_at or row.user_confirmed_at or row.updated_at
+    if row.status == "CLSD" and (now() - closed_ref > timedelta(hours=72)):
         raise HTTPException(
             409,
             "Tickets closed over 72 hours ago cannot be reopened; create a new linked ticket",
