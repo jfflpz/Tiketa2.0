@@ -3,17 +3,31 @@ import secrets
 import smtplib
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from pydantic import TypeAdapter
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.api.deps import DB, CurrentUser, SupervisorOrAdmin, validated_user
+from app.api.deps import (
+    DB,
+    CurrentUser,
+    SupervisorOrAdmin,
+    require_roles,
+    validated_user,
+)
 from app.core.cache import cache, invalidate_queue_version, rate_limit
 from app.core.config import settings
 from app.core.security import (
@@ -50,6 +64,8 @@ from app.schemas import (
     CommentOut,
     DelegationCreate,
     DelegationOut,
+    LinkTicketRequesterInput,
+    LinkTicketRequesterOut,
     PauseInput,
     PublicTicket,
     QuickIntakeInput,
@@ -77,6 +93,7 @@ from app.services.tickets import (
     close_open_work_interval,
     compute_active_labor_seconds,
     delegation_is_active,
+    ensure_employee_requester,
     get_ticket,
     local,
     now,
@@ -618,6 +635,8 @@ async def queue(
     location_id: UUID | None = None,
     task_code: str | None = None,
     risk: Literal["Low", "Medium", "High", "Critical"] | None = None,
+    q: str | None = None,
+    unlinked_only: bool = False,
     order: Literal["asc", "desc"] = "desc",
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=2500),
@@ -628,29 +647,20 @@ async def queue(
     if not user_has_permission(user, "tickets:view"):
         technician_id = user.id
 
-    # Every reader is authenticated before accessing this shared, encrypted cache.
-
-    # Versioned keys prevent a fill racing a committed mutation from being reused.
-
-    version = await cache.get("queue:version") or "0"
-
-    status_key = status or "DEFAULT"
-
-    tech_key = str(technician_id) if technician_id else "NONE"
-
-    loc_key = str(location_id) if location_id else "NONE"
-
-    task_key = task_code.strip().upper() if task_code else "NONE"
-
-    risk_key = risk or "NONE"
-
-    key = f"queue:{version}:{status_key}:{tech_key}:{loc_key}:{task_key}:{risk_key}:{order}:{offset}:{limit}"
-
-    cached = await cache.get(key)
-
-    if cached:
-        return Response(decrypt(cached), media_type="application/json")
-
+    clean_search = q.strip().lower() if q and q.strip() else None
+    key: str | None = None
+    if not clean_search:
+        version = await cache.get("queue:version") or "0"
+        status_key = status or "DEFAULT"
+        tech_key = str(technician_id) if technician_id else "NONE"
+        loc_key = str(location_id) if location_id else "NONE"
+        task_key = task_code.strip().upper() if task_code else "NONE"
+        risk_key = risk or "NONE"
+        unlinked_key = "1" if unlinked_only else "0"
+        key = f"queue:{version}:{status_key}:{tech_key}:{loc_key}:{task_key}:{risk_key}:{unlinked_key}:{order}:{offset}:{limit}"
+        cached = await cache.get(key)
+        if cached:
+            return Response(decrypt(cached), media_type="application/json")
     query = select(Ticket)
 
     if status == "ALL":
@@ -683,6 +693,18 @@ async def queue(
 
     if risk:
         query = query.where(Ticket.resolved_risk == risk)
+
+    if unlinked_only:
+        query = query.where(Ticket.requester_id.is_(None))
+
+    if clean_search:
+        like_q = f"%{clean_search}%"
+        query = query.where(
+            or_(
+                func.lower(Ticket.ticket_code).like(like_q),
+                func.lower(Ticket.requester_name).like(like_q),
+            )
+        )
 
     priority_rank = case(
         (Ticket.task_code.in_(["SRV-ASSESS"]), 1),
@@ -740,7 +762,8 @@ async def queue(
     await enrich_ticket_views(db, rows)
     payload = queue_adapter.dump_json(queue_adapter.validate_python(rows)).decode()
 
-    await cache.set(key, encrypt(payload), ex=5)
+    if key is not None:
+        await cache.set(key, encrypt(payload), ex=5)
 
     return Response(payload, media_type="application/json")
 
@@ -757,6 +780,8 @@ async def ticket_history(
     technician_id: UUID | None = None,
     task_code: str | None = None,
     risk: Literal["Low", "Medium", "High", "Critical"] | None = None,
+    q: str | None = None,
+    unlinked_only: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
 ):
@@ -819,6 +844,16 @@ async def ticket_history(
 
     if date_to:
         query = query.where(Ticket.date_started <= date_to)
+    if unlinked_only:
+        query = query.where(Ticket.requester_id.is_(None))
+    if q and q.strip():
+        like_q = f"%{q.strip().lower()}%"
+        query = query.where(
+            or_(
+                func.lower(Ticket.ticket_code).like(like_q),
+                func.lower(Ticket.requester_name).like(like_q),
+            )
+        )
     if order == "desc":
         query = query.order_by(Ticket.created_at.desc(), Ticket.id.desc())
 
@@ -2456,3 +2491,89 @@ async def revoke_delegation(
     await db.commit()
     await db.refresh(delegation)
     return build_delegation_out(delegation, delegate_emp)
+
+
+@router.post("/link-requester", response_model=LinkTicketRequesterOut)
+async def link_ticket_requester(
+    body: LinkTicketRequesterInput,
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
+):
+    anchor = await get_ticket(db, body.ticket_id, lock=True)
+    if anchor.requester_id is not None:
+        raise HTTPException(409, "Ticket is already linked to a requester")
+
+    target_emp: Employee | None = None
+    target_req: Requester | None = None
+    if body.target_kind == "employee":
+        target_emp = await db.get(Employee, body.target_id)
+        if not target_emp:
+            raise HTTPException(404, "Employee not found")
+        if not target_emp.is_active:
+            raise HTTPException(409, "Cannot link tickets to an inactive employee")
+        target_req = await ensure_employee_requester(db, target_emp)
+    else:
+        target_req = await db.get(Requester, body.target_id)
+        if not target_req:
+            raise HTTPException(404, "Requester not found")
+        if not target_req.is_active:
+            raise HTTPException(409, "Cannot link tickets to an inactive requester")
+        if target_req.employee_record_id:
+            target_emp = await db.get(Employee, target_req.employee_record_id)
+
+    if body.batch_matching_scope:
+        targets = list(
+            (
+                await db.scalars(
+                    select(Ticket)
+                    .where(
+                        Ticket.requester_id.is_(None),
+                        func.lower(Ticket.requester_name)
+                        == anchor.requester_name.strip().lower(),
+                        Ticket.company_id == anchor.company_id,
+                        Ticket.location_id == anchor.location_id,
+                        Ticket.department_id == anchor.department_id,
+                    )
+                    .with_for_update()
+                )
+            ).all()
+        )
+    else:
+        targets = [anchor]
+
+    contact_email = (
+        target_emp.email
+        if target_emp and target_emp.email
+        else (target_req.email if target_req and target_req.email else None)
+    )
+    event_time = now()
+    for t in targets:
+        prev_name = t.requester_name
+        t.requester_id = target_req.id
+        t.employee_id = target_emp.id if target_emp else None
+        t.requester_name = target_req.full_name
+        if contact_email:
+            t.requester_contact_enc = encrypt(contact_email)
+        record_ticket_event(
+            db,
+            ticket_id=t.id,
+            event_type="requester_linked",
+            actor_id=user.id,
+            actor_name=user.full_name,
+            actor_role=user.role,
+            changes={
+                "requester_id": {"from": None, "to": str(target_req.id)},
+                "requester_name": {"from": prev_name, "to": target_req.full_name},
+            },
+            at=event_time,
+        )
+
+    await db.commit()
+    await invalidate_queue_version()
+    return LinkTicketRequesterOut(
+        linked_count=len(targets),
+        ticket_ids=[t.id for t in targets],
+        requester_id=target_req.id,
+        employee_id=target_emp.id if target_emp else None,
+        requester_name=target_req.full_name,
+    )

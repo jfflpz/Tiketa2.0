@@ -859,6 +859,44 @@ class PromoteRequesterOut(BaseModel):
     backfilled_tickets: int
 
 
+class IncompleteSummaryOut(BaseModel):
+    missing_email_employees: int
+    missing_email_requesters: int
+    unlinked_tickets: int
+    unpromoted_nonemployees: int
+
+
+class IncompleteEmailRecordOut(BaseModel):
+    kind: Literal["employee", "nonemployee"]
+    record_id: UUID
+    identifier: str | None = None
+    full_name: str
+    company_name: str
+    location_name: str
+    department_name: str
+
+
+class CompleteEmailInput(Input):
+    kind: Literal["employee", "nonemployee"]
+    record_id: UUID
+    email: EmailStr = Field(max_length=150)
+
+
+class LinkTicketRequesterInput(Input):
+    ticket_id: UUID
+    target_kind: Literal["employee", "requester"]
+    target_id: UUID
+    batch_matching_scope: bool = False
+
+
+class LinkTicketRequesterOut(BaseModel):
+    linked_count: int
+    ticket_ids: list[UUID]
+    requester_id: UUID
+    employee_id: UUID | None = None
+    requester_name: str
+
+
 class DelegationCreate(Input):
     delegate_employee_id: UUID | None = None
     delegate_employee_number: str | None = Field(default=None, max_length=50)

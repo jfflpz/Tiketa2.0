@@ -38,6 +38,7 @@ from app.schemas import (
     CompanyCreate,
     CompanyOut,
     CompanyUpdate,
+    CompleteEmailInput,
     CoworkerPreviewInput,
     CoworkerPreviewOut,
     DepartmentCreate,
@@ -47,6 +48,8 @@ from app.schemas import (
     EmployeeMatchInput,
     EmployeeMatchOut,
     EmployeeScopeOut,
+    IncompleteEmailRecordOut,
+    IncompleteSummaryOut,
     LocationDepartmentOut,
     LocationDepartmentUpdate,
     NonEmployeeRequesterCreate,
@@ -590,6 +593,7 @@ async def employees(
     location_id: UUID | None = None,
     department_id: UUID | None = None,
     is_active: bool | None = None,
+    missing_email: bool | None = None,
 ):
     query = select(Employee)
     if q:
@@ -609,6 +613,10 @@ async def employees(
         query = query.where(Employee.department_id == department_id)
     if is_active is not None:
         query = query.where(Employee.is_active == is_active)
+    if missing_email is True:
+        query = query.where(Employee.email.is_(None))
+    elif missing_email is False:
+        query = query.where(Employee.email.is_not(None))
 
     records = list(
         (
@@ -992,12 +1000,17 @@ async def list_requesters(
     user: CurrentUser,
     q: str | None = None,
     requester_type: Literal["employee", "nonemployee"] | None = None,
+    missing_email: bool | None = None,
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
     query = select(Requester).where(Requester.is_active.is_(True))
     if requester_type:
         query = query.where(Requester.requester_type == requester_type)
+    if missing_email is True:
+        query = query.where(Requester.email.is_(None))
+    elif missing_email is False:
+        query = query.where(Requester.email.is_not(None))
     if q:
         clean_q = f"%{q.strip().lower()}%"
         query = query.where(
@@ -1096,4 +1109,258 @@ async def promote_requester(
         requester=RequesterOut.model_validate(req),
         employee_id_number=new_emp.employee_id,
         backfilled_tickets=backfill_res.rowcount or 0,
+    )
+
+
+@router.get("/directory/incomplete-summary", response_model=IncompleteSummaryOut)
+async def incomplete_summary(
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
+):
+    missing_emp = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Employee)
+            .where(Employee.is_active.is_(True), Employee.email.is_(None))
+        )
+        or 0
+    )
+    missing_req = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Requester)
+            .where(
+                Requester.is_active.is_(True),
+                Requester.requester_type == "nonemployee",
+                Requester.email.is_(None),
+            )
+        )
+        or 0
+    )
+    unlinked = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Ticket)
+            .where(Ticket.requester_id.is_(None))
+        )
+        or 0
+    )
+    unpromoted = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Requester)
+            .where(
+                Requester.is_active.is_(True),
+                Requester.requester_type == "nonemployee",
+            )
+        )
+        or 0
+    )
+    return IncompleteSummaryOut(
+        missing_email_employees=missing_emp,
+        missing_email_requesters=missing_req,
+        unlinked_tickets=unlinked,
+        unpromoted_nonemployees=unpromoted,
+    )
+
+
+@router.get(
+    "/directory/incomplete-emails",
+    response_model=list[IncompleteEmailRecordOut],
+)
+async def list_incomplete_emails(
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
+    kind: Literal["all", "employee", "nonemployee"] = "all",
+    q: str | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
+):
+    items: list[tuple[str, UUID, str | None, str, UUID, UUID, UUID]] = []
+    clean_q = f"%{q.strip().lower()}%" if q and q.strip() else None
+
+    if kind in ("all", "employee"):
+        eq = select(Employee).where(
+            Employee.is_active.is_(True), Employee.email.is_(None)
+        )
+        if clean_q:
+            eq = eq.where(
+                or_(
+                    func.lower(Employee.full_name).like(clean_q),
+                    func.lower(Employee.employee_id).like(clean_q),
+                )
+            )
+        for emp in (await db.scalars(eq.order_by(Employee.full_name))).all():
+            items.append(
+                (
+                    "employee",
+                    emp.id,
+                    emp.employee_id,
+                    emp.full_name,
+                    emp.company_id,
+                    emp.location_id,
+                    emp.department_id,
+                )
+            )
+
+    if kind in ("all", "nonemployee"):
+        rq = select(Requester).where(
+            Requester.is_active.is_(True),
+            Requester.requester_type == "nonemployee",
+            Requester.email.is_(None),
+        )
+        if clean_q:
+            rq = rq.where(
+                or_(
+                    func.lower(Requester.full_name).like(clean_q),
+                    func.lower(Requester.external_ref).like(clean_q),
+                )
+            )
+        for req in (await db.scalars(rq.order_by(Requester.full_name))).all():
+            items.append(
+                (
+                    "nonemployee",
+                    req.id,
+                    req.external_ref,
+                    req.full_name,
+                    req.company_id,
+                    req.location_id,
+                    req.department_id,
+                )
+            )
+
+    items.sort(key=lambda row: (row[3].casefold(), row[0], str(row[1])))
+    page = items[offset : offset + limit]
+    if not page:
+        return []
+
+    comp_map = {
+        c.id: c.name
+        for c in (
+            await db.scalars(
+                select(Company).where(Company.id.in_({r[4] for r in page}))
+            )
+        ).all()
+    }
+    loc_map = {
+        loc.id: loc.name
+        for loc in (
+            await db.scalars(
+                select(Location).where(Location.id.in_({r[5] for r in page}))
+            )
+        ).all()
+    }
+    dept_map = {
+        d.id: d.name
+        for d in (
+            await db.scalars(
+                select(Department).where(Department.id.in_({r[6] for r in page}))
+            )
+        ).all()
+    }
+    return [
+        IncompleteEmailRecordOut(
+            kind=row_kind,  # type: ignore[arg-type]
+            record_id=rec_id,
+            identifier=ident,
+            full_name=full_name,
+            company_name=comp_map.get(comp_id, ""),
+            location_name=loc_map.get(loc_id, ""),
+            department_name=dept_map.get(dept_id, ""),
+        )
+        for row_kind, rec_id, ident, full_name, comp_id, loc_id, dept_id in page
+    ]
+
+
+@router.patch("/directory/complete-email", response_model=IncompleteEmailRecordOut)
+async def complete_missing_email(
+    body: CompleteEmailInput,
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
+):
+    clean_email = str(body.email).strip().lower()
+
+    if body.kind == "employee":
+        emp = await db.get(Employee, body.record_id, with_for_update=True)
+        if not emp:
+            raise HTTPException(404, "Employee not found")
+        if not emp.is_active:
+            raise HTTPException(409, "Cannot update email for an inactive employee")
+        if emp.email is not None and user.role != "admin":
+            raise HTTPException(
+                409,
+                "Email is already set; only administrators may modify an existing email",
+            )
+        conflict = await db.scalar(
+            select(Employee.id).where(
+                func.lower(Employee.email) == clean_email,
+                Employee.id != emp.id,
+            )
+        )
+        if conflict:
+            raise HTTPException(409, "Email already belongs to another employee")
+        emp.email = clean_email
+        linked_req = await db.scalar(
+            select(Requester).where(Requester.employee_record_id == emp.id)
+        )
+        if linked_req:
+            linked_req.email = clean_email
+        await db.execute(
+            update(Ticket)
+            .where(
+                Ticket.employee_id == emp.id,
+                Ticket.status.in_(["OPEN", "PROG", "RESL"]),
+                Ticket.requester_contact_enc.is_(None),
+            )
+            .values(requester_contact_enc=encrypt(clean_email))
+        )
+        comp_id, loc_id, dept_id = emp.company_id, emp.location_id, emp.department_id
+        ident, full_name = emp.employee_id, emp.full_name
+    else:
+        req = await db.get(Requester, body.record_id, with_for_update=True)
+        if not req or req.requester_type != "nonemployee":
+            raise HTTPException(404, "Non-employee requester not found")
+        if not req.is_active:
+            raise HTTPException(409, "Cannot update email for an inactive requester")
+        if req.email is not None and user.role != "admin":
+            raise HTTPException(
+                409,
+                "Email is already set; only administrators may modify an existing email",
+            )
+        conflict = await db.scalar(
+            select(Requester.id).where(
+                Requester.requester_type == "nonemployee",
+                func.lower(Requester.email) == clean_email,
+                Requester.id != req.id,
+            )
+        )
+        if conflict:
+            raise HTTPException(
+                409, "Email already belongs to another non-employee requester"
+            )
+        req.email = clean_email
+        await db.execute(
+            update(Ticket)
+            .where(
+                Ticket.requester_id == req.id,
+                Ticket.status.in_(["OPEN", "PROG", "RESL"]),
+                Ticket.requester_contact_enc.is_(None),
+            )
+            .values(requester_contact_enc=encrypt(clean_email))
+        )
+        comp_id, loc_id, dept_id = req.company_id, req.location_id, req.department_id
+        ident, full_name = req.external_ref, req.full_name
+
+    await db.commit()
+    comp = await db.get(Company, comp_id)
+    loc = await db.get(Location, loc_id)
+    dept = await db.get(Department, dept_id)
+    return IncompleteEmailRecordOut(
+        kind=body.kind,
+        record_id=body.record_id,
+        identifier=ident,
+        full_name=full_name,
+        company_name=comp.name if comp else "",
+        location_name=loc.name if loc else "",
+        department_name=dept.name if dept else "",
     )

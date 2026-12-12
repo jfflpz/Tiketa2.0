@@ -3539,6 +3539,37 @@
         "title": "CompanyUpdate",
         "type": "object"
       },
+      "CompleteEmailInput": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 150,
+            "title": "Email",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "employee",
+              "nonemployee"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "record_id",
+          "email"
+        ],
+        "title": "CompleteEmailInput",
+        "type": "object"
+      },
       "CoworkerPreviewInput": {
         "additionalProperties": false,
         "properties": {
@@ -4099,6 +4130,168 @@
           "name"
         ],
         "title": "HubSummaryOut",
+        "type": "object"
+      },
+      "IncompleteEmailRecordOut": {
+        "properties": {
+          "company_name": {
+            "title": "Company Name",
+            "type": "string"
+          },
+          "department_name": {
+            "title": "Department Name",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "identifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifier"
+          },
+          "kind": {
+            "enum": [
+              "employee",
+              "nonemployee"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "location_name": {
+            "title": "Location Name",
+            "type": "string"
+          },
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "record_id",
+          "full_name",
+          "company_name",
+          "location_name",
+          "department_name"
+        ],
+        "title": "IncompleteEmailRecordOut",
+        "type": "object"
+      },
+      "IncompleteSummaryOut": {
+        "properties": {
+          "missing_email_employees": {
+            "title": "Missing Email Employees",
+            "type": "integer"
+          },
+          "missing_email_requesters": {
+            "title": "Missing Email Requesters",
+            "type": "integer"
+          },
+          "unlinked_tickets": {
+            "title": "Unlinked Tickets",
+            "type": "integer"
+          },
+          "unpromoted_nonemployees": {
+            "title": "Unpromoted Nonemployees",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "missing_email_employees",
+          "missing_email_requesters",
+          "unlinked_tickets",
+          "unpromoted_nonemployees"
+        ],
+        "title": "IncompleteSummaryOut",
+        "type": "object"
+      },
+      "LinkTicketRequesterInput": {
+        "additionalProperties": false,
+        "properties": {
+          "batch_matching_scope": {
+            "default": false,
+            "title": "Batch Matching Scope",
+            "type": "boolean"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_kind": {
+            "enum": [
+              "employee",
+              "requester"
+            ],
+            "title": "Target Kind",
+            "type": "string"
+          },
+          "ticket_id": {
+            "format": "uuid",
+            "title": "Ticket Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket_id",
+          "target_kind",
+          "target_id"
+        ],
+        "title": "LinkTicketRequesterInput",
+        "type": "object"
+      },
+      "LinkTicketRequesterOut": {
+        "properties": {
+          "employee_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Id"
+          },
+          "linked_count": {
+            "title": "Linked Count",
+            "type": "integer"
+          },
+          "requester_id": {
+            "format": "uuid",
+            "title": "Requester Id",
+            "type": "string"
+          },
+          "requester_name": {
+            "title": "Requester Name",
+            "type": "string"
+          },
+          "ticket_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Ticket Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "linked_count",
+          "ticket_ids",
+          "requester_id",
+          "requester_name"
+        ],
+        "title": "LinkTicketRequesterOut",
         "type": "object"
       },
       "LocationCreate": {
@@ -7997,6 +8190,22 @@
               ],
               "title": "Is Active"
             }
+          },
+          {
+            "in": "query",
+            "name": "missing_email",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Missing Email"
+            }
           }
         ],
         "responses": {
@@ -10384,6 +10593,174 @@
         ]
       }
     },
+    "/api/v1/directory/complete-email": {
+      "patch": {
+        "operationId": "complete_missing_email_api_v1_directory_complete_email_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteEmailInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncompleteEmailRecordOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Complete Missing Email",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
+    "/api/v1/directory/incomplete-emails": {
+      "get": {
+        "operationId": "list_incomplete_emails_api_v1_directory_incomplete_emails_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "employee",
+                "nonemployee"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IncompleteEmailRecordOut"
+                  },
+                  "title": "Response List Incomplete Emails Api V1 Directory Incomplete Emails Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Incomplete Emails",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
+    "/api/v1/directory/incomplete-summary": {
+      "get": {
+        "operationId": "incomplete_summary_api_v1_directory_incomplete_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncompleteSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Incomplete Summary",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
     "/api/v1/employees/lookup": {
       "get": {
         "operationId": "lookup_api_v1_employees_lookup_get",
@@ -12261,6 +12638,22 @@
           },
           {
             "in": "query",
+            "name": "missing_email",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Missing Email"
+            }
+          },
+          {
+            "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
@@ -12463,6 +12856,32 @@
                 }
               ],
               "title": "Risk"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unlinked_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unlinked Only",
+              "type": "boolean"
             }
           },
           {
@@ -12673,6 +13092,32 @@
           },
           {
             "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unlinked_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unlinked Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "date_from",
             "required": false,
             "schema": {
@@ -12762,6 +13207,52 @@
           }
         ],
         "summary": "Export Job Logs Xlsx",
+        "tags": [
+          "Tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/link-requester": {
+      "post": {
+        "operationId": "link_ticket_requester_api_v1_tickets_link_requester_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkTicketRequesterInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkTicketRequesterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Link Ticket Requester",
         "tags": [
           "Tickets"
         ]
