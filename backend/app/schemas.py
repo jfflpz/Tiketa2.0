@@ -125,7 +125,7 @@ class TokenOut(BaseModel):
 class EmployeeInput(Input):
     employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
     full_name: str = Field(min_length=2, max_length=150)
-    email: EmailStr = Field(max_length=150)
+    email: EmailStr | None = Field(default=None, max_length=150)
     company_id: UUID
     location_id: UUID
     department_id: UUID
@@ -133,7 +133,11 @@ class EmployeeInput(Input):
 
 
 class EmployeeMatchInput(Input):
-    employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
+    employee_id: str = Field(
+        min_length=1,
+        max_length=50,
+        pattern=r"^([0-9]{1,50}|[Nn][Ee]-[0-9]{4,})$",
+    )
     email: EmailStr = Field(max_length=150)
 
 

@@ -30,7 +30,7 @@ from app.services.categories import (
     resolve_category_risk,
     validate_ticket_classification,
 )
-from app.services.directory import find_employee
+from app.services.directory import find_employee, find_nonemployee_requester
 
 PUBLIC_KIOSK_ISSUES = {
     "PRN-TS",
@@ -116,7 +116,7 @@ async def ensure_employee_requester(db, employee: Employee) -> Requester:
             requester_type="employee",
             employee_record_id=employee.id,
             full_name=employee.full_name,
-            email=employee.email.lower(),
+            email=employee.email.lower() if employee.email else None,
             company_id=employee.company_id,
             location_id=employee.location_id,
             department_id=employee.department_id,
@@ -150,27 +150,39 @@ async def submit(db, body, creator_id=None, session_id=None):
             raise HTTPException(
                 403, "Invalid or expired match_token, or session mismatch"
             )
-        matched_emp = await find_employee(db, verified_emp_id)
-        if getattr(body, "actual_requester_employee_id", None):
-            target_employee = await find_employee(db, body.actual_requester_employee_id)
-            target_requester = await ensure_employee_requester(db, target_employee)
-            if target_employee.id != matched_emp.id:
-                reporter_emp_id = matched_emp.id
-                reporter_name = matched_emp.full_name
-        elif getattr(body, "requester_id", None):
-            target_requester = await db.get(Requester, body.requester_id)
-            if not target_requester or not target_requester.is_active:
-                raise HTTPException(422, "Invalid or inactive requester_id")
-            if target_requester.employee_record_id:
-                target_employee = await db.get(
-                    Employee, target_requester.employee_record_id
+        if verified_emp_id.isdigit():
+            matched_emp = await find_employee(db, verified_emp_id)
+            if getattr(body, "actual_requester_employee_id", None):
+                target_employee = await find_employee(
+                    db, body.actual_requester_employee_id
                 )
-            if target_requester.employee_record_id != matched_emp.id:
-                reporter_emp_id = matched_emp.id
-                reporter_name = matched_emp.full_name
+                target_requester = await ensure_employee_requester(db, target_employee)
+                if target_employee.id != matched_emp.id:
+                    reporter_emp_id = matched_emp.id
+                    reporter_name = matched_emp.full_name
+            elif getattr(body, "requester_id", None):
+                target_requester = await db.get(Requester, body.requester_id)
+                if not target_requester or not target_requester.is_active:
+                    raise HTTPException(422, "Invalid or inactive requester_id")
+                if target_requester.employee_record_id:
+                    target_employee = await db.get(
+                        Employee, target_requester.employee_record_id
+                    )
+                if target_requester.employee_record_id != matched_emp.id:
+                    reporter_emp_id = matched_emp.id
+                    reporter_name = matched_emp.full_name
+            else:
+                target_employee = matched_emp
+                target_requester = await ensure_employee_requester(db, matched_emp)
         else:
-            target_employee = matched_emp
-            target_requester = await ensure_employee_requester(db, matched_emp)
+            if getattr(body, "actual_requester_employee_id", None) or getattr(
+                body, "requester_id", None
+            ):
+                raise HTTPException(
+                    403,
+                    "Only verified employees may submit tickets on behalf of another requester",
+                )
+            target_requester = await find_nonemployee_requester(db, verified_emp_id)
     else:
         if getattr(body, "requester_id", None):
             target_requester = await db.get(Requester, body.requester_id)
@@ -549,12 +561,26 @@ def delegation_is_active(
 
 async def get_active_employee_by_number(db, employee_number: str) -> Employee | None:
     clean = employee_number.strip()
-    if not clean:
+    if not clean or not clean.isdigit():
         return None
     return await db.scalar(
         select(Employee).where(
             Employee.employee_id == clean,
             Employee.is_active.is_(True),
+        )
+    )
+
+
+async def get_active_nonemployee_by_ref(db, external_ref: str) -> Requester | None:
+    clean = external_ref.strip().upper()
+    if not clean or clean.isdigit():
+        return None
+    return await db.scalar(
+        select(Requester).where(
+            Requester.requester_type == "nonemployee",
+            Requester.external_ref.is_not(None),
+            func.upper(Requester.external_ref) == clean,
+            Requester.is_active.is_(True),
         )
     )
 
@@ -577,9 +603,19 @@ async def resolve_match_access(
     employee_number: str,
     *,
     action: Literal["track", "comment", "reopen", "confirm"],
-) -> tuple[Employee, TicketDelegation | None]:
-    """Resolve verified employee access as ticket owner or explicit active delegate."""
-    emp = await get_active_employee_by_number(db, employee_number)
+) -> tuple[Employee | None, TicketDelegation | None]:
+    """Resolve verified employee/non-employee access as ticket owner or explicit active delegate."""
+    clean = employee_number.strip()
+    if not clean.isdigit():
+        req = await get_active_nonemployee_by_ref(db, clean)
+        if req and ticket.requester_id and req.id == ticket.requester_id:
+            return None, None
+        raise HTTPException(
+            403,
+            "Registered Email & Employee ID does not match the ticket requester",
+        )
+
+    emp = await get_active_employee_by_number(db, clean)
     if not emp:
         raise HTTPException(
             403,
@@ -587,6 +623,10 @@ async def resolve_match_access(
         )
     if ticket.employee_id and emp.id == ticket.employee_id:
         return emp, None
+    if ticket.requester_id:
+        linked_req = await db.get(Requester, ticket.requester_id)
+        if linked_req and linked_req.employee_record_id == emp.id:
+            return emp, None
 
     if ticket.reporter_employee_id and emp.id == ticket.reporter_employee_id:
         if action in ("track", "comment"):
