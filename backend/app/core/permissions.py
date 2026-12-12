@@ -53,7 +53,7 @@ def get_effective_permissions(user: User) -> list[str]:
 
 
 def get_staff_title(user: User) -> str:
-    return DEFAULT_STAFF_TITLES.get(user.role, "Unknown")
+    return user.staff_title or DEFAULT_STAFF_TITLES.get(user.role, "IT Staff")
 
 
 def user_has_permission(user: User, perm: str) -> bool:

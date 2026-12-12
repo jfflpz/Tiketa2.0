@@ -4590,6 +4590,107 @@
         "title": "PlanInput",
         "type": "object"
       },
+      "PromoteRequesterInput": {
+        "additionalProperties": false,
+        "properties": {
+          "company_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Id"
+          },
+          "department_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "employee_id": {
+            "maxLength": 50,
+            "minLength": 1,
+            "pattern": "^[0-9]{1,50}$",
+            "title": "Employee Id",
+            "type": "string"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "location_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
+          }
+        },
+        "required": [
+          "employee_id"
+        ],
+        "title": "PromoteRequesterInput",
+        "type": "object"
+      },
+      "PromoteRequesterOut": {
+        "properties": {
+          "backfilled_tickets": {
+            "title": "Backfilled Tickets",
+            "type": "integer"
+          },
+          "employee_id_number": {
+            "title": "Employee Id Number",
+            "type": "string"
+          },
+          "requester": {
+            "$ref": "#/components/schemas/RequesterOut"
+          }
+        },
+        "required": [
+          "requester",
+          "employee_id_number",
+          "backfilled_tickets"
+        ],
+        "title": "PromoteRequesterOut",
+        "type": "object"
+      },
       "PublicTicket": {
         "properties": {
           "created_at": {
@@ -8234,6 +8335,64 @@
           }
         ],
         "summary": "Update Plan",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
+    "/api/v1/admin/requesters/{requester_id}/promote": {
+      "post": {
+        "operationId": "promote_requester_api_v1_admin_requesters__requester_id__promote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requester_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Requester Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoteRequesterInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoteRequesterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Promote Requester",
         "tags": [
           "Directory"
         ]

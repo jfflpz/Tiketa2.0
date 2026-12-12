@@ -844,6 +844,21 @@ class RequesterOut(BaseModel):
     is_active: bool
 
 
+class PromoteRequesterInput(Input):
+    employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    email: EmailStr | None = Field(default=None, max_length=150)
+    company_id: UUID | None = None
+    location_id: UUID | None = None
+    department_id: UUID | None = None
+
+
+class PromoteRequesterOut(BaseModel):
+    requester: RequesterOut
+    employee_id_number: str
+    backfilled_tickets: int
+
+
 class DelegationCreate(Input):
     delegate_employee_id: UUID | None = None
     delegate_employee_number: str | None = Field(default=None, max_length=50)
