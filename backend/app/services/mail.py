@@ -1,54 +1,75 @@
 import smtplib
 import ssl
 from email.message import EmailMessage
+from urllib.parse import urlencode
 
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 
 
-def send(recipient: str, code: str, ticket_id: str, token: str):
+def _send_email(recipient: str, subject: str, body: str) -> None:
     message = EmailMessage()
     message["From"] = settings.MAIL_FROM
     message["To"] = recipient
-    message["Subject"] = f"Tiketa {code}: resolution confirmation"
-    message.set_content(
-        f"Your ticket {code} is resolved.\n"
-        f"Confirm with POST {settings.PUBLIC_BASE_URL}/api/v1/tickets/{ticket_id}/confirm-closure\n"
-        f'JSON body: {{"token": "{token}"}}\n'
-        "Only confirm after verifying that the issue is fixed. This token is single-use."
-    )
+    message["Subject"] = subject
+    message.set_content(body)
     with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as smtp:
         if settings.SMTP_STARTTLS:
             smtp.starttls(context=ssl.create_default_context())
         if settings.SMTP_USERNAME:
             smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
         smtp.send_message(message)
+
+
+def build_closure_url(code: str, ticket_id: str, token: str) -> str:
+    base_url = settings.PUBLIC_BASE_URL.rstrip("/")
+    params = urlencode({"verifyTicket": code, "ticketId": ticket_id, "token": token})
+    return f"{base_url}/?{params}"
+
+
+def send(recipient: str, code: str, ticket_id: str, token: str):
+    verify_url = build_closure_url(code, ticket_id, token)
+    _send_email(
+        recipient,
+        f"Tiketa {code}: please review and confirm resolution",
+        f"Your ticket {code} has been marked resolved by IT Support.\n\n"
+        f"Review and confirm here:\n{verify_url}\n\n"
+        "Only confirm after verifying that the issue is fixed. "
+        "If not confirmed within 1 hour, the ticket will close automatically "
+        "(you may still reopen it within 72 hours if the issue persists).",
+    )
 
 
 async def send_closure(recipient: str, code: str, ticket_id: str, token: str):
     await run_in_threadpool(send, recipient, code, ticket_id, token)
 
 
+def send_assigned(recipient: str, code: str, technician_name: str):
+    track_url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/?track={code}"
+    _send_email(
+        recipient,
+        f"Tiketa {code}: assigned to {technician_name}",
+        f"Your ticket {code} is now in progress and assigned to {technician_name}.\n\n"
+        f"Track status here:\n{track_url}\n",
+    )
+
+
+async def send_ticket_assigned(recipient: str, code: str, technician_name: str):
+    await run_in_threadpool(send_assigned, recipient, code, technician_name)
+
+
 def send_recovery(recipient: str, username: str, token: str):
-    message = EmailMessage()
-    message["From"] = settings.MAIL_FROM
-    message["To"] = recipient
-    message["Subject"] = "Tiketa: password recovery"
-    message.set_content(
+    _send_email(
+        recipient,
+        "Tiketa: password recovery",
         f"A password recovery was requested for your Tiketa account '{username}'.\n\n"
         f"Recovery Code:\n{token}\n\n"
         f"Paste this code into the Staff Sign In -> Forgot Password screen on {settings.PUBLIC_BASE_URL} "
         "and choose a new password (12+ characters).\n"
         "This code expires in 15 minutes and can only be used once.\n\n"
-        "If you did not request this, you can ignore this email."
+        "If you did not request this, you can ignore this email.",
     )
-    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as smtp:
-        if settings.SMTP_STARTTLS:
-            smtp.starttls(context=ssl.create_default_context())
-        if settings.SMTP_USERNAME:
-            smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
-        smtp.send_message(message)
 
 
 async def send_password_recovery(recipient: str, username: str, token: str):

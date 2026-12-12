@@ -174,25 +174,25 @@ async def test_resolution_mode_contact_and_admin_override(
         )
     ).status_code == 422
 
-    # 3. Missing verified requester contact returns 409
+    # 3. Missing verified requester contact allows RESL (skipped_no_email) for 1h auto-close
+    no_email_row = await intake(client, accounts["tech"])
+    no_email_base = "/api/v1/tickets/" + no_email_row["id"]
+    await client.patch(no_email_base + "/claim", headers=accounts["tech"])
     async with AsyncSessionLocal() as db:
-        ticket = await db.get(Ticket, UUID(row["id"]))
-        ticket.requester_contact_enc = None
+        no_email_ticket = await db.get(Ticket, UUID(no_email_row["id"]))
+        no_email_ticket.requester_contact_enc = None
         await db.commit()
-    assert (
-        await client.patch(
-            base + "/status",
-            json={"status": "RESL", "mode": "SITE"},
-            headers=accounts["tech"],
-        )
-    ).status_code == 409
+    res_no_email = await client.patch(
+        no_email_base + "/status",
+        json={"status": "RESL", "mode": "SITE"},
+        headers=accounts["tech"],
+    )
+    assert res_no_email.status_code == 200
+    assert res_no_email.json()["notification_status"] == "skipped_no_email"
 
-    # Restore contact for resolution
+    # Backdate original PROG ticket (single work interval) for duration + admin override checks
     async with AsyncSessionLocal() as db:
         ticket = await db.get(Ticket, UUID(row["id"]))
-        from app.core.security import encrypt
-
-        ticket.requester_contact_enc = encrypt("maria.santos@example.com")
         ticket.started_at = now() - timedelta(hours=26)
         ticket.date_started = (now() - timedelta(days=2)).date()
         await db.commit()
@@ -232,8 +232,10 @@ async def test_resolution_mode_contact_and_admin_override(
     ).status_code == 200
 
 
-async def test_mail_failure_production_rollback(client, accounts, monkeypatch):
+async def test_mail_failure_production_nonblocking(client, accounts, monkeypatch):
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    assigned_mail = AsyncMock()
+    monkeypatch.setattr("app.services.mail.send_ticket_assigned", assigned_mail)
 
     for exc_cls in (OSError, smtplib.SMTPException):
         monkeypatch.setattr(
@@ -241,33 +243,27 @@ async def test_mail_failure_production_rollback(client, accounts, monkeypatch):
         )
         row = await intake(client, accounts["tech"])
         base = "/api/v1/tickets/" + row["id"]
-        await client.patch(base + "/claim", headers=accounts["tech"])
+        claim_res = await client.patch(base + "/claim", headers=accounts["tech"])
+        assert claim_res.status_code == 200
+        assert claim_res.json()["notification_status"] == "sent"
 
         res = await client.patch(
             base + "/status",
             json={"status": "RESL", "mode": "REM"},
             headers=accounts["tech"],
         )
-        assert res.status_code == 503
+        assert res.status_code == 200
+        data = res.json()
+        assert data["status"] == "RESL"
+        assert data["mode"] == "REM"
+        assert data["notification_status"] == "delivery_failed"
+        assert data.get("closure_url") is None
 
-        # Verify DB fields completely unchanged
         async with AsyncSessionLocal() as db:
             ticket = await db.get(Ticket, UUID(row["id"]))
-            assert ticket.status == "PROG"
-            assert ticket.mode is None
-            assert ticket.resolved_at is None
-            assert ticket.date_finished is None
-            assert ticket.duration is None
-            assert ticket.closure_token_hash is None
-
-        # Verify API view also unchanged
-        detail = (await client.get(base, headers=accounts["tech"])).json()
-        assert detail["status"] == "PROG"
-        assert detail["mode"] is None
-        assert detail["resolved_at"] is None
-        assert detail["date_finished"] is None
-        assert detail["duration"] is None
-        assert detail.get("closure_url") is None
+            assert ticket.status == "RESL"
+            assert ticket.resolved_at is not None
+            assert ticket.closure_token_hash is not None
 
 
 async def test_mail_failure_development_fallback(client, accounts, monkeypatch, caplog):

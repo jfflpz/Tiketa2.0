@@ -4,7 +4,7 @@ import smtplib
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 from uuid import UUID
 
 import jwt
@@ -185,6 +185,50 @@ def enforce_ticket_mutation_scope(ticket: Ticket, user: User) -> None:
 
     if ticket.assigned_tech_id and ticket.assigned_tech_id != user.id:
         raise HTTPException(403, "Only the assigned technician may edit this ticket")
+
+
+async def _notify_assigned(
+    row: Ticket, technician_name: str
+) -> Literal["sent", "skipped_no_email", "delivery_failed"]:
+    if not row.requester_contact_enc:
+        return "skipped_no_email"
+    try:
+        await mail.send_ticket_assigned(
+            decrypt(row.requester_contact_enc), row.ticket_code, technician_name
+        )
+        return "sent"
+    except (OSError, smtplib.SMTPException):
+        logger.warning(
+            "Assignment notification delivery failed for ticket %s; proceeding",
+            row.ticket_code,
+        )
+        return "delivery_failed"
+
+
+async def _deliver_closure_mail(
+    row: Ticket, token: str
+) -> Literal["sent", "skipped_no_email", "delivery_failed"]:
+    if not row.requester_contact_enc:
+        return "skipped_no_email"
+    try:
+        await mail.send_closure(
+            decrypt(row.requester_contact_enc),
+            row.ticket_code,
+            str(row.id),
+            token,
+        )
+        return "sent"
+    except (OSError, smtplib.SMTPException):
+        if settings.ENVIRONMENT == "production":
+            logger.warning(
+                "Closure confirmation delivery failed in production; ticket %s resolved without email",
+                row.ticket_code,
+            )
+        else:
+            logger.warning(
+                "Closure confirmation delivery failed in non-production environment; proceeding with resolution"
+            )
+        return "delivery_failed"
 
 
 @router.post("/submit", status_code=201, response_model=PublicTicket)
@@ -1011,9 +1055,12 @@ async def claim_ticket(ticket_id: UUID, db: DB, user: CurrentUser):
 
     await invalidate_queue_version()
 
+    notify_status = await _notify_assigned(row, user.full_name)
+
     res = ticket_view(row)
 
     res["technician_name"] = user.full_name
+    res["notification_status"] = notify_status
 
     return (await enrich_ticket_views(db, [res]))[0]
 
@@ -1449,9 +1496,12 @@ async def assign_ticket(
 
     await invalidate_queue_version()
 
+    notify_status = await _notify_assigned(row, target_tech.full_name)
+
     res = ticket_view(row)
 
     res["technician_name"] = target_tech.full_name
+    res["notification_status"] = notify_status
 
     return (await enrich_ticket_views(db, [res]))[0]
 
@@ -1467,6 +1517,8 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
     prev_risk_source = row.risk_source
 
     closure_url: str | None = None
+    closure_token_to_send: str | None = None
+    notify_status: Literal["sent", "skipped_no_email", "delivery_failed"] | None = None
 
     if row.status == "OPEN" and body.status == "PROG":
         if user.role in ("intern", "supervisor"):
@@ -1513,60 +1565,11 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
             row.active_labor_seconds = active_sec
             row.duration = Decimal(str(active_sec / 3600)).quantize(Decimal("0.0001"))
 
-        if not row.requester_contact_enc:
-            has_confirm_delegate = await db.scalar(
-                select(TicketDelegation.id)
-                .where(
-                    TicketDelegation.ticket_id == row.id,
-                    TicketDelegation.can_confirm.is_(True),
-                    TicketDelegation.revoked_at.is_(None),
-                    or_(
-                        TicketDelegation.expires_at.is_(None),
-                        TicketDelegation.expires_at > now(),
-                    ),
-                )
-                .limit(1)
-            )
-            if not has_confirm_delegate:
-                raise HTTPException(
-                    409, "Verified requester contact required for resolution"
-                )
-        else:
-            try:
-                await mail.send_closure(
-                    decrypt(row.requester_contact_enc),
-                    row.ticket_code,
-                    str(row.id),
-                    token,
-                )
-
-            except (OSError, smtplib.SMTPException):
-                if settings.ENVIRONMENT == "production":
-                    await db.rollback()
-
-                    raise HTTPException(
-                        503, "Confirmation delivery failed; retry resolution"
-                    ) from None
-
-                logger.warning(
-                    "Closure confirmation delivery failed in non-production environment; proceeding with resolution"
-                )
-
+        closure_token_to_send = token
         row.status = "RESL"
 
         if settings.ENVIRONMENT != "production" and row.requester_contact_enc:
-            base_url = settings.PUBLIC_BASE_URL.rstrip("/")
-
-            params = urlencode(
-                {
-                    "verifyTicket": row.ticket_code,
-                    "ticketId": str(row.id),
-                    "token": token,
-                }
-            )
-
-            closure_url = f"{base_url}/?{params}"
-
+            closure_url = mail.build_closure_url(row.ticket_code, str(row.id), token)
     elif row.status == "RESL" and body.status == "CLSD":
         if user.role != "admin":
             raise HTTPException(
@@ -1674,10 +1677,17 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 
     await invalidate_queue_version()
 
+    if prev_status == "OPEN" and row.status == "PROG":
+        notify_status = await _notify_assigned(row, user.full_name)
+    elif closure_token_to_send is not None:
+        notify_status = await _deliver_closure_mail(row, closure_token_to_send)
+
     response_data = (await enrich_ticket_views(db, [ticket_view(row)]))[0]
 
     if closure_url is not None:
         response_data["closure_url"] = closure_url
+    if notify_status is not None:
+        response_data["notification_status"] = notify_status
 
     return response_data
 
@@ -1713,44 +1723,20 @@ async def reissue_verification(ticket_id: UUID, db: DB, user: CurrentUser):
             409, "Verified requester contact required for verification link"
         )
 
-    try:
-        await mail.send_closure(
-            decrypt(row.requester_contact_enc), row.ticket_code, str(row.id), token
-        )
-
-    except (OSError, smtplib.SMTPException):
-        if settings.ENVIRONMENT == "production":
-            await db.rollback()
-
-            raise HTTPException(
-                503, "Confirmation delivery failed; retry resolution"
-            ) from None
-
-        logger.warning(
-            "Closure confirmation delivery failed in non-production environment; proceeding"
-        )
-
     if settings.ENVIRONMENT != "production":
-        base_url = settings.PUBLIC_BASE_URL.rstrip("/")
-
-        params = urlencode(
-            {
-                "verifyTicket": row.ticket_code,
-                "ticketId": str(row.id),
-                "token": token,
-            }
-        )
-
-        closure_url = f"{base_url}/?{params}"
+        closure_url = mail.build_closure_url(row.ticket_code, str(row.id), token)
 
     await db.commit()
 
     await invalidate_queue_version()
 
+    notify_status = await _deliver_closure_mail(row, token)
+
     return {
         "ticket_code": row.ticket_code,
         "status": row.status,
         "closure_url": closure_url,
+        "notification_status": notify_status,
     }
 
 

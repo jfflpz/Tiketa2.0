@@ -6625,6 +6625,22 @@
             "title": "Month",
             "type": "string"
           },
+          "notification_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sent",
+                  "skipped_no_email",
+                  "delivery_failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notification Status"
+          },
           "parent_category_code": {
             "anyOf": [
               {

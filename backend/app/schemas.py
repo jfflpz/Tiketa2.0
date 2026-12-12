@@ -385,6 +385,9 @@ class TicketOut(PublicTicket):
     repair_started_at: datetime | None = None
     active_labor_seconds: int | None = None
     current_interval_started_at: datetime | None = None
+    notification_status: (
+        Literal["sent", "skipped_no_email", "delivery_failed"] | None
+    ) = None
 
 
 class PauseInput(Input):
