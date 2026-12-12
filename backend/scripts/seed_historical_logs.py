@@ -22,14 +22,17 @@ from app.db.session import AsyncSessionLocal
 from app.models import (
     Company,
     Department,
+    Employee,
     Location,
     LocationDepartment,
+    Requester,
     TaskCategory,
     Ticket,
     TicketCounter,
     TicketTechnician,
     User,
 )
+from app.services.tickets import ensure_employee_requester
 
 COLUMNS = [
     "company",
@@ -212,24 +215,13 @@ async def references(db):
             )
         await db.flush()
 
-        # Ensure fallback TBD location exists for unassigned historical rows
-        tbd_loc = await db.scalar(select(Location).where(Location.code == "TBD"))
-        if not tbd_loc:
-            tbd_loc = Location(code="TBD", name="Unassigned / Pending Review")
-            db.add(tbd_loc)
-        await db.flush()
-
-    # Ensure all location-department pairs exist in scope for historical terminal mobility
-    locs = (await db.scalars(select(Location))).all()
-    depts = (await db.scalars(select(Department))).all()
-    for loc in locs:
-        for d in depts:
-            await db.execute(
-                insert(LocationDepartment)
-                .values(location_id=loc.id, department_id=d.id, is_active=True)
-                .on_conflict_do_nothing()
-            )
+    # Ensure fallback TBD location exists for unassigned historical rows
+    tbd_loc = await db.scalar(select(Location).where(Location.code == "TBD"))
+    if not tbd_loc:
+        tbd_loc = Location(code="TBD", name="Unassigned / Pending Review")
+        db.add(tbd_loc)
     await db.flush()
+
     result = {}
     for label, model in (
         ("company", Company),
@@ -276,6 +268,75 @@ async def references(db):
             )
         ).all()
     )
+
+    # Conservative requester matching: link only unambiguous 1-to-1 active people.
+    ambiguous = object()
+    req_scoped: dict[tuple, object] = {}
+    req_global: dict[str, object] = {}
+    placeholders = {
+        "unspecified",
+        "admin",
+        "it",
+        "it staff",
+        "staff",
+        "unknown",
+        "n/a",
+        "na",
+        "none",
+        "general it pool",
+    }
+
+    all_reqs = (
+        await db.scalars(select(Requester).where(Requester.is_active.is_(True)))
+    ).all()
+    linked_emp_ids = {r.employee_record_id for r in all_reqs if r.employee_record_id}
+    candidates: list[
+        tuple[str, object, object, object, object | None, object | None]
+    ] = [
+        (
+            r.full_name,
+            r.company_id,
+            r.location_id,
+            r.department_id,
+            r.id,
+            r.employee_record_id,
+        )
+        for r in all_reqs
+    ]
+    for emp in (
+        await db.scalars(select(Employee).where(Employee.is_active.is_(True)))
+    ).all():
+        if emp.id not in linked_emp_ids:
+            candidates.append(
+                (
+                    emp.full_name,
+                    emp.company_id,
+                    emp.location_id,
+                    emp.department_id,
+                    None,
+                    emp.id,
+                )
+            )
+
+    for full_name, comp_id, loc_id, dept_id, req_id, emp_id in candidates:
+        norm_name = normalize(full_name)
+        if not norm_name or norm_name in placeholders:
+            continue
+        identity = (req_id, emp_id)
+        scoped_key = (norm_name, comp_id, loc_id, dept_id)
+        if scoped_key in req_scoped and req_scoped[scoped_key] != identity:
+            req_scoped[scoped_key] = ambiguous
+        elif scoped_key not in req_scoped:
+            req_scoped[scoped_key] = identity
+
+        if norm_name in req_global and req_global[norm_name] != identity:
+            req_global[norm_name] = ambiguous
+        elif norm_name not in req_global:
+            req_global[norm_name] = identity
+
+    result["ambiguous"] = ambiguous
+    result["req_scoped"] = req_scoped
+    result["req_global"] = req_global
     return result
 
 
@@ -463,6 +524,19 @@ def convert(row, refs, number):
     fingerprint = hashlib.sha256(
         json.dumps(hash_payload, separators=(",", ":")).encode()
     ).hexdigest()
+    norm_req = normalize(requester)
+    ambiguous = refs.get("ambiguous")
+    matched = refs.get("req_scoped", {}).get(
+        (norm_req, values["company_id"], values["location_id"], values["department_id"])
+    )
+    if matched is None:
+        matched = refs.get("req_global", {}).get(norm_req)
+    matched_req_id, matched_emp_id = (
+        matched
+        if isinstance(matched, tuple) and matched is not ambiguous
+        else (None, None)
+    )
+
     return dict(
         **values,
         id=uuid4(),
@@ -483,7 +557,8 @@ def convert(row, refs, number):
         closed_at=resolved if status == "CLSD" else None,
         created_at=created,
         updated_at=resolved or started or created,
-        employee_id=None,
+        requester_id=matched_req_id,
+        employee_id=matched_emp_id,
         creator_id=None,
         requester_contact_enc=None,
         closure_token_hash=None,
@@ -494,8 +569,6 @@ async def import_file(path, dry_run=False, batch_size=1000, replace=False):
     if not 1 <= batch_size <= 1000:
         raise ValueError("batch-size must be 1–1000")
     async with AsyncSessionLocal() as db:
-        refs = await references(db)
-
         if not dry_run:
             await db.execute(
                 update(Ticket)
@@ -571,6 +644,33 @@ async def import_file(path, dry_run=False, batch_size=1000, replace=False):
                 "errors": [],
                 "dry_run": True,
             }
+        for loc_id, dept_id in {
+            (row["location_id"], row["department_id"]) for row in prepared
+        }:
+            if (loc_id, dept_id) not in refs["scope"]:
+                await db.execute(
+                    insert(LocationDepartment)
+                    .values(location_id=loc_id, department_id=dept_id, is_active=True)
+                    .on_conflict_do_nothing()
+                )
+        emp_ids_missing_req = {
+            row["employee_id"]
+            for row in prepared
+            if row["employee_id"] and not row["requester_id"]
+        }
+        if emp_ids_missing_req:
+            req_by_emp = {}
+            for emp_row in (
+                await db.scalars(
+                    select(Employee).where(Employee.id.in_(emp_ids_missing_req))
+                )
+            ).all():
+                req_by_emp[emp_row.id] = (
+                    await ensure_employee_requester(db, emp_row)
+                ).id
+            for row in prepared:
+                if row["employee_id"] in req_by_emp and not row["requester_id"]:
+                    row["requester_id"] = req_by_emp[row["employee_id"]]
         # Reserve identifiers per month, reducing round-trips while preserving concurrency.
         months = {}
         for row in prepared:
