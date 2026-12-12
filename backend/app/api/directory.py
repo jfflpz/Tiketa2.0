@@ -308,8 +308,7 @@ async def users(
     )
     stats_rows = (await db.execute(stats_query)).all()
     stats_map = {
-        row.tech_id: (row.active_bench, row.closed_repairs)
-        for row in stats_rows
+        row.tech_id: (row.active_bench, row.closed_repairs) for row in stats_rows
     }
 
     photo_rows = (
