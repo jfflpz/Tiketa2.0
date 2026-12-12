@@ -110,9 +110,21 @@ export function useEmployeeIntake() {
 
   // Invalidate match if user modifies employeeId or email after a match
   const handleEmployeeIdChange = (val: string) => {
-    // Only accept numeric ASCII digits (1-50 digits), preserving leading zeros
-    const digitsOnly = val.replace(/\D/g, '').slice(0, 50);
-    setEmployeeId(digitsOnly);
+    const upper = val.trimStart().toUpperCase();
+    let sanitized: string;
+    if (upper === 'N' || upper === 'NE' || upper.startsWith('NE-')) {
+      const tail =
+        upper.length > 2
+          ? '-' + upper.slice(upper.startsWith('NE-') ? 3 : 2).replace(/\D/g, '')
+          : '';
+      sanitized = (upper.slice(0, upper.length === 1 ? 1 : 2) + tail).slice(0, 50);
+    } else if (/^NE[0-9]/.test(upper)) {
+      sanitized = ('NE-' + upper.slice(2).replace(/\D/g, '')).slice(0, 50);
+    } else {
+      // Preserve leading zeros; strip non-numeric prefixes like FS-
+      sanitized = upper.replace(/\D/g, '').slice(0, 50);
+    }
+    setEmployeeId(sanitized);
     if (isMatched) {
       setIsMatched(false);
       setMatchToken(null);

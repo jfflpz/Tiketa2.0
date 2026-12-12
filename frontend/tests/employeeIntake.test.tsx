@@ -262,4 +262,41 @@ describe('kiosk employee record matching and intake', () => {
       );
     });
   });
+
+  it('accepts NE-0001 non-employee ref on /report without stripping NE prefix and submits via match_token', async () => {
+    const matchSpy = vi.spyOn(directoryApi, 'matchEmployee').mockResolvedValue({
+      ...mockMatchSuccess,
+      employee: { ...mockMatchSuccess.employee, full_name: 'Part Timer One' },
+    });
+    const submitSpy = vi.spyOn(ticketsApi, 'submitPublicTicket').mockResolvedValue(mockSubmitSuccess);
+    renderKiosk();
+
+    const idInput = screen.getByPlaceholderText('e.g. 1042');
+    const emailInput = screen.getByPlaceholderText('e.g. employee@fivestarbus.com');
+
+    fireEvent.change(idInput, { target: { value: 'ne-0001' } });
+    expect(idInput).toHaveProperty('value', 'NE-0001');
+
+    fireEvent.change(emailInput, { target: { value: 'pt1@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+
+    await waitFor(() => {
+      expect(matchSpy).toHaveBeenCalledWith(
+        { employee_id: 'NE-0001', email: 'pt1@example.com' },
+        expect.any(String)
+      );
+    });
+    await screen.findByText('Employee details matched.');
+
+    fireEvent.click(screen.getByRole('button', { name: /Submit Help Request/i }));
+    await waitFor(() => {
+      expect(submitSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          employee_id: undefined,
+          match_token: 'valid-match-jwt-token',
+        }),
+        expect.any(String)
+      );
+    });
+  });
 });

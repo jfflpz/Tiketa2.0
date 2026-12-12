@@ -21,6 +21,7 @@ export const useQuickIntake = () => {
   const [employee, setEmployee] = useState<EmployeeLookupResult | null>(null);
   const [lookupMessage, setLookupMessage] = useState('Enter an employee ID to find their registered profile.');
   const [lookupPending, setLookupPending] = useState(false);
+  const [lookupNotFound, setLookupNotFound] = useState(false);
   const [retry, setRetry] = useState(0);
 
   // Non-employee requester selection & registration (B-E1 / F-E1)
@@ -120,9 +121,54 @@ export const useQuickIntake = () => {
     let cancelled = false;
     setEmployee(null);
     setLookupPending(false);
+    setLookupNotFound(false);
     const id = employeeId.trim();
-    if (!isOpen || !/^[0-9]{1,50}$/.test(id)) {
-      setLookupMessage(id ? 'Use 1–50 digits only, without the FS- prefix.' : 'Enter an employee ID to find their registered profile.');
+    if (!isOpen) return;
+
+    if (/^NE-[0-9]{4,}$/i.test(id)) {
+      setLookupPending(true);
+      setLookupMessage('Looking up non-employee reference…');
+      const timer = window.setTimeout(async () => {
+        try {
+          const matches = await directoryApi.listRequesters({
+            requester_type: 'nonemployee',
+            q: id.toUpperCase(),
+            limit: 10,
+          });
+          if (cancelled || sequence !== lookupSequence.current) return;
+          const exact = matches.find(
+            (r) => (r.external_ref || '').toUpperCase() === id.toUpperCase()
+          );
+          if (exact) {
+            setRequesterType('nonemployee');
+            setNonEmployees((prev) =>
+              prev.some((p) => p.id === exact.id) ? prev : [exact, ...prev]
+            );
+            setSelectedNonEmployee(exact);
+            setShowRegisterNonEmp(false);
+            setLookupMessage('');
+            return;
+          }
+          setLookupNotFound(true);
+          setLookupMessage('No active non-employee matches this reference code.');
+        } catch (err: unknown) {
+          if (cancelled || sequence !== lookupSequence.current) return;
+          setLookupMessage(
+            extractApiErrorMessage(err, 'Non-employee lookup is unavailable. Please retry.')
+          );
+        } finally {
+          if (!cancelled && sequence === lookupSequence.current) setLookupPending(false);
+        }
+      }, 300);
+      return () => { cancelled = true; window.clearTimeout(timer); };
+    }
+
+    if (!/^[0-9]{1,50}$/.test(id)) {
+      setLookupMessage(
+        id
+          ? 'Use 1–50 digits only, without the FS- prefix (or NE-0001 for non-employees).'
+          : 'Enter an employee ID to find their registered profile.'
+      );
       return;
     }
     setLookupPending(true);
@@ -132,14 +178,18 @@ export const useQuickIntake = () => {
         const profile = await directoryApi.lookupEmployee(id);
         if (cancelled || sequence !== lookupSequence.current) return;
         if (!profile.is_active || profile.employee_id !== id) {
+          setLookupNotFound(true);
           setLookupMessage('No active employee matches this ID. Ask an administrator to add or correct the employee profile, then retry.');
           return;
         }
+        setLookupNotFound(false);
         setEmployee(profile);
         setLookupMessage('Registered employee found. Company, terminal and department come from the directory.');
       } catch (err: unknown) {
         if (cancelled || sequence !== lookupSequence.current) return;
-        setLookupMessage(axios.isAxiosError(err) && err.response?.status === 404
+        const is404 = axios.isAxiosError(err) && err.response?.status === 404;
+        setLookupNotFound(is404);
+        setLookupMessage(is404
           ? 'No active employee matches this ID. Ask an administrator to add or correct the employee profile, then retry.'
           : extractApiErrorMessage(err, 'Employee lookup is unavailable. Please retry.'));
       } finally {
@@ -152,13 +202,14 @@ export const useQuickIntake = () => {
   const changeEmployeeId = (value: string) => {
     ++lookupSequence.current;
     setEmployee(null);
+    setLookupNotFound(false);
     setError('');
     setEmployeeId(value);
   };
-
   const reset = () => {
     setRequesterType('employee');
     changeEmployeeId('');
+    setLookupNotFound(false);
     setSelectedNonEmployee(null);
     setNonEmployeeQuery('');
     setShowRegisterNonEmp(false);
@@ -261,7 +312,14 @@ export const useQuickIntake = () => {
     employee,
     lookupMessage,
     lookupPending,
-    retryLookup: () => { setEmployee(null); ++lookupSequence.current; setRetry((value) => value + 1); },
+    lookupNotFound,
+    switchToRegisterNonEmployee: () => {
+      setRequesterType('nonemployee');
+      setShowRegisterNonEmp(true);
+      setNewNonEmpRef('');
+      setError('');
+    },
+    retryLookup: () => { setEmployee(null); setLookupNotFound(false); ++lookupSequence.current; setRetry((value) => value + 1); },
     nonEmployeeQuery,
     setNonEmployeeQuery,
     nonEmployees,

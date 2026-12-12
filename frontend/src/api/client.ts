@@ -598,7 +598,7 @@ export const locationApi = {
 
 export const ticketsApi = {
     submitPublicTicket: async (payload: {
-    employee_id: string;
+    employee_id?: string;
     actual_requester_employee_id?: string | null;
     task_code: string;
     reported_issue_code?: string;

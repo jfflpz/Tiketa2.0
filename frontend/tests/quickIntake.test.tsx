@@ -140,4 +140,35 @@ describe('staff quick intake', () => {
       location: created.location, department: created.department, dateStarted: created.dateStarted,
     });
   });
+
+  it('offers Register as Non-Employee shortcut on 404 lookup and auto-generates NE ref when external_ref is blank', async () => {
+    vi.mocked(directoryApi.lookupEmployee).mockRejectedValueOnce(apiError(404, 'Active employee not found'));
+    vi.spyOn(directoryApi, 'listRequesters').mockResolvedValue([]);
+    const regSpy = vi.spyOn(directoryApi, 'registerNonEmployeeRequester').mockResolvedValue({
+      id: 'req-ne-1',
+      requester_type: 'nonemployee',
+      external_ref: 'NE-0001',
+      full_name: 'Walk-in Contractor',
+      email: null,
+      company_id: profile.company_id,
+      location_id: profile.location_id,
+      department_id: profile.department_id,
+      is_active: true,
+    });
+
+    openModal();
+    fireEvent.change(screen.getByLabelText('Employee ID'), { target: { value: '99999' } });
+    const registerShortcut = await screen.findByRole('button', { name: /Register as Non-Employee/i });
+    fireEvent.click(registerShortcut);
+
+    fireEvent.change(screen.getByPlaceholderText(/Alex Reyes/i), { target: { value: 'Walk-in Contractor' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Non-Employee Profile/i }));
+
+    await waitFor(() => {
+      expect(regSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ full_name: 'Walk-in Contractor', external_ref: null })
+      );
+    });
+    await screen.findByText('NE-0001');
+  });
 });
