@@ -4,7 +4,7 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import Integer, cast, func, or_, select
+from sqlalchemy import Integer, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.deps import DB, Admin, CurrentUser, require_permission, require_roles
@@ -15,7 +15,7 @@ from app.core.cache import (
 )
 from app.core.config import settings
 from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
-from app.core.security import digest, issue_match_token, verify_match_token
+from app.core.security import digest, encrypt, issue_match_token, verify_match_token
 from app.models import (
     Company,
     Department,
@@ -51,6 +51,8 @@ from app.schemas import (
     LocationDepartmentUpdate,
     NonEmployeeRequesterCreate,
     PlanInput,
+    PromoteRequesterInput,
+    PromoteRequesterOut,
     RequesterOut,
     ScopeInput,
     StaffAvailabilityOut,
@@ -60,7 +62,12 @@ from app.schemas import (
     UserUpdate,
 )
 from app.services.categories import build_category_views
-from app.services.directory import employee_view, find_employee, validate_scope
+from app.services.directory import (
+    employee_view,
+    employee_views,
+    find_employee,
+    validate_scope,
+)
 from app.services.tickets import now
 
 router = APIRouter(tags=["Directory"])
@@ -603,12 +610,14 @@ async def employees(
     if is_active is not None:
         query = query.where(Employee.is_active == is_active)
 
-    records = (
-        await db.scalars(
-            query.order_by(Employee.employee_id).offset(offset).limit(limit)
-        )
-    ).all()
-    return [await employee_view(db, row) for row in records]
+    records = list(
+        (
+            await db.scalars(
+                query.order_by(Employee.employee_id).offset(offset).limit(limit)
+            )
+        ).all()
+    )
+    return await employee_views(db, records)
 
 
 @router.post("/admin/employees", status_code=201)
@@ -1005,3 +1014,86 @@ async def list_requesters(
             .limit(limit)
         )
     ).all()
+
+
+@router.post(
+    "/admin/requesters/{requester_id}/promote",
+    response_model=PromoteRequesterOut,
+)
+async def promote_requester(
+    requester_id: UUID,
+    body: PromoteRequesterInput,
+    db: DB,
+    admin: Admin,
+):
+    req = await db.get(Requester, requester_id, with_for_update=True)
+    if not req:
+        raise HTTPException(404, "Requester not found")
+    if not req.is_active:
+        raise HTTPException(409, "Cannot promote an inactive requester")
+    if req.requester_type != "nonemployee" or req.employee_record_id is not None:
+        raise HTTPException(409, "Requester is already linked to an employee record")
+
+    clean_emp_id = body.employee_id.strip()
+    if await db.scalar(select(Employee.id).where(Employee.employee_id == clean_emp_id)):
+        raise HTTPException(409, "Employee ID already exists")
+
+    next_email = (
+        str(body.email).strip().lower()
+        if "email" in body.model_fields_set and body.email is not None
+        else (req.email.strip().lower() if req.email else None)
+    )
+    if next_email and await db.scalar(
+        select(Employee.id).where(func.lower(Employee.email) == next_email)
+    ):
+        raise HTTPException(409, "Email already belongs to another employee")
+
+    company_id = body.company_id or req.company_id
+    location_id = body.location_id or req.location_id
+    department_id = body.department_id or req.department_id
+    await validate_scope(db, location_id, department_id, company_id)
+
+    full_name = body.full_name.strip() if body.full_name else req.full_name
+    new_emp = Employee(
+        employee_id=clean_emp_id,
+        full_name=full_name,
+        email=next_email,
+        company_id=company_id,
+        location_id=location_id,
+        department_id=department_id,
+        is_active=True,
+    )
+    db.add(new_emp)
+    await db.flush()
+
+    req.requester_type = "employee"
+    req.employee_record_id = new_emp.id
+    req.full_name = full_name
+    req.email = next_email
+    req.company_id = company_id
+    req.location_id = location_id
+    req.department_id = department_id
+
+    backfill_res = await db.execute(
+        update(Ticket)
+        .where(Ticket.requester_id == req.id, Ticket.employee_id.is_(None))
+        .values(employee_id=new_emp.id)
+    )
+    if next_email:
+        await db.execute(
+            update(Ticket)
+            .where(
+                Ticket.requester_id == req.id,
+                Ticket.status.in_(["OPEN", "PROG", "RESL"]),
+                Ticket.requester_contact_enc.is_(None),
+            )
+            .values(requester_contact_enc=encrypt(next_email))
+        )
+
+    await db.commit()
+    await db.refresh(req)
+    return PromoteRequesterOut(
+        requester=RequesterOut.model_validate(req),
+        employee_id_number=new_emp.employee_id,
+        backfilled_tickets=backfill_res.rowcount or 0,
+    )

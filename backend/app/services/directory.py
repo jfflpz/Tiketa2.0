@@ -60,26 +60,52 @@ async def find_nonemployee_requester(db: AsyncSession, external_ref: str) -> Req
     return req
 
 
-async def employee_view(db: AsyncSession, employee):
-    result = {
-        key: getattr(employee, key)
-        for key in (
-            "id",
-            "employee_id",
-            "full_name",
-            "email",
-            "company_id",
-            "location_id",
-            "department_id",
-            "is_active",
-        )
+async def employee_views(db: AsyncSession, employees: list[Employee]) -> list[dict]:
+    if not employees:
+        return []
+    comp_ids = {e.company_id for e in employees}
+    loc_ids = {e.location_id for e in employees}
+    dept_ids = {e.department_id for e in employees}
+
+    comp_map = {
+        c.id: c.name
+        for c in (
+            await db.scalars(select(Company).where(Company.id.in_(comp_ids)))
+        ).all()
     }
-    for label, model in (
-        ("company", Company),
-        ("location", Location),
-        ("department", Department),
-    ):
-        result[label + "_name"] = (
-            await db.get(model, getattr(employee, label + "_id"))
-        ).name
-    return result
+    loc_map = {
+        loc.id: loc.name
+        for loc in (
+            await db.scalars(select(Location).where(Location.id.in_(loc_ids)))
+        ).all()
+    }
+    dept_map = {
+        d.id: d.name
+        for d in (
+            await db.scalars(select(Department).where(Department.id.in_(dept_ids)))
+        ).all()
+    }
+
+    fields = (
+        "id",
+        "employee_id",
+        "full_name",
+        "email",
+        "company_id",
+        "location_id",
+        "department_id",
+        "is_active",
+    )
+    return [
+        {
+            **{key: getattr(emp, key) for key in fields},
+            "company_name": comp_map.get(emp.company_id, ""),
+            "location_name": loc_map.get(emp.location_id, ""),
+            "department_name": dept_map.get(emp.department_id, ""),
+        }
+        for emp in employees
+    ]
+
+
+async def employee_view(db: AsyncSession, employee):
+    return (await employee_views(db, [employee]))[0]
