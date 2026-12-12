@@ -467,20 +467,25 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
           ? get().verifiedTicket?.id
           : undefined);
 
+      let reissueNotifyStatus: 'sent' | 'skipped_no_email' | 'delivery_failed' | null = null;
       if (resolvedTicketId) {
         try {
           const reissue = await ticketsApi.reissueVerification(resolvedTicketId);
+          reissueNotifyStatus = reissue?.notification_status ?? null;
           if (reissue && reissue.closure_url) {
             link = reissue.closure_url;
             isClosureCredential = true;
-          } else if (reissue) {
+          } else if (
+            reissue &&
+            reissueNotifyStatus !== 'skipped_no_email' &&
+            reissueNotifyStatus !== 'delivery_failed'
+          ) {
             emailDispatched = true;
           }
         } catch {
           // Reissue failed or unauthorized (e.g. unauthenticated kiosk or non-RESL ticket)
         }
       }
-
       let copySuccess = false;
       try {
         if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
@@ -519,6 +524,18 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
             'warning'
           );
         }
+      } else if (reissueNotifyStatus === 'delivery_failed') {
+        get().addToast(
+          'Email Delivery Failed',
+          `Could not send verification email. Tracking link${copySuccess ? ' copied' : ''}: ${link}`,
+          'warning'
+        );
+      } else if (reissueNotifyStatus === 'skipped_no_email') {
+        get().addToast(
+          'No Registered Email',
+          `Requester has no email on file. Tracking link${copySuccess ? ' copied' : ''}: ${link}`,
+          'info'
+        );
       } else {
         if (copySuccess) {
           get().addToast(

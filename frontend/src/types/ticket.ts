@@ -140,6 +140,7 @@ export interface Ticket {
   isPaused?: boolean;
   pausedAt?: string;
   claimedAt?: string;
+  closedAt?: string;
   repairStartedAt?: string;
   activeLaborSeconds?: number;
   currentIntervalStartedAt?: string;

@@ -306,6 +306,7 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     repair_started_at?: string | null;
     active_labor_seconds?: number | null;
     current_interval_started_at?: string | null;
+    notification_status?: 'sent' | 'skipped_no_email' | 'delivery_failed' | null;
 }
 
 export interface RequesterItem {
@@ -380,6 +381,7 @@ export interface ReissueVerificationOut {
     closure_token?: string;
     closure_url: string | null;
     expires_in_hours?: number;
+    notification_status?: 'sent' | 'skipped_no_email' | 'delivery_failed' | null;
 }
 
 export const authApi = {

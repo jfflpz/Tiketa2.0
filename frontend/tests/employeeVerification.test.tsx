@@ -13,6 +13,8 @@ vi.mock('../src/api/client', async () => {
     ...actual,
     ticketsApi: {
       ...actual.ticketsApi,
+      getQueue: vi.fn(async () => []),
+      updateStatus: vi.fn(),
       verifyAccess: vi.fn(),
       getMyTickets: vi.fn(),
       reissueVerification: vi.fn(),
@@ -583,5 +585,44 @@ describe('Employee Ticket Verification Flow', () => {
     expect(reopenedTicket?.requestor).toBe('Ricardo Ramos');
     expect(reopenedTicket?.workedBy).toBe('Nathaniel D. Esguerra');
     expect(reopenedTicket?.task).toBe('Network Configuration');
+  });
+
+  it('17. reports accurate toasts for skipped_no_email and delivery_failed notification_status on RESL', async () => {
+    useAppStore.setState({
+      currentUser: {
+        id: 'tech-1',
+        username: 'tech',
+        name: 'Tech User',
+        role: 'it',
+        email: 'tech@example.com',
+        status: 'active',
+        effective_permissions: ['workbench:access', 'tickets:view', 'tickets:claim'],
+      } as any,
+      tickets: [MOCK_TICKET_1],
+      toasts: [],
+    });
+
+    vi.mocked(ticketsApi.updateStatus).mockResolvedValueOnce({
+      ...MOCK_SERVER_TICKET_1,
+      status: 'RESL',
+      notification_status: 'skipped_no_email',
+    });
+    const okNoEmail = await useAppStore
+      .getState()
+      .updateTicketStatusApi(MOCK_TICKET_1.id, 'RESL', 'SITE');
+    expect(okNoEmail).toBe(true);
+    expect(useAppStore.getState().toasts.some((t) => t.title === 'Resolved (No Email)')).toBe(true);
+
+    useAppStore.setState({ toasts: [], tickets: [MOCK_TICKET_1] });
+    vi.mocked(ticketsApi.updateStatus).mockResolvedValueOnce({
+      ...MOCK_SERVER_TICKET_1,
+      status: 'RESL',
+      notification_status: 'delivery_failed',
+    });
+    const okFailed = await useAppStore
+      .getState()
+      .updateTicketStatusApi(MOCK_TICKET_1.id, 'RESL', 'REM');
+    expect(okFailed).toBe(true);
+    expect(useAppStore.getState().toasts.some((t) => t.title === 'Resolved (Email Failed)')).toBe(true);
   });
 });

@@ -268,11 +268,26 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
           );
         }
       } else if (status === 'RESL') {
-        get().addToast(
-          'Verification Email Sent',
-          'A secure closure verification email has been delivered to the employee.',
-          'info'
-        );
+        const notifyStatus = res?.notification_status;
+        if (notifyStatus === 'skipped_no_email') {
+          get().addToast(
+            'Resolved (No Email)',
+            'Requester has no registered email; ticket will auto-close in 1 hour unless confirmed by delegate.',
+            'info'
+          );
+        } else if (notifyStatus === 'delivery_failed') {
+          get().addToast(
+            'Resolved (Email Failed)',
+            'Ticket resolved, but verification email failed to send. Retry via Reissue Verification Link if needed.',
+            'warning'
+          );
+        } else {
+          get().addToast(
+            'Verification Email Sent',
+            'A secure closure verification email has been delivered to the employee.',
+            'info'
+          );
+        }
       }
 
       try {
