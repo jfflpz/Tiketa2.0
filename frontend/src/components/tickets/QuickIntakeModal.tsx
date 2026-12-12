@@ -103,14 +103,23 @@ export const QuickIntakeModal = () => {
                 <>
                   <label className="block text-xs font-semibold text-ink">
                     Employee ID
-                    <input autoFocus required type="text" inputMode="numeric" maxLength={50} pattern="[0-9]{1,50}"
+                    <input autoFocus required type="text" maxLength={50}
                       value={form.employeeId} onChange={(event) => form.changeEmployeeId(event.target.value)}
-                      placeholder="e.g. 1042" aria-describedby="quick-intake-lookup" className={fieldClass + ' mt-1'} />
+                      placeholder="e.g. 1042 or NE-0001" aria-describedby="quick-intake-lookup" className={fieldClass + ' mt-1'} />
                   </label>
-                  <div id="quick-intake-lookup" role="status" className="text-xs text-ink-subtle">
-                    {form.lookupMessage}
+                  <div id="quick-intake-lookup" role="status" className="text-xs text-ink-subtle flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>{form.lookupMessage}</span>
                     {!form.employee && !form.lookupPending && /^[0-9]{1,50}$/.test(form.employeeId.trim()) && (
-                      <button type="button" onClick={form.retryLookup} className="ml-2 underline text-ink">Retry lookup</button>
+                      <button type="button" onClick={form.retryLookup} className="underline text-ink">Retry lookup</button>
+                    )}
+                    {!form.employee && !form.lookupPending && form.lookupNotFound && (
+                      <button
+                        type="button"
+                        onClick={form.switchToRegisterNonEmployee}
+                        className="font-semibold text-orange-600 hover:underline"
+                      >
+                        Register as Non-Employee (Auto NE-ID)
+                      </button>
                     )}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -158,7 +167,7 @@ export const QuickIntakeModal = () => {
                         />
                         <input
                           type="text"
-                          placeholder="External Ref / ID (optional)"
+                          placeholder="External Ref (blank = auto NE-XXXX)"
                           value={form.newNonEmpRef}
                           onChange={(e) => form.setNewNonEmpRef(e.target.value)}
                           className={fieldClass}
@@ -232,6 +241,13 @@ export const QuickIntakeModal = () => {
                           </option>
                         ))}
                       </select>
+                      {form.selectedNonEmployee?.external_ref && (
+                        <p className="text-[11px] text-ink-subtle">
+                          Assigned Non-Employee Ref:{' '}
+                          <strong className="font-mono text-ink">{form.selectedNonEmployee.external_ref}</strong>
+                          {form.selectedNonEmployee.email ? ' (usable on /report)' : ' (add email to enable /report)'}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>

@@ -313,16 +313,15 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
                 <input
                   id="kiosk-emp-id"
                   type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
                   value={employeeId}
                   onChange={(e) => onEmployeeIdChange(e.target.value)}
                   placeholder="e.g. 1042"
                   disabled={isMatching || isCooldown}
-                  className="w-full px-4 py-3 bg-canvas border border-line rounded-2xl text-sm font-bold text-ink tracking-wider focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15 disabled:opacity-60 transition-all"
+                  className="w-full px-4 py-3 bg-canvas border border-line rounded-2xl text-sm font-bold text-ink tracking-wider focus:outline-none
+                  focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15 disabled:opacity-60 transition-all"
                 />
                 <span className="block text-[11px] text-ink-subtle">
-                  Type your numeric ID (keep any starting zeros)
+                  Type your numeric ID (keep any starting zeros) or Non-Employee Ref (e.g. NE-0001)
                 </span>
               </div>
 

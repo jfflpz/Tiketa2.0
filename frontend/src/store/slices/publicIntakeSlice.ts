@@ -162,9 +162,11 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
     const sessionId = getOrCreateKioskSessionId();
 
     try {
+      const cleanEmpId = input.employeeId.trim();
+      const isNumericEmpId = /^[0-9]{1,50}$/.test(cleanEmpId);
       const res = await ticketsApi.submitPublicTicket(
         {
-          employee_id: input.employeeId,
+          employee_id: isNumericEmpId ? cleanEmpId : undefined,
           actual_requester_employee_id: input.actualRequesterEmployeeId || undefined,
           task_code: input.taskCode,
           reported_issue_code: input.taskCode,
