@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ExternalLink,
   Clock,
+  Link2,
 } from 'lucide-react';
 import type { Ticket } from '../../../types/ticket';
 import type { TeamMember } from '../../../types/team';
@@ -45,6 +46,7 @@ export interface TicketQueueTableProps {
   onResolveTicket: (e: React.MouseEvent, ticket: Ticket) => void;
   onCopyVerification: (e: React.MouseEvent, ticketCode: string) => void;
   onAssignTicket: (ticketId: string, techName: string, techId: string) => void;
+  onLinkRequester?: (ticket: Ticket) => void;
 }
 
 const getPriorityBadge = (priority: Ticket['priority']) => {
@@ -72,6 +74,7 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
   onResolveTicket,
   onCopyVerification,
   onAssignTicket,
+  onLinkRequester,
 }) => {
   const currentUser = useAppStore((state) => state.currentUser);
   const sortedTickets = sortTicketsSprint5(tickets);
@@ -160,7 +163,14 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
 
                   {/* Requestor & Department */}
                   <td className="py-3 px-3 whitespace-nowrap">
-                    <p className="font-semibold text-ink">{ticket.requestor}</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="font-semibold text-ink">{ticket.requestor}</p>
+                      {!ticket.requesterId && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                          Unlinked
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[11px] text-ink-faint">{ticket.department}</p>
                   </td>
 
@@ -272,6 +282,20 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                               <span>Verification</span>
                             </>
                           )}
+                        </button>
+                      )}
+                      {onLinkRequester && !ticket.requesterId && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onLinkRequester(ticket);
+                          }}
+                          className="px-2 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+                          aria-label={`Link requester for ${ticket.ticketCode}`}
+                        >
+                          <Link2 className="w-3 h-3" />
+                          <span>Link</span>
                         </button>
                       )}
                       <button

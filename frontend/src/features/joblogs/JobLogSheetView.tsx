@@ -9,10 +9,12 @@ import {
   AlertCircle,
   RefreshCw,
   X,
+  Link2,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { COMPANIES } from '../../constants/domain';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { LinkTicketRequesterModal } from '../../components/tickets/LinkTicketRequesterModal';
 import { ticketsApi } from '../../api/client';
 import { mapStaffTicket } from '../../utils/mapStaffTicket';
 import { formatStandardTime } from '../../utils/timeFormat';
@@ -36,8 +38,12 @@ export const JobLogSheetView: React.FC = () => {
   const [companyFilter, setCompanyFilter] = useState('ALL');
   const [modeFilter, setModeFilter] = useState<'ALL' | 'SITE' | 'REM'>('ALL');
   const [sheetSearch, setSheetSearch] = useState('');
+  const [unlinkedOnly, setUnlinkedOnly] = useState(false);
+  const [ticketToLink, setTicketToLink] = useState<Ticket | null>(null);
 
   const isSupervisorOrAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
+  const canLinkRequester =
+    currentUser?.role === 'it' || currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
   const accountEmployeeName = currentUser?.name ?? 'IT Specialist';
 
   const loadAuthoritativeHistory = useCallback(async () => {
@@ -56,6 +62,7 @@ export const JobLogSheetView: React.FC = () => {
         technician_id: techIdParam,
         limit: 2000,
         status: 'ALL',
+        ...(unlinkedOnly ? { unlinked_only: true } : {}),
       });
 
       if (Array.isArray(data)) {
@@ -77,7 +84,7 @@ export const JobLogSheetView: React.FC = () => {
     } finally {
       setIsLoadingHistory(false);
     }
-  }, [isSupervisorOrAdmin, currentUser?.id]);
+  }, [isSupervisorOrAdmin, currentUser?.id, unlinkedOnly]);
 
   useEffect(() => {
     if (!isSupervisorOrAdmin && currentUser?.id) {
@@ -113,8 +120,14 @@ export const JobLogSheetView: React.FC = () => {
     });
   }, [isSupervisorOrAdmin, currentUser?.id, historyTickets, queueTickets]);
 
+  const unlinkedCount = useMemo(
+    () => candidateTickets.filter((t) => !t.requesterId).length,
+    [candidateTickets]
+  );
+
   const filteredLogs = useMemo(() => {
     return candidateTickets.filter((t) => {
+      if (unlinkedOnly && t.requesterId) return false;
       if (companyFilter !== 'ALL' && t.companyCode !== companyFilter) return false;
       if (modeFilter !== 'ALL' && t.mode !== modeFilter) return false;
       const q = sheetSearch.trim().toLowerCase();
@@ -128,7 +141,7 @@ export const JobLogSheetView: React.FC = () => {
         (t.workedBy && t.workedBy.toLowerCase().includes(q))
       );
     });
-  }, [candidateTickets, companyFilter, modeFilter, sheetSearch]);
+  }, [candidateTickets, unlinkedOnly, companyFilter, modeFilter, sheetSearch]);
 
   const ledgerSummary = useMemo(() => {
     let totalHours = 0;
@@ -283,6 +296,22 @@ export const JobLogSheetView: React.FC = () => {
               )}
             </div>
 
+            {canLinkRequester && (
+              <button
+                type="button"
+                onClick={() => setUnlinkedOnly((v) => !v)}
+                aria-pressed={unlinkedOnly}
+                className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-colors press-fx ${
+                  unlinkedOnly
+                    ? 'bg-amber-500 text-white border-amber-500'
+                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Unlinked Only ({unlinkedCount})</span>
+              </button>
+            )}
+
             <select
               aria-label="Filter by company"
               value={companyFilter}
@@ -392,7 +421,16 @@ export const JobLogSheetView: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-ink-muted">{t.department}</td>
-                    <td className="py-2.5 px-3 font-semibold text-ink">{t.requestor}</td>
+                    <td className="py-2.5 px-3 font-semibold text-ink">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>{t.requestor}</span>
+                        {!t.requesterId && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                            Unlinked
+                          </span>
+                        )}
+                      </span>
+                    </td>
                     <td className="py-2.5 px-3 font-medium text-ink">{t.task}</td>
                     <td className="py-2.5 px-3 max-w-[260px] truncate text-ink-subtle">
                       {t.description}
@@ -421,16 +459,32 @@ export const JobLogSheetView: React.FC = () => {
                       {t.workedBy?.trim() ? t.workedBy : 'Unassigned'}
                     </td>
                     <td className="py-2.5 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedTicketId(t.id);
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-canvas border border-line hover:bg-orange-500 hover:text-white hover:border-orange-500 text-ink text-xs font-semibold transition-colors press-fx"
-                      >
-                        Edit
-                      </button>
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {canLinkRequester && !t.requesterId && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setTicketToLink(t);
+                            }}
+                            aria-label={`Link requester for ${t.ticketCode}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 text-xs font-bold transition-colors press-fx"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>Link</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedTicketId(t.id);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-canvas border border-line hover:bg-orange-500 hover:text-white hover:border-orange-500 text-ink text-xs font-semibold transition-colors press-fx"
+                        >
+                          Edit
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -439,6 +493,15 @@ export const JobLogSheetView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <LinkTicketRequesterModal
+        ticket={ticketToLink}
+        onClose={() => setTicketToLink(null)}
+        onLinked={() => {
+          loadAuthoritativeHistory();
+          useAppStore.getState().fetchQueueApi?.();
+        }}
+      />
     </div>
   );
 };
