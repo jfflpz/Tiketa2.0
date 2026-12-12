@@ -215,6 +215,14 @@ async def test_ep3_r4_directory_import_and_conservative_historical_linking(
                 "Department": "CASH",
             },
             {
+                "Employee ID": "0074",
+                "Full Name": "Blank Scope Driver",
+                "Email": None,
+                "Company": None,
+                "Location": float("nan"),
+                "Department": "",
+            },
+            {
                 "Employee ID": "0072",
                 "Full Name": "Alex Duplicate",
                 "Email": "",
@@ -234,11 +242,11 @@ async def test_ep3_r4_directory_import_and_conservative_historical_linking(
     ).to_excel(dir_path, index=False)
 
     dry = await import_directory(dir_path, dry_run=True, report_out=report_path)
-    assert dry["would_insert"] == 3 and dry["missing_email"] == 2
+    assert dry["would_insert"] == 4 and dry["missing_email"] == 3
     assert report_path.exists()
 
     live = await import_directory(dir_path, dry_run=False, report_out=report_path)
-    assert live["inserted"] == 3 and live["missing_email"] == 2
+    assert live["inserted"] == 4 and live["missing_email"] == 3
 
     async with AsyncSessionLocal() as db:
         emp_unique = await db.scalar(
@@ -443,3 +451,56 @@ async def test_ep3_r5_incomplete_credentials_self_healing_and_batch_ticket_linki
         )
     ).json()
     assert after_summary["unlinked_tickets"] == summary["unlinked_tickets"] - 2
+
+
+@pytest.mark.asyncio
+async def test_ep3_it_tech_can_list_unassigned_unlinked_history(client, accounts):
+    async with AsyncSessionLocal() as db:
+        from datetime import UTC, date, datetime
+        from uuid import uuid4
+
+        from app.core.security import encrypt
+
+        emp = await db.scalar(select(Employee).where(Employee.employee_id == "1042"))
+        admin = await db.scalar(select(User).where(User.username == "admin"))
+        legacy_tid = uuid4()
+        stamp = datetime.now(UTC)
+        db.add(
+            Ticket(
+                id=legacy_tid,
+                ticket_code="T-2612-955",
+                requester_id=None,
+                employee_id=None,
+                assigned_tech_id=admin.id,
+                company_id=emp.company_id,
+                location_id=emp.location_id,
+                department_id=emp.department_id,
+                requester_name="Legacy Walkin",
+                task_code="PRN-TS",
+                description_enc=encrypt("Unassigned unlinked closed ticket"),
+                mode="REM",
+                month="December 2026",
+                date_started=date(2026, 12, 1),
+                date_finished=date(2026, 12, 1),
+                started_at=stamp,
+                resolved_at=stamp,
+                closed_at=stamp,
+                duration=1,
+                status="CLSD",
+            )
+        )
+        await db.commit()
+
+    res_tech = await client.get(
+        "/api/v1/tickets/history?status=ALL&unlinked_only=true&limit=200",
+        headers=accounts["tech"],
+    )
+    assert res_tech.status_code == 200
+    assert any(row["id"] == str(legacy_tid) for row in res_tech.json())
+
+    res_intern = await client.get(
+        "/api/v1/tickets/history?status=ALL&unlinked_only=true&limit=200",
+        headers=accounts["intern"],
+    )
+    assert res_intern.status_code == 200
+    assert all(row["id"] != str(legacy_tid) for row in res_intern.json())

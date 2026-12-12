@@ -70,6 +70,15 @@ def _clean_id(val) -> str:
     return s
 
 
+def _clean_text(val) -> str:
+    if val is None or pd.isna(val):
+        return ""
+    s = str(val).strip()
+    if s.lower() in {"nan", "none"}:
+        return ""
+    return s
+
+
 def _clean_email(val) -> str | None:
     if val is None or pd.isna(val):
         return None
@@ -182,7 +191,7 @@ async def import_directory(
 
         for row_num, row in enumerate(frame.to_dict("records"), 2):
             emp_id = _clean_id(row.get("employee_id"))
-            full_name = str(row.get("full_name") or "").strip()
+            full_name = _clean_text(row.get("full_name"))
             email = _clean_email(row.get("email"))
             if not emp_id and not full_name:
                 continue
@@ -270,23 +279,15 @@ async def import_directory(
                 else:
                     seen_emails[email] = emp_id
 
-            comp_raw = row.get("company")
+            comp_raw = _clean_text(row.get("company"))
             comp_id = (
-                comp_map.get(normalize(comp_raw))
-                if comp_raw and str(comp_raw).strip()
-                else comp_map.get("fs")
+                comp_map.get(normalize(comp_raw)) if comp_raw else comp_map.get("fs")
             )
-            loc_raw = row.get("location")
-            loc_id = (
-                loc_map.get(normalize(loc_raw))
-                if loc_raw and str(loc_raw).strip()
-                else loc_map.get("tbd")
-            )
-            dept_raw = row.get("department")
+            loc_raw = _clean_text(row.get("location"))
+            loc_id = loc_map.get(normalize(loc_raw)) if loc_raw else loc_map.get("tbd")
+            dept_raw = _clean_text(row.get("department"))
             dept_id = (
-                dept_map.get(normalize(dept_raw))
-                if dept_raw and str(dept_raw).strip()
-                else dept_map.get("ops")
+                dept_map.get(normalize(dept_raw)) if dept_raw else dept_map.get("ops")
             )
             if not comp_id or not loc_id or not dept_id:
                 reconciliation.append(

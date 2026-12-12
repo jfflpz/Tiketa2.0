@@ -807,7 +807,10 @@ async def ticket_history(
                 403, "Staff in this role can only access their own job history"
             )
 
-        effective_tech_id = user.id
+        if user.role == "it" and unlinked_only and technician_id is None:
+            effective_tech_id = None
+        else:
+            effective_tech_id = user.id
 
     if date_from and date_to and date_from > date_to:
         raise HTTPException(422, "Start date must not be after end date")

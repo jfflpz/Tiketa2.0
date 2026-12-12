@@ -269,4 +269,54 @@ describe('EP3 F-R4: Incomplete Credentials Drawer & Historical Ticket Linking', 
     expect(screen.getByText('T-2612-901')).toBeTruthy();
     expect(screen.getByLabelText(/Link requester for T-2612-901/i)).toBeTruthy();
   });
+
+  it('allows regular IT tech to view and link unassigned unlinked history when Unlinked Only is active', async () => {
+    vi.mocked(ticketsApi.getHistory)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: 'ticket-legacy-unassigned',
+          ticket_code: 'T-2612-955',
+          company_id: 'comp-1',
+          location_id: 'loc-1',
+          department_id: 'dept-1',
+          requester_name: 'Legacy Walkin',
+          requester_id: null,
+          task_code: 'PRN-TS',
+          description: 'Unassigned legacy closed ticket',
+          mode: 'REM',
+          month: 'December 2026',
+          date_started: '2026-12-01',
+          date_finished: '2026-12-01',
+          time_started: '08:00:00',
+          time_finished: '09:00:00',
+          duration: 1,
+          status: 'CLSD',
+          assigned_tech_id: null,
+          user_confirmed_at: null,
+          created_at: '2026-12-01T08:00:00Z',
+        },
+      ]);
+
+    render(<JobLogSheetView />);
+
+    await waitFor(() => {
+      expect(ticketsApi.getHistory).toHaveBeenCalledWith(
+        expect.objectContaining({ technician_id: 'it-1' })
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Unlinked Only/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('T-2612-955')).toBeTruthy();
+    });
+
+    expect(ticketsApi.getHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        technician_id: undefined,
+        unlinked_only: true,
+      })
+    );
+  });
 });

@@ -57,7 +57,10 @@ export const JobLogSheetView: React.FC = () => {
       const dicts = useAppStore.getState().serverDictionaries;
       const currentStaff = useAppStore.getState().itTeamMembers;
 
-      const techIdParam = isSupervisorOrAdmin ? undefined : currentUser?.id;
+      const techIdParam =
+        isSupervisorOrAdmin || (currentUser?.role === 'it' && unlinkedOnly)
+          ? undefined
+          : currentUser?.id;
       const data = await ticketsApi.getHistory({
         technician_id: techIdParam,
         limit: 2000,
@@ -107,7 +110,7 @@ export const JobLogSheetView: React.FC = () => {
     }
     const combined = Array.from(map.values());
 
-    if (isSupervisorOrAdmin) {
+    if (isSupervisorOrAdmin || (currentUser?.role === 'it' && unlinkedOnly)) {
       return combined;
     }
     return combined.filter((t) => {
@@ -118,7 +121,7 @@ export const JobLogSheetView: React.FC = () => {
         Boolean(t.collaborator_ids?.includes(currentUser.id))
       );
     });
-  }, [isSupervisorOrAdmin, currentUser?.id, historyTickets, queueTickets]);
+  }, [isSupervisorOrAdmin, currentUser?.id, currentUser?.role, unlinkedOnly, historyTickets, queueTickets]);
 
   const unlinkedCount = useMemo(
     () => candidateTickets.filter((t) => !t.requesterId).length,
