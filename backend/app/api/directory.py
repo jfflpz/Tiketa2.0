@@ -71,7 +71,7 @@ from app.services.directory import (
     find_employee,
     validate_scope,
 )
-from app.services.tickets import now
+from app.services.tickets import ensure_employee_requester, now
 
 router = APIRouter(tags=["Directory"])
 
@@ -634,6 +634,8 @@ async def create_employee(body: EmployeeInput, db: DB, admin: Admin):
     row = Employee(**body.model_dump())
     row.email = str(row.email).strip().lower() if row.email else None
     db.add(row)
+    await db.flush()
+    await ensure_employee_requester(db, row)
     await db.commit()
     return await employee_view(db, row)
 
@@ -657,6 +659,8 @@ async def update_employee(employee_id: UUID, body: EmployeeInput, db: DB, admin:
         linked_req.location_id = row.location_id
         linked_req.department_id = row.department_id
         linked_req.is_active = row.is_active
+    elif row.is_active:
+        await ensure_employee_requester(db, row)
     await db.commit()
     return await employee_view(db, row)
 

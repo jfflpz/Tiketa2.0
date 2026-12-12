@@ -1,9 +1,11 @@
 // @spec UI-TEAM-01: IT Support Specialist Roster, Employee Directory & Account Governance
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useState, useEffect, useMemo } from 'react';
 import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, Loader2, ShieldCheck, UserCheck, ArrowUpRight } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { TeamMember } from '../../types/team';
 import type { EmployeeProfile } from '../../types';
+import { IncompleteCredentialsBanner } from '../../components/common/IncompleteCredentialsBanner';
+import { IncompleteCredentialsDrawer } from '../overview/components/IncompleteCredentialsDrawer';
 import { TeamKpiSummaryCards } from './components/TeamKpiSummaryCards';
 import { ITStaffTable } from './components/ITStaffTable';
 import { VerifiedEmployeeTable } from './components/VerifiedEmployeeTable';
@@ -14,7 +16,8 @@ import { AddEmployeeModal } from './components/AddEmployeeModal';
 import { EditEmployeeModal } from './components/EditEmployeeModal';
 import { PromoteRequesterModal } from './components/PromoteRequesterModal';
 import { PendingApprovalsQueue } from './components/PendingApprovalsQueue';
-import { accountRequestsApi, type RequesterItem } from '../../api/client';
+import { accountRequestsApi, directoryApi, type IncompleteSummaryOut, type RequesterItem } from '../../api/client';
+import { hasPermission } from '../../utils/permissions';
 import { normalizeApiError } from '../../utils/errorUtils';
 
 export const TeamAdministrationView: React.FC = () => {
@@ -63,6 +66,27 @@ export const TeamAdministrationView: React.FC = () => {
   const [selectedEmployeeForEdit, setSelectedEmployeeForEdit] = useState<EmployeeProfile | null>(null);
   const [isPromoteModalOpen, setPromoteModalOpen] = useState(false);
   const [selectedRequesterForPromote, setSelectedRequesterForPromote] = useState<RequesterItem | null>(null);
+  const [incompleteSummary, setIncompleteSummary] = useState<IncompleteSummaryOut | null>(null);
+  const [isCredentialsDrawerOpen, setCredentialsDrawerOpen] = useState(false);
+
+  const canManageCredentials =
+    currentUser?.role === 'it' || currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
+  const canManageTeam = hasPermission(currentUser, 'team:manage');
+
+  const loadIncompleteSummary = useCallback(async () => {
+    if (!canManageCredentials || !directoryApi.getIncompleteSummary) {
+      setIncompleteSummary(null);
+      return;
+    }
+    try {
+      const summary = await directoryApi.getIncompleteSummary();
+      if (summary && typeof summary.missing_email_employees === 'number') {
+        setIncompleteSummary(summary);
+      }
+    } catch {
+      // Ignore transient/mocked errors cleanly
+    }
+  }, [canManageCredentials]);
 
   // Load real database records on mount
   useEffect(() => {
@@ -71,7 +95,8 @@ export const TeamAdministrationView: React.FC = () => {
     fetchEmployees();
     fetchNonEmployees();
     fetchQueueApi();
-  }, [fetchDictionaries, fetchITMembers, fetchEmployees, fetchNonEmployees, fetchQueueApi]);
+    loadIncompleteSummary();
+  }, [fetchDictionaries, fetchITMembers, fetchEmployees, fetchNonEmployees, fetchQueueApi, loadIncompleteSummary]);
 
   // Operational metrics
   const activeTechCount = itTeamMembers.filter((m) => m.status === 'active').length;
@@ -216,6 +241,20 @@ export const TeamAdministrationView: React.FC = () => {
   return (
     <div className="space-y-4 pb-8 animate-fade-in">
       <h1 className="sr-only">IT Team &amp; Accounts</h1>
+
+      {canManageCredentials && (
+        <IncompleteCredentialsBanner
+          summary={incompleteSummary}
+          canManageTeam={canManageTeam}
+          onCompleteEmails={() => {
+            setActiveTab('EMPLOYEES');
+            setEmployeeMissingEmailOnly(true);
+            setCredentialsDrawerOpen(true);
+          }}
+          onReviewUnlinked={() => setActiveView('joblogs')}
+          onReviewNonEmployees={() => setActiveTab('NON_EMPLOYEES')}
+        />
+      )}
 
       {/* Top Operational IT KPI Cards */}
       <TeamKpiSummaryCards
@@ -605,7 +644,21 @@ export const TeamAdministrationView: React.FC = () => {
         }}
         requester={selectedRequesterForPromote}
         onSubmit={async (requesterId, payload) => {
-          return await promoteRequesterApi(requesterId, payload);
+          const res = await promoteRequesterApi(requesterId, payload);
+          if (res) {
+            loadIncompleteSummary();
+          }
+          return res;
+        }}
+      />
+
+      <IncompleteCredentialsDrawer
+        isOpen={isCredentialsDrawerOpen}
+        onClose={() => setCredentialsDrawerOpen(false)}
+        onCompleted={() => {
+          loadIncompleteSummary();
+          fetchEmployees();
+          fetchNonEmployees();
         }}
       />
     </div>

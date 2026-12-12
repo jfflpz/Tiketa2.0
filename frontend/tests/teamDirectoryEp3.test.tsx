@@ -19,6 +19,13 @@ vi.mock('../src/api/client', async () => {
     },
     directoryApi: {
         ...actual.directoryApi,
+        getIncompleteSummary: vi.fn().mockResolvedValue({
+          missing_email_employees: 1,
+          missing_email_requesters: 0,
+          unlinked_tickets: 1,
+          unpromoted_nonemployees: 1,
+        }),
+        listIncompleteEmails: vi.fn().mockResolvedValue([]),
         listRequesters: vi.fn().mockResolvedValue([]),
     },
     accountRequestsApi: {
@@ -196,5 +203,46 @@ describe('EP3 F-R3: Directory Missing Email, Non-Employees & Promotion', () => {
 
     expect(screen.queryByRole('button', { name: /Promote to Employee/i })).toBeNull();
     expect(screen.getByText('Admin only')).toBeTruthy();
+    });
+
+    it('paginates fetchEmployees beyond 200 records and renders warning banner in TeamAdministrationView', async () => {
+    const page1 = Array.from({ length: 200 }, (_, i) => ({
+      id: `emp-${i}`,
+      employee_id: String(1000 + i),
+      full_name: `Employee ${i}`,
+      email: null,
+      company_id: 'comp-1',
+      company_name: 'Five Star Bus',
+      location_id: 'loc-1',
+      location_name: 'Pasay Terminal',
+      department_id: 'dept-1',
+      department_name: 'Operations',
+      is_active: true,
+    }));
+    const page2 = [
+      {
+        id: 'emp-201',
+        employee_id: '1201',
+        full_name: 'Employee Beyond 200',
+        email: null,
+        company_id: 'comp-1',
+        company_name: 'Five Star Bus',
+        location_id: 'loc-1',
+        location_name: 'Pasay Terminal',
+        department_id: 'dept-1',
+        department_name: 'Operations',
+        is_active: true,
+      },
+    ];
+    vi.mocked(adminApi.getEmployees)
+      .mockResolvedValueOnce(page1)
+      .mockResolvedValueOnce(page2);
+
+    render(<TeamAdministrationView />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Verified Employee Profiles \(201\)/i)).toBeTruthy();
+    });
+    expect(screen.getByRole('region', { name: /Incomplete credentials warning/i })).toBeTruthy();
     });
 });

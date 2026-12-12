@@ -14,6 +14,7 @@ import {
   EmployeeCreateInput,
   DictionariesResponse,
   AdminEmployeeItem,
+  EmployeeLookupResult,
   RequesterItem,
   PromoteRequesterInput,
   PromoteRequesterOut,
@@ -174,6 +175,19 @@ const mapBackendUserToTeamMember = (
     availabilityUpdatedByName: u.availability_updated_by_name ?? null,
   };
 };
+
+async function fetchAllDirectoryPages<T>(
+  loader: (offset: number, limit: number) => Promise<T[]>,
+  pageSize = 200
+): Promise<T[]> {
+  const results: T[] = [];
+  for (let offset = 0; offset < 10000; offset += pageSize) {
+    const page = await loader(offset, pageSize);
+    results.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return results;
+}
 
 export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
   itTeamMembers: [],
@@ -456,7 +470,9 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
   fetchEmployees: async () => {
     try {
-      const employees = await adminApi.getEmployees({ offset: 0, limit: 200 });
+      const employees = await fetchAllDirectoryPages<EmployeeLookupResult>((offset, limit) =>
+        adminApi.getEmployees({ offset, limit })
+      );
       const mapped: EmployeeProfile[] = employees.map((e) => ({
         id: e.id,
         employee_id: e.employee_id,
@@ -478,11 +494,13 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
   fetchNonEmployees: async () => {
     try {
-      const requesters = await directoryApi.listRequesters({
-        requester_type: 'nonemployee',
-        offset: 0,
-        limit: 200,
-      });
+      const requesters = await fetchAllDirectoryPages<RequesterItem>((offset, limit) =>
+        directoryApi.listRequesters({
+          requester_type: 'nonemployee',
+          offset,
+          limit,
+        })
+      );
       set({ nonEmployeesList: requesters });
     } catch (err: unknown) {
       console.warn('Could not load non-employee requesters:', err);
