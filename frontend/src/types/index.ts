@@ -24,7 +24,7 @@ export interface EmployeeProfile {
   id: string;
   employee_id: string;
   full_name: string;
-  email: string;
+  email: string | null;
   company_id: string;
   company_name: string;
   location_id: string;

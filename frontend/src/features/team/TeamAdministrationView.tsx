@@ -1,6 +1,6 @@
 // @spec UI-TEAM-01: IT Support Specialist Roster, Employee Directory & Account Governance
 import React, { useState, useEffect, useMemo } from 'react';
-import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, Loader2, ShieldCheck } from 'lucide-react';
+import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, Loader2, ShieldCheck, UserCheck, ArrowUpRight } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { TeamMember } from '../../types/team';
 import type { EmployeeProfile } from '../../types';
@@ -12,8 +12,9 @@ import { CreateITStaffModal } from './components/CreateITStaffModal';
 import { EditITStaffModal } from './components/EditITStaffModal';
 import { AddEmployeeModal } from './components/AddEmployeeModal';
 import { EditEmployeeModal } from './components/EditEmployeeModal';
+import { PromoteRequesterModal } from './components/PromoteRequesterModal';
 import { PendingApprovalsQueue } from './components/PendingApprovalsQueue';
-import { accountRequestsApi } from '../../api/client';
+import { accountRequestsApi, type RequesterItem } from '../../api/client';
 import { normalizeApiError } from '../../utils/errorUtils';
 
 export const TeamAdministrationView: React.FC = () => {
@@ -24,10 +25,14 @@ export const TeamAdministrationView: React.FC = () => {
 
   const verifiedEmployeesList = useAppStore((state) => state.verifiedEmployeesList);
   const fetchEmployees = useAppStore((state) => state.fetchEmployees);
+  const nonEmployeesList = useAppStore((state) => state.nonEmployeesList);
+  const fetchNonEmployees = useAppStore((state) => state.fetchNonEmployees);
+  const promoteRequesterApi = useAppStore((state) => state.promoteRequesterApi);
   const createEmployeeApi = useAppStore((state) => state.createEmployeeApi);
   const updateEmployeeApi = useAppStore((state) => state.updateEmployeeApi);
   const deactivateEmployeeApi = useAppStore((state) => state.deactivateEmployeeApi);
 
+  const serverDictionaries = useAppStore((state) => state.serverDictionaries);
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
   const isLoadingTeam = useAppStore((state) => state.isLoadingTeam);
 
@@ -38,14 +43,16 @@ export const TeamAdministrationView: React.FC = () => {
   const currentUser = useAppStore((state) => state.currentUser);
   const addToast = useAppStore((state) => state.addToast);
 
-  const [activeTab, setActiveTab] = useState<'IT_STAFF' | 'EMPLOYEES' | 'ACTIVITY' | 'APPROVALS'>('IT_STAFF');
+  const [activeTab, setActiveTab] = useState<'IT_STAFF' | 'EMPLOYEES' | 'NON_EMPLOYEES' | 'ACTIVITY' | 'APPROVALS'>('IT_STAFF');
   const [employeeSearch, setEmployeeSearch] = useState('');
   const [employeeCompanyFilter, setEmployeeCompanyFilter] = useState('ALL');
   const [employeeDeptFilter, setEmployeeDeptFilter] = useState('ALL');
   const [employeeLocationFilter, setEmployeeLocationFilter] = useState('ALL');
   const [employeeStatusFilter, setEmployeeStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [employeeMissingEmailOnly, setEmployeeMissingEmailOnly] = useState(false);
+  const [nonEmployeeSearch, setNonEmployeeSearch] = useState('');
+  const [nonEmployeeMissingEmailOnly, setNonEmployeeMissingEmailOnly] = useState(false);
   const [itSearch, setItSearch] = useState('');
-
   // Modals state
   const [isAddITModalOpen, setAddITModalOpen] = useState(false);
   const [isEditITModalOpen, setEditITModalOpen] = useState(false);
@@ -54,14 +61,17 @@ export const TeamAdministrationView: React.FC = () => {
   const [isAddEmployeeModalOpen, setAddEmployeeModalOpen] = useState(false);
   const [isEditEmployeeModalOpen, setEditEmployeeModalOpen] = useState(false);
   const [selectedEmployeeForEdit, setSelectedEmployeeForEdit] = useState<EmployeeProfile | null>(null);
+  const [isPromoteModalOpen, setPromoteModalOpen] = useState(false);
+  const [selectedRequesterForPromote, setSelectedRequesterForPromote] = useState<RequesterItem | null>(null);
 
   // Load real database records on mount
   useEffect(() => {
     fetchDictionaries();
     fetchITMembers();
     fetchEmployees();
+    fetchNonEmployees();
     fetchQueueApi();
-  }, [fetchDictionaries, fetchITMembers, fetchEmployees, fetchQueueApi]);
+  }, [fetchDictionaries, fetchITMembers, fetchEmployees, fetchNonEmployees, fetchQueueApi]);
 
   // Operational metrics
   const activeTechCount = itTeamMembers.filter((m) => m.status === 'active').length;
@@ -91,7 +101,8 @@ export const TeamAdministrationView: React.FC = () => {
     employeeCompanyFilter !== 'ALL' ||
     employeeDeptFilter !== 'ALL' ||
     employeeLocationFilter !== 'ALL' ||
-    employeeStatusFilter !== 'ALL'
+    employeeStatusFilter !== 'ALL' ||
+    employeeMissingEmailOnly
   );
 
   const handleResetEmployeeFilters = () => {
@@ -100,7 +111,13 @@ export const TeamAdministrationView: React.FC = () => {
     setEmployeeDeptFilter('ALL');
     setEmployeeLocationFilter('ALL');
     setEmployeeStatusFilter('ALL');
+    setEmployeeMissingEmailOnly(false);
   };
+
+  const missingEmployeeEmailCount = useMemo(
+    () => verifiedEmployeesList.filter((e) => !e.email).length,
+    [verifiedEmployeesList]
+  );
 
   const filteredEmployees = verifiedEmployeesList.filter((e) => {
     if (employeeCompanyFilter !== 'ALL' && e.company_name !== employeeCompanyFilter) {
@@ -118,16 +135,47 @@ export const TeamAdministrationView: React.FC = () => {
     if (employeeStatusFilter === 'INACTIVE' && e.is_active !== false) {
       return false;
     }
+    if (employeeMissingEmailOnly && Boolean(e.email)) {
+      return false;
+    }
     const q = employeeSearch.toLowerCase().trim();
     if (!q) return true;
     return (
       e.employee_id.toLowerCase().includes(q) ||
       e.full_name.toLowerCase().includes(q) ||
+      (e.email ?? '').toLowerCase().includes(q) ||
       e.company_name.toLowerCase().includes(q) ||
       e.department_name.toLowerCase().includes(q) ||
       e.location_name.toLowerCase().includes(q)
     );
   });
+
+  const dictionaryNameMaps = useMemo(() => {
+    const companies = new Map(serverDictionaries?.companies.map((c) => [c.id, c.name]) ?? []);
+    const locations = new Map(serverDictionaries?.locations.map((l) => [l.id, l.name]) ?? []);
+    const departments = new Map(serverDictionaries?.departments.map((d) => [d.id, d.name]) ?? []);
+    return { companies, locations, departments };
+  }, [serverDictionaries]);
+
+  const missingNonEmployeeEmailCount = useMemo(
+    () => nonEmployeesList.filter((r) => !r.email).length,
+    [nonEmployeesList]
+  );
+
+  const filteredNonEmployees = useMemo(() => {
+    const q = nonEmployeeSearch.toLowerCase().trim();
+    return nonEmployeesList.filter((r) => {
+      if (nonEmployeeMissingEmailOnly && Boolean(r.email)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        r.full_name.toLowerCase().includes(q) ||
+        (r.external_ref ?? '').toLowerCase().includes(q) ||
+        (r.email ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [nonEmployeesList, nonEmployeeMissingEmailOnly, nonEmployeeSearch]);
 
   const filteredITStaff = itTeamMembers.filter((m) => {
     const q = itSearch.toLowerCase().trim();
@@ -205,6 +253,19 @@ export const TeamAdministrationView: React.FC = () => {
           >
             <Fingerprint className="w-3.5 h-3.5" />
             <span>Verified Employee Profiles ({verifiedEmployeesList.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('NON_EMPLOYEES')}
+            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'NON_EMPLOYEES'
+                ? 'bg-orange-500 text-white shadow-xs'
+                : 'text-ink-subtle hover:text-ink'
+            }`}
+          >
+            <UserCheck className="w-3.5 h-3.5" />
+            <span>Non-Employees (NE) ({nonEmployeesList.length})</span>
           </button>
 
           <button
@@ -315,12 +376,133 @@ export const TeamAdministrationView: React.FC = () => {
               onLocationFilterChange={setEmployeeLocationFilter}
               statusFilter={employeeStatusFilter}
               onStatusFilterChange={setEmployeeStatusFilter}
+              missingEmailOnly={employeeMissingEmailOnly}
+              onMissingEmailOnlyChange={setEmployeeMissingEmailOnly}
+              missingEmailCount={missingEmployeeEmailCount}
               companiesList={uniqueCompanies}
               departmentsList={uniqueDepartments}
               locationsList={uniqueLocations}
               hasActiveFilters={hasActiveEmployeeFilters}
               onResetFilters={handleResetEmployeeFilters}
             />
+          )}
+
+          {/* TAB 2B: NON-EMPLOYEE REQUESTERS & ADMIN PROMOTION */}
+          {activeTab === 'NON_EMPLOYEES' && (
+            <div className="bg-white border border-[#ECEEF2] rounded-3xl p-5 shadow-card space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ECEEF2]">
+                <div>
+                  <h2 className="text-sm font-bold text-ink">
+                    Non-Employee &amp; Part-Time Requesters ({filteredNonEmployees.length})
+                  </h2>
+                  <p className="text-xs text-zinc-500">
+                    NE-ID requesters that can be promoted cleanly when assigned a regular HR Employee ID
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative min-w-[200px]">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={nonEmployeeSearch}
+                      onChange={(e) => setNonEmployeeSearch(e.target.value)}
+                      placeholder="Search NE ref, name, or email..."
+                      className="w-full pl-8 pr-3 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+                      focus:border-orange-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setNonEmployeeMissingEmailOnly((v) => !v)}
+                    aria-pressed={nonEmployeeMissingEmailOnly}
+                    className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border transition-colors ${
+                      nonEmployeeMissingEmailOnly
+                        ? 'bg-amber-500 text-white border-amber-500'
+                        : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                    }`}
+                  >
+                    Missing Email Only ({missingNonEmployeeEmailCount})
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#F8F9FA] text-zinc-500 text-[11px] font-semibold border-y border-[#ECEEF2]">
+                      <th className="py-2.5 px-3">NE Reference</th>
+                      <th className="py-2.5 px-3">Full Name</th>
+                      <th className="py-2.5 px-3">Email</th>
+                      <th className="py-2.5 px-3">Company</th>
+                      <th className="py-2.5 px-3">Location</th>
+                      <th className="py-2.5 px-3">Department</th>
+                      <th className="py-2.5 px-3 text-right">Regularization</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ECEEF2]">
+                    {filteredNonEmployees.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-zinc-400 text-xs font-semibold">
+                          No non-employee requesters match the current filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredNonEmployees.map((req) => (
+                        <tr key={req.id} className="hover:bg-orange-50/40 transition-colors">
+                          <td className="py-3 px-3">
+                            <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-zinc-900 text-white">
+                              {req.external_ref || 'NE'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 font-bold text-ink">{req.full_name}</td>
+                          <td className="py-3 px-3">
+                            {req.email ? (
+                              <span className="font-mono text-zinc-500">{req.email}</span>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700
+                              border border-amber-200">
+                                Missing email
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-zinc-700">
+                            {dictionaryNameMaps.companies.get(req.company_id) || '—'}
+                          </td>
+                          <td className="py-3 px-3 text-zinc-700">
+                            {dictionaryNameMaps.locations.get(req.location_id) || '—'}
+                          </td>
+                          <td className="py-3 px-3 text-zinc-700">
+                            {dictionaryNameMaps.departments.get(req.department_id) || '—'}
+                          </td>
+                          <td className="py-3 px-3 text-right">
+                            {currentUser?.role === 'admin' ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedRequesterForPromote(req);
+                                  setPromoteModalOpen(true);
+                                }}
+                                className="py-1 px-2.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-bold inline-flex
+                                items-center gap-1 transition-colors"
+                              >
+                                <ArrowUpRight className="w-3 h-3" />
+                                <span>Promote to Employee</span>
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-100
+                              text-zinc-500">
+                                Admin only
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
 
           {/* TAB 3: RECENT TECHNICIAN ACTIVITY */}
@@ -411,6 +593,19 @@ export const TeamAdministrationView: React.FC = () => {
         employee={selectedEmployeeForEdit}
         onSubmit={async (id, data) => {
           return await updateEmployeeApi(id, data);
+        }}
+      />
+
+      {/* MODAL 5: PROMOTE NON-EMPLOYEE TO REGULAR EMPLOYEE (ADMIN ONLY) */}
+      <PromoteRequesterModal
+        isOpen={isPromoteModalOpen}
+        onClose={() => {
+          setPromoteModalOpen(false);
+          setSelectedRequesterForPromote(null);
+        }}
+        requester={selectedRequesterForPromote}
+        onSubmit={async (requesterId, payload) => {
+          return await promoteRequesterApi(requesterId, payload);
         }}
       />
     </div>
