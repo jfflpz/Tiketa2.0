@@ -452,6 +452,14 @@ async def test_ep3_r5_incomplete_credentials_self_healing_and_batch_ticket_linki
     ).json()
     assert after_summary["unlinked_tickets"] == summary["unlinked_tickets"] - 2
 
+    # UI-created employee automatically has a Requester row searchable in /requesters
+    searched_reqs = (
+        await client.get(
+            "/api/v1/requesters?q=Crew+Missing+Email", headers=accounts["tech"]
+        )
+    ).json()
+    assert any(r["employee_record_id"] == no_email_emp["id"] for r in searched_reqs)
+
 
 @pytest.mark.asyncio
 async def test_ep3_it_tech_can_list_unassigned_unlinked_history(client, accounts):
