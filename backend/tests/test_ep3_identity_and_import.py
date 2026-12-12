@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.session import AsyncSessionLocal
-from app.models import Employee, Requester, Ticket
+from app.models import Employee, Requester, Ticket, User
 from scripts.seed_directory import import_directory
 from scripts.seed_historical_logs import import_file
 
@@ -307,3 +307,139 @@ async def test_ep3_r4_directory_import_and_conservative_historical_linking(
         assert t_unique.employee_id == emp_unique.id
         assert t_ambig.requester_id is None
         assert t_ambig.employee_id is None
+
+
+@pytest.mark.asyncio
+async def test_ep3_r5_incomplete_credentials_self_healing_and_batch_ticket_linking(
+    client, accounts
+):
+    async with AsyncSessionLocal() as db:
+        emp = await db.scalar(select(Employee).where(Employee.employee_id == "1042"))
+        company_id, loc_id, dept_id = emp.company_id, emp.location_id, emp.department_id
+
+    # 1. Seed email-less employee and two unlinked historical tickets with matching scope
+    no_email_emp = (
+        await client.post(
+            "/api/v1/admin/employees",
+            json={
+                "employee_id": "5501",
+                "full_name": "Crew Missing Email",
+                "email": None,
+                "company_id": str(company_id),
+                "location_id": str(loc_id),
+                "department_id": str(dept_id),
+            },
+            headers=accounts["admin"],
+        )
+    ).json()
+
+    async with AsyncSessionLocal() as db:
+        from datetime import UTC, date, datetime
+        from uuid import uuid4
+
+        from app.core.security import encrypt
+
+        tech = await db.scalar(select(User).where(User.username == "tech"))
+        t1_id, t2_id = uuid4(), uuid4()
+        stamp = datetime.now(UTC)
+        for idx, tid in enumerate((t1_id, t2_id), 1):
+            db.add(
+                Ticket(
+                    id=tid,
+                    ticket_code=f"T-2612-90{idx}",
+                    requester_id=None,
+                    employee_id=None,
+                    assigned_tech_id=tech.id,
+                    company_id=company_id,
+                    location_id=loc_id,
+                    department_id=dept_id,
+                    requester_name="Crew Missing",
+                    task_code="PRN-TS",
+                    description_enc=encrypt(f"Historical unlinked log #{idx}"),
+                    mode="REM",
+                    month="December 2026",
+                    date_started=date(2026, 12, 1),
+                    date_finished=date(2026, 12, 1),
+                    started_at=stamp,
+                    resolved_at=stamp,
+                    closed_at=stamp,
+                    duration=1,
+                    status="CLSD",
+                )
+            )
+        await db.commit()
+
+    # 2. Intern denied; IT sees summary + list and fills NULL email, then gets 409 trying to overwrite
+    assert (
+        await client.get(
+            "/api/v1/directory/incomplete-summary", headers=accounts["intern"]
+        )
+    ).status_code == 403
+
+    summary = (
+        await client.get(
+            "/api/v1/directory/incomplete-summary", headers=accounts["tech"]
+        )
+    ).json()
+    assert summary["missing_email_employees"] >= 1
+    assert summary["unlinked_tickets"] >= 2
+
+    missing_list = (
+        await client.get(
+            "/api/v1/directory/incomplete-emails?q=5501", headers=accounts["tech"]
+        )
+    ).json()
+    assert any(r["record_id"] == no_email_emp["id"] for r in missing_list)
+
+    filled = await client.patch(
+        "/api/v1/directory/complete-email",
+        json={
+            "kind": "employee",
+            "record_id": no_email_emp["id"],
+            "email": "crew.5501@example.com",
+        },
+        headers=accounts["tech"],
+    )
+    assert filled.status_code == 200, filled.text
+
+    overwrite_attempt = await client.patch(
+        "/api/v1/directory/complete-email",
+        json={
+            "kind": "employee",
+            "record_id": no_email_emp["id"],
+            "email": "hijack@example.com",
+        },
+        headers=accounts["tech"],
+    )
+    assert overwrite_attempt.status_code == 409
+
+    # 3. Search unlinked tickets & batch-link matching scope to employee 5501
+    unlinked_rows = (
+        await client.get(
+            "/api/v1/tickets?status=ALL&unlinked_only=true&q=Crew+Missing",
+            headers=accounts["tech"],
+        )
+    ).json()
+    assert len(unlinked_rows) == 2
+
+    linked = await client.post(
+        "/api/v1/tickets/link-requester",
+        json={
+            "ticket_id": str(t1_id),
+            "target_kind": "employee",
+            "target_id": no_email_emp["id"],
+            "batch_matching_scope": True,
+        },
+        headers=accounts["tech"],
+    )
+    assert linked.status_code == 200, linked.text
+    l_data = linked.json()
+    assert l_data["linked_count"] == 2
+    assert set(l_data["ticket_ids"]) == {str(t1_id), str(t2_id)}
+
+    after_summary = (
+        await client.get(
+            "/api/v1/directory/incomplete-summary", headers=accounts["tech"]
+        )
+    ).json()
+    assert after_summary["unlinked_tickets"] == summary["unlinked_tickets"] - 2
