@@ -19,6 +19,7 @@ from app.models import (
     Requester,
     TaskCategory,
     Ticket,
+    TicketTechnician,
     User,
 )
 from app.schemas import (
@@ -125,6 +126,23 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
         if value:
             query = query.where(column == value)
     records = (await db.execute(query)).all()
+    ticket_ids = [row[0].id for row in records]
+    collab_map: dict[UUID, list[tuple[UUID, str]]] = {}
+    if ticket_ids:
+        tech_rows = (
+            await db.execute(
+                select(TicketTechnician.ticket_id, User.id, User.full_name)
+                .join(User, User.id == TicketTechnician.technician_id)
+                .where(TicketTechnician.ticket_id.in_(ticket_ids))
+                .order_by(
+                    TicketTechnician.ticket_id,
+                    TicketTechnician.is_primary.desc(),
+                    TicketTechnician.assigned_at.asc(),
+                )
+            )
+        ).all()
+        for tid, uid, full_name in tech_rows:
+            collab_map.setdefault(tid, []).append((uid, full_name))
     return [
         SimpleNamespace(
             **{
@@ -135,6 +153,7 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
             location=row.location,
             department=row.department,
             technician=row.technician,
+            collaborators=collab_map.get(row[0].id, []),
             requester_employee_record_id=row.requester_employee_record_id,
             requester_type=row.requester_type,
             parent_category_code=row.parent_category_code,

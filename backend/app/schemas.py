@@ -358,6 +358,7 @@ class TicketOut(PublicTicket):
     duration: Decimal | None
     assigned_tech_id: UUID | None
     technician_name: str | None = None
+    collaborator_ids: list[UUID] = []
     updated_at: datetime
     user_confirmed_at: datetime | None
     transit_lag_days: float | None

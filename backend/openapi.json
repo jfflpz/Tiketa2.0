@@ -6431,6 +6431,15 @@
             ],
             "title": "Closure Url"
           },
+          "collaborator_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Collaborator Ids",
+            "type": "array"
+          },
           "company_id": {
             "format": "uuid",
             "title": "Company Id",

@@ -217,28 +217,31 @@ async def enrich_ticket_views(db: AsyncSession, views: list[dict]) -> list[dict]
         ).all()
         interval_map = {tid: started for tid, started in open_intervals}
 
-        missing_claim_ids = [
-            v["id"] for v in views if v.get("id") and v.get("claimed_at") is None
-        ]
+        collab_map: dict = {}
         claim_map: dict = {}
-        if missing_claim_ids:
-            tech_rows = (
-                await db.execute(
-                    select(TicketTechnician.ticket_id, TicketTechnician.assigned_at)
-                    .where(TicketTechnician.ticket_id.in_(missing_claim_ids))
-                    .order_by(
-                        TicketTechnician.ticket_id,
-                        TicketTechnician.is_primary.desc(),
-                        TicketTechnician.assigned_at.asc(),
-                    )
+        tech_rows = (
+            await db.execute(
+                select(
+                    TicketTechnician.ticket_id,
+                    TicketTechnician.technician_id,
+                    TicketTechnician.assigned_at,
                 )
-            ).all()
-            for tid, assigned_at in tech_rows:
-                if tid not in claim_map:
-                    claim_map[tid] = assigned_at
+                .where(TicketTechnician.ticket_id.in_(ticket_ids))
+                .order_by(
+                    TicketTechnician.ticket_id,
+                    TicketTechnician.is_primary.desc(),
+                    TicketTechnician.assigned_at.asc(),
+                )
+            )
+        ).all()
+        for tid, tech_id, assigned_at in tech_rows:
+            collab_map.setdefault(tid, []).append(tech_id)
+            if tid not in claim_map:
+                claim_map[tid] = assigned_at
 
         for v in views:
             tid = v.get("id")
+            v["collaborator_ids"] = collab_map.get(tid, [])
             if tid in interval_map and not v.get("is_paused"):
                 v["current_interval_started_at"] = interval_map[tid]
             elif "current_interval_started_at" not in v:

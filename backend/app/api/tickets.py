@@ -575,7 +575,16 @@ async def queue(
         query = query.where(Ticket.status.in_(["OPEN", "PROG", "RESL"]))
 
     if technician_id:
-        query = query.where(Ticket.assigned_tech_id == technician_id)
+        query = query.where(
+            or_(
+                Ticket.assigned_tech_id == technician_id,
+                Ticket.id.in_(
+                    select(TicketTechnician.ticket_id).where(
+                        TicketTechnician.technician_id == technician_id
+                    )
+                ),
+            )
+        )
 
     if location_id:
         query = query.where(Ticket.location_id == location_id)
@@ -696,7 +705,16 @@ async def ticket_history(
         query = query.where(Ticket.status == status)
 
     if effective_tech_id:
-        query = query.where(Ticket.assigned_tech_id == effective_tech_id)
+        query = query.where(
+            or_(
+                Ticket.assigned_tech_id == effective_tech_id,
+                Ticket.id.in_(
+                    select(TicketTechnician.ticket_id).where(
+                        TicketTechnician.technician_id == effective_tech_id
+                    )
+                ),
+            )
+        )
 
     if location_id:
         query = query.where(Ticket.location_id == location_id)

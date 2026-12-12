@@ -102,7 +102,10 @@ export const ITWorkbenchBoardView: React.FC = () => {
 
   const isMyTicket = (t: Ticket | null | undefined): boolean => {
     if (!t || !currentUser) return false;
-    const matchId = t.assigned_tech_id === currentUser.id || t.workedById === currentUser.id;
+      const matchId =
+      t.assigned_tech_id === currentUser.id ||
+      t.workedById === currentUser.id ||
+      Boolean(t.collaborator_ids?.includes(currentUser.id));
     const matchName =
       Boolean(currentUser.name) &&
       Boolean(t.workedBy) &&

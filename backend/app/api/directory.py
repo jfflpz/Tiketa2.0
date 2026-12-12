@@ -24,6 +24,7 @@ from app.models import (
     Requester,
     TaskCategory,
     Ticket,
+    TicketTechnician,
     User,
     UserProfilePhoto,
 )
@@ -280,21 +281,34 @@ async def users(
         return []
 
     user_ids = [u.id for u in users_list]
+    tech_tickets = (
+        select(
+            Ticket.id.label("ticket_id"),
+            Ticket.assigned_tech_id.label("tech_id"),
+        )
+        .where(Ticket.assigned_tech_id.in_(user_ids))
+        .union(
+            select(
+                TicketTechnician.ticket_id,
+                TicketTechnician.technician_id.label("tech_id"),
+            ).where(TicketTechnician.technician_id.in_(user_ids))
+        )
+        .subquery()
+    )
     stats_query = (
         select(
-            Ticket.assigned_tech_id,
+            tech_tickets.c.tech_id,
             func.count().filter(Ticket.status == "PROG").label("active_bench"),
             func.count()
             .filter(Ticket.status.in_(["CLSD", "RESL"]))
             .label("closed_repairs"),
         )
-        .where(Ticket.assigned_tech_id.in_(user_ids))
-        .group_by(Ticket.assigned_tech_id)
+        .join(Ticket, Ticket.id == tech_tickets.c.ticket_id)
+        .group_by(tech_tickets.c.tech_id)
     )
     stats_rows = (await db.execute(stats_query)).all()
     stats_map = {
-        row.assigned_tech_id: (row.active_bench, row.closed_repairs)
-        for row in stats_rows
+        row.tech_id: (row.active_bench, row.closed_repairs) for row in stats_rows
     }
 
     photo_rows = (

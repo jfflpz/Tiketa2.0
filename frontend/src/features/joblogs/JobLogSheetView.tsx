@@ -105,7 +105,11 @@ export const JobLogSheetView: React.FC = () => {
     }
     return combined.filter((t) => {
       if (!currentUser?.id) return false;
-      return t.workedById === currentUser.id || t.assigned_tech_id === currentUser.id;
+      return (
+        t.workedById === currentUser.id ||
+        t.assigned_tech_id === currentUser.id ||
+        Boolean(t.collaborator_ids?.includes(currentUser.id))
+      );
     });
   }, [isSupervisorOrAdmin, currentUser?.id, historyTickets, queueTickets]);
 
