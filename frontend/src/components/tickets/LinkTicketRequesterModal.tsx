@@ -161,17 +161,17 @@ export const LinkTicketRequesterModal: React.FC<LinkTicketRequesterModalProps> =
       aria-modal="true"
       aria-labelledby="link-requester-modal-title"
     >
-      <div className="bg-white rounded-3xl w-full max-w-lg p-6 shadow-2xl border border-[#ECEEF2] space-y-4">
-        <div className="flex items-start justify-between border-b border-[#ECEEF2] pb-3">
+      <div className="bg-surface rounded-3xl w-full max-w-lg p-6 shadow-2xl border border-line space-y-4">
+        <div className="flex items-start justify-between border-b border-line pb-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-orange-100 text-orange-600">
+            <div className="p-2 rounded-xl bg-orange-100 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400">
               <Link2 className="w-5 h-5" />
             </div>
             <div>
               <h3 id="link-requester-modal-title" className="text-base font-bold text-ink">
                 Link Historical Ticket to Requester
               </h3>
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-ink-subtle">
                 {ticket.ticketCode} · Unlinked name: <strong>{ticket.requestor}</strong>
               </p>
             </div>
@@ -181,33 +181,33 @@ export const LinkTicketRequesterModal: React.FC<LinkTicketRequesterModalProps> =
             onClick={onClose}
             disabled={isSubmitting}
             aria-label="Close modal"
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
+            className="p-1.5 rounded-xl text-ink-faint hover:text-ink hover:bg-line-subtle transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-3 rounded-2xl bg-[#F8F9FA] border border-[#ECEEF2] text-xs text-zinc-600">
-          Scope: <strong>{ticket.company}</strong> · {ticket.location} · {ticket.department}
+        <div className="p-3 rounded-2xl bg-canvas border border-line text-xs text-ink-subtle">
+          Scope: <strong className="text-ink">{ticket.company}</strong> · {ticket.location} · {ticket.department}
         </div>
 
         <form onSubmit={handleConfirm} className="space-y-4 text-xs">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-ink-faint absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search HR ID, NE-0001, name, or email..."
-                className="w-full pl-8 pr-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
+                className="w-full pl-8 pr-3 py-2 bg-canvas border border-line rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500"
               />
             </div>
             <button
               type="button"
               onClick={() => runSearch(query)}
               disabled={isSearching}
-              className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold inline-flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl bg-zinc-900 dark:bg-zinc-800 hover:bg-zinc-800 text-white font-bold inline-flex items-center gap-1.5"
             >
               {isSearching && <Loader2 className="w-3 h-3 animate-spin" />}
               <span>Find</span>
@@ -215,20 +215,20 @@ export const LinkTicketRequesterModal: React.FC<LinkTicketRequesterModalProps> =
           </div>
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
               <span>{errorMsg}</span>
             </div>
           )}
 
-          <div className="max-h-56 overflow-y-auto space-y-2 border border-[#ECEEF2] rounded-2xl p-2.5 bg-[#F8F9FA]">
+          <div className="max-h-56 overflow-y-auto space-y-2 border border-line rounded-2xl p-2.5 bg-canvas">
             {isSearching ? (
-              <div className="py-6 text-center text-zinc-500 flex items-center justify-center gap-2">
+              <div className="py-6 text-center text-ink-subtle flex items-center justify-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
                 <span>Searching directory...</span>
               </div>
             ) : candidates.length === 0 ? (
-              <p className="py-6 text-center text-zinc-500">
+              <p className="py-6 text-center text-ink-subtle">
                 No matching employee or NE requester found. Try numeric HR ID, NE ref, or name.
               </p>
             ) : (
@@ -241,18 +241,18 @@ export const LinkTicketRequesterModal: React.FC<LinkTicketRequesterModalProps> =
                     onClick={() => setSelectedKey(cand.key)}
                     className={`w-full text-left p-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2 ${
                       isSelected
-                        ? 'bg-orange-50 border-orange-500 text-ink'
-                        : 'bg-white border-[#ECEEF2] hover:border-orange-300'
+                        ? 'bg-orange-50 dark:bg-orange-950/30 border-orange-500 text-ink'
+                        : 'bg-surface border-line hover:border-orange-300'
                     }`}
                   >
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-ink">{cand.fullName}</span>
-                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-900 text-white">
+                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-900 dark:bg-zinc-800 text-white">
                           {cand.identifier}
                         </span>
                       </div>
-                      <p className="text-[11px] text-zinc-500">
+                      <p className="text-[11px] text-ink-subtle">
                         {cand.badge} · {cand.email || 'Missing email'}
                       </p>
                     </div>
@@ -263,25 +263,25 @@ export const LinkTicketRequesterModal: React.FC<LinkTicketRequesterModalProps> =
             )}
           </div>
 
-          <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50/70 border border-amber-200 cursor-pointer">
+          <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/60 cursor-pointer">
             <input
               type="checkbox"
               checked={batchMatchingScope}
               onChange={(e) => setBatchMatchingScope(e.target.checked)}
               className="mt-0.5 rounded border-amber-400 text-orange-600 focus:ring-orange-500"
             />
-            <span className="text-xs text-amber-950">
+            <span className="text-xs text-amber-950 dark:text-amber-100">
               <strong>Also batch-link matching unlinked tickets</strong> with the same requester name (
               <code>{ticket.requestor}</code>), company, location, and department.
             </span>
           </label>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#ECEEF2]">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-600 hover:bg-zinc-100"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-ink-subtle hover:text-ink hover:bg-line-subtle transition-colors"
             >
               Cancel
             </button>

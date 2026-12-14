@@ -129,17 +129,17 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
         aria-modal="true"
         aria-labelledby="promote-requester-modal-title"
     >
-        <div className="bg-white rounded-3xl w-full max-w-lg p-6 shadow-2xl border border-[#ECEEF2] space-y-5 animate-scale-in">
-        <div className="flex items-start justify-between border-b border-[#ECEEF2] pb-3">
+        <div className="bg-surface rounded-3xl w-full max-w-lg p-6 shadow-2xl border border-line space-y-5 animate-scale-in">
+        <div className="flex items-start justify-between border-b border-line pb-3">
             <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-orange-100 text-orange-600">
+            <div className="p-2 rounded-xl bg-orange-100 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400">
                 <UserCheck className="w-5 h-5" />
             </div>
             <div>
                 <h3 id="promote-requester-modal-title" className="text-base font-bold text-ink">
                 Promote Non-Employee to Regular Employee
                 </h3>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-ink-subtle">
                 Link lifetime history from {requester.external_ref || 'NE'} to an HR Employee ID
                 </p>
             </div>
@@ -148,14 +148,14 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
+            className="p-1.5 rounded-xl text-ink-faint hover:text-ink hover:bg-line-subtle transition-colors"
             aria-label="Close modal"
             >
             <X className="w-4 h-4" />
             </button>
         </div>
 
-        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+        <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/60 text-xs text-amber-900 dark:text-amber-100 space-y-1">
             <p className="font-bold">What regularization does:</p>
             <p>
             Keeps the existing requester profile UUID, preserves <code>{requester.external_ref || 'NE'}</code> as
@@ -164,15 +164,15 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
         </div>
 
         {formError && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
             <span>{formError}</span>
             </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
             <div>
-            <label className="font-semibold text-zinc-700 block mb-1">
+            <label className="font-semibold text-ink-muted block mb-1">
                 New HR Employee ID Number <span className="text-rose-500">*</span>
             </label>
             <input
@@ -183,28 +183,28 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
                 value={empId}
                 onChange={(e) => setEmpId(e.target.value)}
                 disabled={isSubmitting}
-                className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl font-mono text-xs text-ink focus:outline-none
+                className="w-full px-3 py-2 bg-canvas border border-line rounded-xl font-mono text-xs text-ink placeholder:text-ink-faint focus:outline-none
                 focus:border-orange-500"
             />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-                <label className="font-semibold text-zinc-700 block mb-1">Full Name</label>
+                <label className="font-semibold text-ink-muted block mb-1">Full Name</label>
                 <input
                 type="text"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 disabled={isSubmitting}
-                className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+                className="w-full px-3 py-2 bg-canvas border border-line rounded-xl text-xs text-ink focus:outline-none
                 focus:border-orange-500"
                 />
             </div>
 
             <div>
-                <label className="font-semibold text-zinc-700 block mb-1">
-                Email Address <span className="text-zinc-400 font-normal">(Optional)</span>
+                <label className="font-semibold text-ink-muted block mb-1">
+                Email Address <span className="text-ink-faint font-normal">(Optional)</span>
                 </label>
                 <input
                 type="email"
@@ -212,7 +212,7 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={isSubmitting}
-                className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+                className="w-full px-3 py-2 bg-canvas border border-line rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none
                 focus:border-orange-500"
                 />
             </div>
@@ -221,12 +221,12 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
             {serverDictionaries && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                <label className="font-semibold text-zinc-700 block mb-1">Company</label>
+                <label className="font-semibold text-ink-muted block mb-1">Company</label>
                 <select
                     value={companyId}
                     onChange={(e) => setCompanyId(e.target.value)}
                     disabled={isSubmitting}
-                    className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+                    className="w-full px-3 py-2 bg-canvas border border-line rounded-xl text-xs text-ink focus:outline-none
                     focus:border-orange-500"
                 >
                     {serverDictionaries.companies.map((c) => (
@@ -236,12 +236,12 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
                 </div>
 
                 <div>
-                <label className="font-semibold text-zinc-700 block mb-1">Location</label>
+                <label className="font-semibold text-ink-muted block mb-1">Location</label>
                 <select
                     value={locationId}
                     onChange={(e) => setLocationId(e.target.value)}
                     disabled={isSubmitting}
-                    className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+                    className="w-full px-3 py-2 bg-canvas border border-line rounded-xl text-xs text-ink focus:outline-none
                     focus:border-orange-500"
                 >
                     {serverDictionaries.locations.map((l) => (
@@ -251,12 +251,12 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
                 </div>
 
                 <div>
-                <label className="font-semibold text-zinc-700 block mb-1">Department</label>
+                <label className="font-semibold text-ink-muted block mb-1">Department</label>
                 <select
                     value={deptId}
                     onChange={(e) => setDeptId(e.target.value)}
                     disabled={isSubmitting}
-                    className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+                    className="w-full px-3 py-2 bg-canvas border border-line rounded-xl text-xs text-ink focus:outline-none
                     focus:border-orange-500"
                 >
                     {validDepartments.map((d) => (
@@ -267,12 +267,12 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
             </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#ECEEF2]">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-line">
             <button
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-600 hover:bg-zinc-100 transition-colors"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-ink-subtle hover:text-ink hover:bg-line-subtle transition-colors"
             >
                 Cancel
             </button>
