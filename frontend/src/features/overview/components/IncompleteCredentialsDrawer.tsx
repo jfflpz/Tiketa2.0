@@ -115,17 +115,17 @@ export const IncompleteCredentialsDrawer: React.FC<IncompleteCredentialsDrawerPr
         aria-modal="true"
         aria-labelledby="incomplete-credentials-drawer-title"
     >
-        <div className="bg-white w-full max-w-2xl h-full shadow-2xl border-l border-[#ECEEF2] flex flex-col">
-        <div className="p-5 border-b border-[#ECEEF2] flex items-start justify-between gap-3">
+        <div className="bg-surface w-full max-w-2xl h-full shadow-2xl border-l border-line flex flex-col">
+        <div className="p-5 border-b border-line flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-amber-100 text-amber-700">
+            <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">
                 <Mail className="w-5 h-5" />
             </div>
             <div>
                 <h3 id="incomplete-credentials-drawer-title" className="text-base font-bold text-ink">
                 Complete Missing Directory Emails
                 </h3>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-ink-subtle">
                 Fill blank emails from imported records so requesters can receive closure links &amp; match on /report.
                 </p>
             </div>
@@ -134,14 +134,14 @@ export const IncompleteCredentialsDrawer: React.FC<IncompleteCredentialsDrawerPr
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="p-1.5 rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
+            className="p-1.5 rounded-xl text-ink-faint hover:text-ink hover:bg-line-subtle transition-colors"
             >
             <X className="w-4 h-4" />
             </button>
         </div>
 
-        <div className="px-5 py-3 border-b border-[#ECEEF2] bg-[#F8F9FA] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-white border border-[#ECEEF2]">
+        <div className="px-5 py-3 border-b border-line bg-canvas flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface border border-line">
             {([
                 { id: 'all', label: 'All' },
                 { id: 'employee', label: 'Employees' },
@@ -154,7 +154,7 @@ export const IncompleteCredentialsDrawer: React.FC<IncompleteCredentialsDrawerPr
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
                     kindFilter === tab.id
                     ? 'bg-orange-500 text-white'
-                    : 'text-zinc-600 hover:text-ink'
+                    : 'text-ink-subtle hover:text-ink'
                 }`}
                 >
                 {tab.label}
@@ -163,13 +163,13 @@ export const IncompleteCredentialsDrawer: React.FC<IncompleteCredentialsDrawerPr
             </div>
 
             <div className="relative flex-1 sm:max-w-xs">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-ink-faint absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search name or ID / NE ref..."
-                className="w-full pl-8 pr-3 py-1.5 bg-white border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+                className="w-full pl-8 pr-3 py-1.5 bg-surface border border-line rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none
                 focus:border-orange-500"
             />
             </div>
@@ -179,10 +179,10 @@ export const IncompleteCredentialsDrawer: React.FC<IncompleteCredentialsDrawerPr
             {isLoading ? (
             <div className="py-12 text-center space-y-2">
                 <Loader2 className="w-6 h-6 animate-spin text-orange-500 mx-auto" />
-                <p className="text-xs font-semibold text-zinc-500">Loading incomplete records...</p>
+                <p className="text-xs font-semibold text-ink-subtle">Loading incomplete records...</p>
             </div>
             ) : loadError ? (
-            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center justify-between gap-2">
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 {loadError}
@@ -199,7 +199,7 @@ export const IncompleteCredentialsDrawer: React.FC<IncompleteCredentialsDrawerPr
             <div className="py-12 text-center space-y-2">
                 <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
                 <p className="text-sm font-bold text-ink">No missing emails found</p>
-                <p className="text-xs text-zinc-500">All matching directory profiles already have email addresses.</p>
+                <p className="text-xs text-ink-subtle">All matching directory profiles already have email addresses.</p>
             </div>
             ) : (
             records.map((rec) => {
@@ -208,15 +208,15 @@ export const IncompleteCredentialsDrawer: React.FC<IncompleteCredentialsDrawerPr
                 return (
                 <div
                     key={rowKey}
-                    className="p-3.5 rounded-2xl border border-[#ECEEF2] bg-white space-y-2.5 shadow-2xs"
+                    className="p-3.5 rounded-2xl border border-line bg-surface space-y-2.5 shadow-2xs"
                 >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                         <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                             rec.kind === 'employee'
-                            ? 'bg-zinc-900 text-white'
-                            : 'bg-amber-100 text-amber-800 border border-amber-200'
+                            ? 'bg-zinc-900 dark:bg-zinc-800 text-white'
+                            : 'bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60'
                         }`}
                         >
                         {rec.kind === 'employee' ? 'Employee' : 'NE'}
@@ -226,7 +226,7 @@ export const IncompleteCredentialsDrawer: React.FC<IncompleteCredentialsDrawerPr
                         </span>
                         <span className="text-xs font-bold text-ink">{rec.full_name}</span>
                     </div>
-                    <span className="text-[11px] text-zinc-500">
+                    <span className="text-[11px] text-ink-subtle">
                         {[rec.company_name, rec.location_name, rec.department_name].filter(Boolean).join(' · ')}
                     </span>
                     </div>
@@ -241,7 +241,7 @@ export const IncompleteCredentialsDrawer: React.FC<IncompleteCredentialsDrawerPr
                         setEmailDrafts((prev) => ({ ...prev, [rowKey]: e.target.value }))
                         }
                         disabled={isSaving}
-                        className="flex-1 px-3 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+                        className="flex-1 px-3 py-1.5 bg-canvas border border-line rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none
                         focus:border-orange-500"
                     />
                     <button

@@ -39,15 +39,17 @@ export const KioskVerifyCodeCard: React.FC<KioskVerifyCodeCardProps> = ({ ticket
       <div className="space-y-1">
         <h3 className="font-bold text-sm text-ink">Verify Identity to Access Ticket</h3>
         <p className="text-xs text-ink-subtle">
-          Please enter your Employee ID and registered email to access ticket <strong>{ticketCode}</strong>
+          Please enter your Employee ID (or Non-Employee Ref) and registered email to access ticket <strong>{ticketCode}</strong>
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-3 text-left">
         <div>
-          <label htmlFor="verify-emp-id" className="block text-[11px] font-semibold text-ink-subtle mb-1">Employee ID Number</label>
+          <label htmlFor="verify-emp-id" className="block text-[11px] font-semibold text-ink-subtle mb-1">
+            Employee ID or Non-Employee Ref
+          </label>
           <div className="relative">
-            <User className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <User className="w-4 h-4 text-ink-faint absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               id="verify-emp-id"
               type="text"
@@ -57,9 +59,9 @@ export const KioskVerifyCodeCard: React.FC<KioskVerifyCodeCardProps> = ({ ticket
                 setLocalError(null);
               }}
               disabled={isVerifyingIdentity}
-              placeholder="e.g. 2015"
-              className="w-full pl-10 pr-4 py-2.5 bg-canvas border border-line rounded-xl text-xs font-semibold focus:outline-none
-              focus:border-zinc-500"
+              placeholder="e.g. 2015 or NE-0001"
+              className="w-full pl-10 pr-4 py-2.5 bg-canvas border border-line rounded-xl text-xs font-semibold text-ink focus:outline-none
+              focus:border-orange-500"
             />
           </div>
         </div>

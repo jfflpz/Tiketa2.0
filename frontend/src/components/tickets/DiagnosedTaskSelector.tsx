@@ -172,7 +172,7 @@ export const DiagnosedTaskSelector: React.FC<DiagnosedTaskSelectorProps> = ({
   };
 
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div className="relative h-full" ref={dropdownRef}>
       {/* Trigger Button */}
       <button
         type="button"
@@ -180,7 +180,7 @@ export const DiagnosedTaskSelector: React.FC<DiagnosedTaskSelectorProps> = ({
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         onClick={() => !disabled && setIsOpen(!isOpen)}
-        className={`w-full text-left transition-all flex items-center justify-between gap-2 rounded-xl border ${
+        className={`w-full h-full text-left transition-all flex items-center justify-between gap-2 rounded-xl border ${
           disabled
             ? 'px-3.5 py-2 bg-canvas/60 border-line cursor-not-allowed opacity-80'
             : compact
