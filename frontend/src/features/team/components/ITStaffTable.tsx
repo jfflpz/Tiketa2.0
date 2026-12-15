@@ -11,6 +11,16 @@ export interface ITStaffTableProps {
   onDeleteMember: (id: string, name: string) => void;
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  admin: 'System Administrator',
+  supervisor: 'IT Supervisor',
+  it: 'IT Support',
+  intern: 'IT Intern',
+};
+
+const getRoleLabel = (member: TeamMember): string =>
+  (member.systemRole && ROLE_LABELS[member.systemRole]) || member.role || 'IT Specialist';
+
 export const ITStaffTable: React.FC<ITStaffTableProps> = ({
   staff,
   currentUserEmail,
@@ -236,9 +246,7 @@ export const ITStaffTable: React.FC<ITStaffTableProps> = ({
                       )}
                     </div>
                     <p className="text-xs text-ink-subtle truncate mt-0.5">
-                      {member.systemRole === 'admin'
-                        ? 'System Administrator'
-                        : member.role || 'IT Specialist'}
+                      {getRoleLabel(member)}
                       {member.username ? ` · @${member.username}` : ''}
                     </p>
                   </div>
