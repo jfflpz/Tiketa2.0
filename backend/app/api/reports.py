@@ -6,6 +6,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, func, select
@@ -40,6 +41,7 @@ from app.services.reports import (
     build_chronic_requester_tickets,
     build_classification_risk_report,
     build_report,
+    build_styled_xlsx,
     csv_chunks,
     percentage,
     pms_report,
@@ -594,64 +596,13 @@ async def report(
             )
         columns = REPORT_COLUMNS[report_name]
         if format == "xlsx":
-            import io
-
-            import openpyxl
-            from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = "Report"
             headers = [c.replace("_", " ").title() for c in columns]
-            ws.append(headers)
-
-            ws.row_dimensions[1].height = 24.0
-            header_fill = PatternFill(
-                start_color="1F4E78", end_color="1F4E78", fill_type="solid"
+            rows_data = [[item.get(key, "") for key in columns] for item in data]
+            xlsx_bytes = await run_in_threadpool(
+                build_styled_xlsx, "Report", headers, rows_data
             )
-            header_font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
-            header_align = Alignment(horizontal="center", vertical="center")
-            for col_idx in range(1, len(columns) + 1):
-                cell = ws.cell(row=1, column=col_idx)
-                cell.fill = header_fill
-                cell.font = header_font
-                cell.alignment = header_align
-
-            thin_border = Border(
-                left=Side(style="thin", color="BFBFBF"),
-                right=Side(style="thin", color="BFBFBF"),
-                top=Side(style="thin", color="BFBFBF"),
-                bottom=Side(style="thin", color="BFBFBF"),
-            )
-            data_font = Font(name="Arial", size=10)
-            data_align = Alignment(vertical="center")
-
-            for item in data:
-                row_vals = []
-                for key in columns:
-                    val = item.get(key, "")
-                    if isinstance(val, str) and val.startswith(("=", "+", "-", "@")):
-                        val = f"'{val}"
-                    row_vals.append(val if val is not None else "")
-                ws.append(row_vals)
-                row_idx = ws.max_row
-                for col_idx in range(1, len(columns) + 1):
-                    c = ws.cell(row=row_idx, column=col_idx)
-                    c.font = data_font
-                    c.border = thin_border
-                    c.alignment = data_align
-
-            for col_idx in range(1, len(columns) + 1):
-                col_letter = openpyxl.utils.get_column_letter(col_idx)
-                ws.column_dimensions[col_letter].width = 20
-
-            ws.views.sheetView[0].showGridLines = True
-            ws.freeze_panes = "A2"
-            buf = io.BytesIO()
-            wb.save(buf)
-            buf.seek(0)
             return Response(
-                content=buf.getvalue(),
+                content=xlsx_bytes,
                 media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 headers={
                     "Content-Disposition": f'attachment; filename="{report_name}.xlsx"'

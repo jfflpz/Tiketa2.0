@@ -4,7 +4,7 @@ import type { AppSliceCreator } from '../types';
 import type { AuthenticatedUser, StaffRole, ActiveView } from './uiSlice';
 import { authApi, setAccessToken, setEmployeeToken, setMatchToken } from '../../api/client';
 import { resolvePathToView, getDefaultHomeForRole, viewToCanonicalPath } from '../../utils/routeUtils';
-import { ROLE_ALLOWED_VIEWS } from '../../App';
+import { getAllowedViewsForUser } from '../../utils/permissions';
 import { normalizeApiError } from '../../utils/errorUtils';
 
 const getStaffTitle = (role: StaffRole): string => {
@@ -35,7 +35,6 @@ export interface AuthSlice {
   closeLogoutModal: () => void;
   openLoginModal: (role?: StaffRole) => void;
   closeLoginModal: () => void;
-  loginAsStaff: (role: StaffRole, customName?: string) => void;
   setCurrentUser: (user: AuthenticatedUser | null) => void;
   logoutToKiosk: (options?: { rememberProfile?: boolean; retainSession?: boolean }) => Promise<void>;
 }
@@ -70,8 +69,12 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
           const defaultHome = getDefaultHomeForRole(userRole);
           let targetView: ActiveView = defaultHome;
           if (requestedRoute !== 'public') {
-            // Guard deep links by allowed views for this role
-            const allowed = ROLE_ALLOWED_VIEWS[userRole] || [];
+            // Guard deep links by allowed views for this user (including custom_permissions)
+            const allowed = getAllowedViewsForUser({
+              role: userRole,
+              effectivePermissions: (data.user as { effective_permissions?: string[] }).effective_permissions,
+              custom_permissions: (data.user as { custom_permissions?: string[] }).custom_permissions,
+            });
             if (allowed.includes(requestedRoute)) {
               targetView = requestedRoute;
             } else {
@@ -215,11 +218,6 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
   closeLogoutModal: () => set({ isLogoutModalOpen: false }),
   openLoginModal: (role = 'it') => set({ loginModalRole: role }),
   closeLoginModal: () => set({ loginModalRole: null, authError: null }),
-
-  loginAsStaff: () => {
-    // Fake-login removed; use real API login only.
-    set({ loginModalRole: 'it' });
-  },
 
   logoutToKiosk: async (options) => {
     const userToRemember = get().currentUser;

@@ -122,4 +122,14 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     expect(hasPermission(promotedIntern, 'tickets:claim')).toBe(true);
     expect(getAllowedViewsForUser(promotedIntern)).toContain('tickets');
   });
+
+  it('unlocks analytics/reports views for IT users granted custom_permissions', () => {
+    const itWithAnalytics = {
+      role: 'it' as const,
+      effectivePermissions: ['workbench:access', 'tickets:view', 'analytics:view'],
+      custom_permissions: ['analytics:view'],
+    };
+    expect(getAllowedViewsForUser(itWithAnalytics)).toContain('analytics');
+    expect(getAllowedViewsForUser(itWithAnalytics)).toContain('reports');
+  });
 });
