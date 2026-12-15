@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
 
-from app.api.deps import DB, CurrentUser, SupervisorOrAdmin
+from app.api.deps import DB, CurrentUser, SupervisorOrAdmin, client_ip
 from app.core.cache import rate_limit
 from app.core.config import settings
 from app.core.security import digest
@@ -45,8 +45,8 @@ async def record_observation(
     request: Request,
     db: DB,
 ):
-    client_ip = request.client.host if request.client else "unknown"
-    await rate_limit("loc_ip:" + digest(client_ip), 60, 60)
+    ip = client_ip(request)
+    await rate_limit("loc_ip:" + digest(ip), 60, 60)
 
     obs = LocationObservation(
         session_id=body.session_id,
@@ -54,7 +54,7 @@ async def record_observation(
         longitude=body.longitude,
         accuracy=body.accuracy,
         captured_at=body.captured_at or now(),
-        ip_digest=digest(client_ip),
+        ip_digest=digest(ip),
     )
     db.add(obs)
     await db.commit()
