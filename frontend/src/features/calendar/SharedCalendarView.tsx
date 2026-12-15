@@ -489,7 +489,8 @@ export const SharedCalendarView: React.FC = () => {
   });
 
   const staffList = calendarData?.staff ?? [];
-  const availableStaffCount = staffList.filter((m) => m.availability_status === 'available').length;
+  const hubCoverageStaff = staffList.filter((m) => m.role !== 'supervisor');
+  const availableStaffCount = hubCoverageStaff.filter((m) => m.availability_status === 'available').length;
 
   return (
     <div className="space-y-4 pb-8">
@@ -1111,15 +1112,15 @@ export const SharedCalendarView: React.FC = () => {
             <div className="flex items-center justify-between pb-2 border-b border-line-subtle">
               <h3 className="text-sm font-bold text-ink">Hub Coverage Today</h3>
               <span className="text-[11px] font-semibold text-emerald-700 tabular-nums">
-                {availableStaffCount}/{staffList.length} Available
+                {availableStaffCount}/{hubCoverageStaff.length} Available
               </span>
             </div>
 
-            {staffList.length === 0 ? (
+            {hubCoverageStaff.length === 0 ? (
               <p className="text-xs text-ink-subtle py-2">No staff roster data available.</p>
             ) : (
               <div className="space-y-2.5">
-                {staffList.map((member) => {
+                {hubCoverageStaff.map((member) => {
                   const meta = getAvailabilityMeta(member.availability_status);
                   return (
                     <div
