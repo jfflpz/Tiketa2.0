@@ -276,7 +276,8 @@ describe('Role Change Governance & Supervisor Full Parity', () => {
     });
 
     fireEvent.click(screen.getByText('Save Account Changes'));
-    const passInputs = screen.getAllByPlaceholderText('Enter your current admin password');
+    expect(screen.getByText('Supervisor Authorization')).toBeTruthy();
+    const passInputs = screen.getAllByPlaceholderText('Enter your current supervisor password');
     fireEvent.change(passInputs[passInputs.length - 1], { target: { value: 'SupSecret123!' } });
     fireEvent.click(screen.getByText('Authorize & Save'));
 

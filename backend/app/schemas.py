@@ -76,6 +76,9 @@ class PasswordRecoveryConfirm(Input):
 
 class AdminUsernameUpdateRequest(Input):
     username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
+    acting_admin_password: str | None = Field(
+        default=None, min_length=1, max_length=128
+    )
 
 
 class UserOut(BaseModel):

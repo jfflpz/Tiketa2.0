@@ -4,6 +4,7 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import Integer, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -28,6 +29,7 @@ from app.core.security import (
     hash_password,
     issue_match_token,
     verify_match_token,
+    verify_password,
 )
 from app.models import (
     Company,
@@ -696,6 +698,13 @@ async def admin_update_username(
     db: DB,
     acting_admin: SupervisorOrAdmin,
 ):
+    if body.acting_admin_password is not None:
+        valid_pw = await run_in_threadpool(
+            verify_password, body.acting_admin_password, acting_admin.password_hash
+        )
+        if not valid_pw:
+            raise HTTPException(403, "Invalid administrator or supervisor password")
+
     target = await db.get(User, user_id)
     if not target:
         raise HTTPException(404, "Target user not found")
