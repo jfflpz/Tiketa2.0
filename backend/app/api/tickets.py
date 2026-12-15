@@ -27,6 +27,7 @@ from app.api.deps import (
     DB,
     CurrentUser,
     SupervisorOrAdmin,
+    client_ip,
     require_roles,
     validated_user,
 )
@@ -259,7 +260,7 @@ async def public_submit(body: TicketInput, request: Request, db: DB):
         "x-kiosk-session-id"
     )
 
-    await rate_limit("submit:" + digest(request.client.host), 10, 60)
+    await rate_limit("submit:" + digest(client_ip(request)), 10, 60)
 
     return await submit(db, body, creator_id=None, session_id=session_id)
 
@@ -273,9 +274,12 @@ async def quick_intake(body: QuickIntakeInput, db: DB, user: CurrentUser):
 @router.get("/track/{code}", response_model=PublicTicket)
 async def track(code: str, request: Request, db: DB):
 
-    await rate_limit("track:" + digest(request.client.host), 60, 60)
+    await rate_limit("track:" + digest(client_ip(request)), 60, 60)
 
-    row = await db.scalar(select(Ticket).where(Ticket.ticket_code == code))
+    clean_code = code.strip().upper()
+    row = await db.scalar(
+        select(Ticket).where(func.upper(Ticket.ticket_code) == clean_code)
+    )
 
     if not row:
         raise HTTPException(404, "Ticket not found")
@@ -1150,9 +1154,11 @@ async def start_repair_ticket(
     await db.execute(
         delete(TicketWorkInterval).where(TicketWorkInterval.ticket_id == row.id)
     )
+    local_start_date = local(start_time).date()
     row.repair_started_at = start_time
     row.started_at = start_time
-    row.date_started = local(start_time).date()
+    row.date_started = local_start_date
+    row.month = local_start_date.strftime("%B %Y")
     row.is_paused = False
     row.paused_at = None
     row.active_labor_seconds = 0
@@ -1823,7 +1829,7 @@ async def reissue_verification(ticket_id: UUID, db: DB, user: CurrentUser):
 @router.post("/{ticket_id}/confirm-closure", response_model=TicketOut)
 async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB):
 
-    await rate_limit("closure:" + digest(request.client.host), 10, 60)
+    await rate_limit("closure:" + digest(client_ip(request)), 10, 60)
 
     row = await get_ticket(db, ticket_id, lock=True)
 
@@ -1965,7 +1971,7 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
 @router.post("/{ticket_id}/reopen", response_model=TicketOut)
 async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
 
-    await rate_limit("reopen:" + digest(request.client.host), 10, 60)
+    await rate_limit("reopen:" + digest(client_ip(request)), 10, 60)
 
     row = await get_ticket(db, ticket_id, lock=True)
 

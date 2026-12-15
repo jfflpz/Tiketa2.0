@@ -3,8 +3,9 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { EditITStaffModal } from '../src/features/team/components/EditITStaffModal';
 import { CreateITStaffModal } from '../src/features/team/components/CreateITStaffModal';
 import { PendingApprovalsQueue } from '../src/features/team/components/PendingApprovalsQueue';
-import { accountRequestsApi, adminApi } from '../src/api/client';
+import { accountRequestsApi, adminApi, ticketsApi } from '../src/api/client';
 import { useAppStore } from '../src/store/useAppStore';
+import { canEditTicket, canMutateTicket } from '../src/utils/ticketPermissions';
 import type { TeamMember } from '../src/types/team';
 
 vi.mock('../src/api/client', async () => {
@@ -23,6 +24,13 @@ vi.mock('../src/api/client', async () => {
       updateUsername: vi.fn(),
       resetUserPassword: vi.fn(),
       unlockUserLogin: vi.fn(),
+    },
+    ticketsApi: {
+      ...(actual as any).ticketsApi,
+      pauseTicketWork: vi.fn(),
+      resumeTicketWork: vi.fn(),
+      startRepair: vi.fn(),
+      updateServiceRecord: vi.fn(),
     },
   };
 });
@@ -298,5 +306,68 @@ describe('Role Change Governance & Supervisor Full Parity', () => {
       <CreateITStaffModal isOpen={true} onClose={vi.fn()} onSubmit={vi.fn().mockResolvedValue(true)} />
     );
     expect(screen.queryByPlaceholderText('Min. 12 characters')).toBeNull();
+  });
+
+  it('allows Supervisor fleet mutation via canMutateTicket while preserving strict canEditTicket', async () => {
+    const supUser = {
+      id: 'u-sup',
+      name: 'Supervisor User',
+      username: 'supervisor',
+      email: 'sup@fivestarbus.com',
+      role: 'supervisor' as const,
+      title: 'Supervisor',
+      avatar: 'SU',
+    };
+    const otherTicket = {
+      id: 'tkt-other-1',
+      ticketCode: 'T-2612-0001',
+      status: 'PROG' as const,
+      assigned_tech_id: 'u-tech-other',
+      workedById: 'u-tech-other',
+      workedBy: 'Other Tech',
+      company: 'Five Star',
+      companyCode: 'FSM',
+      mode: 'SITE' as const,
+      department: 'IT',
+      departmentCode: 'IT',
+      requestor: 'Emp',
+      task: 'Network',
+      taskCode: 'NET-CFG' as const,
+      description: 'Slow Wi-Fi',
+      month: 'December 2026',
+      dateStarted: '2026-12-15',
+      timeStarted: '09:00:00',
+      location: 'Pasay',
+      locationCode: 'PSY',
+      priority: 'High' as const,
+      intakeSource: 'PC Kiosk' as const,
+      createdAt: '2026-12-15T01:00:00Z',
+      isPaused: false,
+    };
+
+    expect(canEditTicket(supUser, otherTicket)).toBe(false);
+    expect(canMutateTicket(supUser, otherTicket)).toBe(true);
+
+    vi.mocked(ticketsApi.pauseTicketWork).mockResolvedValue({
+      ...otherTicket,
+      ticket_code: otherTicket.ticketCode,
+      task_code: otherTicket.taskCode,
+      is_paused: true,
+    } as any);
+    vi.mocked(ticketsApi.updateServiceRecord).mockResolvedValue({} as any);
+
+    useAppStore.setState({
+      currentUser: supUser,
+      tickets: [otherTicket],
+    });
+
+    const paused = await useAppStore.getState().pauseTicketWorkApi(otherTicket.id, 'Waiting for parts');
+    expect(paused).toBe(true);
+    expect(ticketsApi.pauseTicketWork).toHaveBeenCalledWith(otherTicket.id, 'Waiting for parts');
+
+    await useAppStore.getState().updateTicketDescription(otherTicket.id, 'Supervisor note');
+    expect(ticketsApi.updateServiceRecord).toHaveBeenCalledWith(otherTicket.id, {
+      diagnosis: 'Supervisor note',
+    });
   });
 });

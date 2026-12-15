@@ -326,3 +326,56 @@ async def test_audit_batch2_queue_redis_fail_open_and_collab_xlsx_export(
     ws = wb.active
     exported_requesters = [row[3] for row in ws.iter_rows(min_row=2, values_only=True)]
     assert collab_req in exported_requesters
+
+
+@pytest.mark.asyncio
+async def test_audit_batch3_case_insensitive_track_start_repair_month_and_client_ip(
+    client, accounts
+):
+    """Track lookup handles lowercase codes, start-repair syncs month, and client_ip handles missing client."""
+    from datetime import date
+
+    from starlette.requests import Request
+
+    from app.api.deps import client_ip
+
+    req = Request({"type": "http", "headers": [], "method": "GET", "path": "/"})
+    assert client_ip(req) == "unknown"
+
+    code = f"T-TRK-{uuid4().hex[:6].upper()}"
+    async with AsyncSessionLocal() as db:
+        loc_dept = await db.scalar(select(LocationDepartment).limit(1))
+        company = await db.scalar(select(Company).limit(1))
+        tech_u = await db.scalar(select(User).where(User.username == "tech"))
+        ticket = Ticket(
+            ticket_code=code,
+            company_id=company.id,
+            location_id=loc_dept.location_id,
+            department_id=loc_dept.department_id,
+            requester_name="Track Month User",
+            task_code="NET-CFG",
+            description_enc=encrypt("Track & start-repair month consistency check"),
+            month="January 2026",
+            date_started=date(2026, 1, 31),
+            started_at=now(),
+            status="PROG",
+            assigned_tech_id=tech_u.id,
+            created_at=now(),
+            updated_at=now(),
+        )
+        db.add(ticket)
+        await db.commit()
+        tid = str(ticket.id)
+
+    res_track = await client.get(f"/api/v1/tickets/track/{code.lower()}")
+    assert res_track.status_code == 200
+    assert res_track.json()["ticket_code"] == code
+
+    res_start = await client.post(
+        f"/api/v1/tickets/{tid}/start-repair",
+        headers=accounts["supervisor"],
+    )
+    assert res_start.status_code == 200
+    async with AsyncSessionLocal() as db:
+        refreshed = await db.get(Ticket, ticket.id)
+        assert refreshed.month == refreshed.date_started.strftime("%B %Y")
