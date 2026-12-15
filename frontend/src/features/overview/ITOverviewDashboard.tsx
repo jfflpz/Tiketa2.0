@@ -24,13 +24,15 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { directoryApi, type IncompleteSummaryOut } from '../../api/client';
+import { directoryApi, ticketsApi, type IncompleteSummaryOut } from '../../api/client';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { IncompleteCredentialsBanner } from '../../components/common/IncompleteCredentialsBanner';
 import { ActivityHeatmapCard } from './components/ActivityHeatmapCard';
 import { IncompleteCredentialsDrawer } from './components/IncompleteCredentialsDrawer';
 import { getAvailabilityMeta } from '../../utils/availability';
 import { hasPermission } from '../../utils/permissions';
+import { mapStaffTicket } from '../../utils/mapStaffTicket';
+import type { Ticket } from '../../types/ticket';
 
 const MONTH_NAMES = [
   'Jan',
@@ -65,6 +67,7 @@ export const ITOverviewDashboard: React.FC = () => {
   const [recentStatusFilter, setRecentStatusFilter] = useState<'ALL' | 'OPEN' | 'PROG' | 'RESL' | 'CLSD'>('ALL');
   const [incompleteSummary, setIncompleteSummary] = useState<IncompleteSummaryOut | null>(null);
   const [isCredentialsDrawerOpen, setCredentialsDrawerOpen] = useState(false);
+  const [closedHistory, setClosedHistory] = useState<Ticket[]>([]);
 
   const techName = currentUser?.name ?? '';
   const canManageCredentials =
@@ -97,9 +100,53 @@ export const ITOverviewDashboard: React.FC = () => {
     useAppStore.getState().fetchDictionaries?.();
   }, [fetchQueueApi, fetchKPIsApi, loadIncompleteSummary]);
 
+  useEffect(() => {
+    let cancelled = false;
+    if (!currentUser?.id || !ticketsApi?.getHistory) {
+      setClosedHistory([]);
+      return;
+    }
+    (async () => {
+      try {
+        if (!useAppStore.getState().serverDictionaries) {
+          await useAppStore.getState().fetchDictionaries?.();
+        }
+        // shortcut: single-page cap (2000) for one technician's CLSD rows; paginate if exceeded
+        const rows = await ticketsApi.getHistory({
+          technician_id: currentUser.id,
+          status: 'CLSD',
+          limit: 2000,
+        });
+        if (cancelled || !Array.isArray(rows)) return;
+        const dicts = useAppStore.getState().serverDictionaries;
+        const staff = useAppStore.getState().itTeamMembers || [];
+        setClosedHistory(
+          rows.map((row) =>
+            mapStaffTicket(
+              row,
+              dicts,
+              staff.find((m) => m.id === row.assigned_tech_id)?.name
+            )
+          )
+        );
+      } catch {
+        // Non-fatal in background dashboard load
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.id]);
+
+  const mergedTickets = useMemo(() => {
+    if (closedHistory.length === 0) return tickets;
+    const seen = new Set(tickets.map((t) => t.id));
+    return [...tickets, ...closedHistory.filter((t) => !seen.has(t.id))];
+  }, [tickets, closedHistory]);
+
   // Personal KPI calculations for the logged-in IT Specialist (Strict UUID matching first)
     const myTickets = useMemo(() => {
-      return tickets.filter(
+      return mergedTickets.filter(
         (t) =>
           (currentUser?.id &&
             (t.assigned_tech_id === currentUser.id ||
@@ -107,7 +154,7 @@ export const ITOverviewDashboard: React.FC = () => {
               t.collaborator_ids?.includes(currentUser.id))) ||
           (techName && t.workedBy === techName)
       );
-    }, [tickets, currentUser?.id, techName]);
+    }, [mergedTickets, currentUser?.id, techName]);
 
   const myActiveRepairs = myTickets.filter((t) => t.status === 'PROG');
   const myResolvedCount = myTickets.filter((t) => t.status === 'RESL' || t.status === 'CLSD').length;
@@ -275,7 +322,7 @@ export const ITOverviewDashboard: React.FC = () => {
   // Recent Activities filtered list
   const recentActivities = useMemo(() => {
     const q = recentQuery.trim().toLowerCase();
-    return tickets
+    return mergedTickets
       .filter((t) => {
         if (recentStatusFilter !== 'ALL' && t.status !== recentStatusFilter) return false;
         if (!q) return true;
@@ -287,7 +334,7 @@ export const ITOverviewDashboard: React.FC = () => {
         );
       })
       .slice(0, 6);
-  }, [tickets, recentQuery, recentStatusFilter]);
+  }, [mergedTickets, recentQuery, recentStatusFilter]);
 
   const remotePct = modeCounts.total > 0 ? Math.round((modeCounts.remote / modeCounts.total) * 100) : 0;
   const onsitePct = modeCounts.total > 0 ? Math.round((modeCounts.onsite / modeCounts.total) * 100) : 0;
