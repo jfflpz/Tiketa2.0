@@ -65,8 +65,8 @@ export const TicketQueueFilterToolbar: React.FC<TicketQueueFilterToolbarProps> =
       </div>
 
       {/* Search & Location Filter */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1 md:w-60">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        <div className="relative w-full sm:w-60">
           <Search className="w-3.5 h-3.5 text-ink-faint absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -80,7 +80,7 @@ export const TicketQueueFilterToolbar: React.FC<TicketQueueFilterToolbarProps> =
         <select
           value={locationFilter}
           onChange={(e) => onLocationFilterChange(e.target.value)}
-          className="px-2.5 py-1.5 bg-canvas border border-line rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500"
+          className="w-full sm:w-auto px-2.5 py-1.5 bg-canvas border border-line rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500"
         >
           <option value="ALL">All 15 Hubs</option>
           {LOCATIONS.map((loc: Location | { code: string; name: string }) => (

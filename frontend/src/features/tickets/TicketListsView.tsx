@@ -210,7 +210,7 @@ export const TicketListsView: React.FC = () => {
             <span className="text-2xl font-extrabold text-ink tabular-nums">{progTickets.length}</span>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-400">
               <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse" />
-              {isReadOnlySupervisor ? `${progTickets.length} active` : `${myActiveCount} yours`}
+              {isReadOnlySupervisor ? `${progTickets.length} active` : `${myActiveCount} assigned`}
             </span>
           </div>
         </button>
@@ -268,13 +268,13 @@ export const TicketListsView: React.FC = () => {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {canLinkRequester && (
             <button
               type="button"
               onClick={() => setUnlinkedOnly((v) => !v)}
               aria-pressed={unlinkedOnly}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-colors press-fx ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border text-xs font-bold transition-colors press-fx ${
                 unlinkedOnly
                   ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
                   : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
@@ -290,7 +290,7 @@ export const TicketListsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
                 viewMode === 'table'
                   ? 'bg-orange-500 text-white shadow-xs'
                   : 'text-ink-subtle hover:text-ink'
@@ -302,7 +302,7 @@ export const TicketListsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
+              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 ${
                 viewMode === 'kanban'
                   ? 'bg-orange-500 text-white shadow-xs'
                   : 'text-ink-subtle hover:text-ink'
@@ -317,7 +317,7 @@ export const TicketListsView: React.FC = () => {
             type="button"
             disabled={isFetchingQueue}
             onClick={() => fetchQueueApi()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface hover:bg-canvas text-ink border border-line text-xs font-bold shadow-2xs transition-colors press-fx"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-surface hover:bg-canvas text-ink border border-line text-xs font-bold shadow-2xs transition-colors press-fx"
             title="Refresh queue from server"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-ink-subtle ${isFetchingQueue ? 'animate-spin text-orange-500' : ''}`} />
@@ -328,7 +328,7 @@ export const TicketListsView: React.FC = () => {
             <button
               type="button"
               onClick={() => setQuickIntakeOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-xs transition-colors press-fx"
+              className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-xs transition-colors press-fx"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Walk-in / Viber Intake</span>

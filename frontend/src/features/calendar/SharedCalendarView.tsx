@@ -173,7 +173,9 @@ export const SharedCalendarView: React.FC = () => {
   const initialManila = useMemo(() => getManilaNow(), []);
   const todayIso = useMemo(() => getManilaDateIso(0), []);
 
-  const [viewMode, setViewMode] = useState<'month' | 'week' | 'agenda'>('month');
+  const [viewMode, setViewMode] = useState<'month' | 'week' | 'agenda'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 640 ? 'agenda' : 'month'
+  );
   const [cursorYear, setCursorYear] = useState<number>(() => initialManila.getFullYear());
   const [cursorMonth, setCursorMonth] = useState<number>(() => initialManila.getMonth());
   const [weekAnchorIso, setWeekAnchorIso] = useState<string>(() => todayIso);
@@ -491,8 +493,8 @@ export const SharedCalendarView: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-8">
-      {/* Slim Calendar Toolbar — kept free of transform animations with z-30 so Month/Year picker floats above grid */}
-      <div className="flex flex-wrap items-center justify-between gap-3 relative z-30">
+      {/* Slim Calendar Toolbar — kept below TopHeader (z-20) so Month/Year picker floats above grid without covering header popovers */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 relative z-20">
         <div className="flex items-center gap-2.5">
           <div className="inline-flex items-center gap-1 relative" ref={datePickerRef}>
             <button
@@ -675,6 +677,10 @@ export const SharedCalendarView: React.FC = () => {
         <div className="xl:col-span-8 space-y-4">
           {viewMode === 'month' && (
             <div className="bg-surface border border-line rounded-2xl shadow-card overflow-hidden">
+              <div className="sm:hidden px-3 py-1.5 bg-canvas border-b border-line text-[11px] font-semibold text-ink-subtle flex items-center justify-between">
+                <span>Swipe sideways to view Fri–Sun</span>
+                <span className="text-orange-600 font-bold">Mon–Sun →</span>
+              </div>
               <div className="overflow-x-auto">
                 <div className="min-w-[640px]">
                   <div className="grid grid-cols-7 border-b border-line bg-canvas/50">

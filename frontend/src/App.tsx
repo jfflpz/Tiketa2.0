@@ -177,13 +177,13 @@ export default function App() {
     : (allowedViews[0] ?? getDefaultHomeForRole(userRole));
 
   return (
-    <div className="flex h-screen w-full max-w-full overflow-hidden bg-canvas text-ink font-sans transition-colors duration-200">
+    <div className="flex h-[100dvh] w-full max-w-full overflow-hidden bg-canvas text-ink font-sans transition-colors duration-200">
       <Sidebar />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <TopHeader />
 
-        <main className="flex-1 overflow-y-auto px-3 sm:px-5 py-3.5 sm:py-4">
+        <main className="flex-1 overflow-y-auto px-3 sm:px-5 py-3.5 sm:py-4 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:pb-6">
           <div className="max-w-[1600px] mx-auto">
             <Suspense
               fallback={
