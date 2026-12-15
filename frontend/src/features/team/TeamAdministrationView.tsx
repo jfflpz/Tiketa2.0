@@ -1,6 +1,7 @@
 // @spec UI-TEAM-01: IT Support Specialist Roster, Employee Directory & Account Governance
 import React, { useCallback, useState, useEffect, useMemo } from 'react';
-import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, Loader2, ShieldCheck, UserCheck, ArrowUpRight } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, Loader2, ShieldCheck, UserCheck, ArrowUpRight, Copy, Check } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { TeamMember } from '../../types/team';
 import type { EmployeeProfile } from '../../types';
@@ -68,6 +69,12 @@ export const TeamAdministrationView: React.FC = () => {
   const [selectedRequesterForPromote, setSelectedRequesterForPromote] = useState<RequesterItem | null>(null);
   const [incompleteSummary, setIncompleteSummary] = useState<IncompleteSummaryOut | null>(null);
   const [isCredentialsDrawerOpen, setCredentialsDrawerOpen] = useState(false);
+  const [createdCredential, setCreatedCredential] = useState<{
+    username: string;
+    fullName: string;
+    temporaryPassword: string;
+  } | null>(null);
+  const [hasCopiedCreatedPwd, setHasCopiedCreatedPwd] = useState(false);
 
   const canManageCredentials =
     currentUser?.role === 'it' || currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
@@ -582,13 +589,19 @@ export const TeamAdministrationView: React.FC = () => {
               await fetchITMembers();
               addToast(
                 'Account Created',
-                created.temporary_password
-                  ? `Account @${assignedUsername} activated immediately. Temp password: ${created.temporary_password}`
-                  : assignedUsername
+                assignedUsername
                   ? `Account @${assignedUsername} activated immediately.`
                   : 'Account activated immediately.',
                 'success'
               );
+              if (created.temporary_password) {
+                setCreatedCredential({
+                  username: assignedUsername || created.username,
+                  fullName: created.full_name || data.name,
+                  temporaryPassword: created.temporary_password,
+                });
+                setHasCopiedCreatedPwd(false);
+              }
               setActiveTab('IT_STAFF');
             } else {
               addToast(
@@ -675,6 +688,66 @@ export const TeamAdministrationView: React.FC = () => {
           fetchNonEmployees();
         }}
       />
+
+      {createdCredential &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Temporary Account Credentials"
+          >
+            <div className="w-full max-w-sm bg-surface border border-line rounded-3xl shadow-2xl p-6 space-y-4 animate-scale-up">
+              <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+                <UserCheck className="w-5 h-5" />
+              </div>
+
+              <div className="text-center space-y-1">
+                <h4 className="text-sm font-bold text-ink">Account Activated!</h4>
+                <p className="text-xs text-zinc-500">
+                  Copy the temporary password below and deliver it securely to <strong>{createdCredential.fullName}</strong> (<code>@{createdCredential.username}</code>).
+                </p>
+              </div>
+
+              <div className="p-3 bg-canvas border border-line rounded-xl space-y-1 text-xs">
+                <div className="text-zinc-400 text-[10px] uppercase font-bold">Temporary Password</div>
+                <div className="flex items-center justify-between font-mono font-bold text-ink">
+                  <span>{createdCredential.temporaryPassword}</span>
+                  <button
+                    type="button"
+                    aria-label="Copy temporary password"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(createdCredential.temporaryPassword);
+                      setHasCopiedCreatedPwd(true);
+                      setTimeout(() => setHasCopiedCreatedPwd(false), 2000);
+                    }}
+                    className="p-1 rounded hover:bg-zinc-200 text-zinc-600"
+                    title="Copy password"
+                  >
+                    {hasCopiedCreatedPwd ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="text-[11px] text-amber-700 bg-amber-50 p-2 rounded-lg border border-amber-200">
+                This credential is not stored in your browser and will not be displayed again.
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatedCredential(null);
+                  setHasCopiedCreatedPwd(false);
+                }}
+                className="w-full py-2.5 rounded-xl bg-zinc-900 text-white hover:bg-zinc-800 text-xs font-semibold press-fx"
+              >
+                Done &amp; Dismiss
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

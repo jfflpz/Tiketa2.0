@@ -47,6 +47,7 @@ export interface TeamSlice {
       email: string;
       username?: string;
       role?: TeamRole;
+      staffTitle?: string | null;
       systemRole: StaffRole;
       status?: TeamMemberStatus;
       custom_permissions?: string[];
@@ -109,8 +110,22 @@ const mapBackendUserToTeamMember = (
   const isAdm = u.role === 'admin';
   const loc = dictionaries?.locations.find((l) => l.id === u.location_id);
   let locationName = loc ? `${loc.name} (${loc.code})` : 'Main HQ / Regional Fleet';
-  let dept = isAdm ? 'IT Systems Administration' : 'Terminal Support & Operations';
-  let roleTitle: TeamRole = isAdm ? 'Admin' : 'Field Technician';
+  let dept =
+    u.department ||
+    (isAdm
+      ? 'IT Systems Administration'
+      : u.role === 'supervisor'
+      ? 'IT Operations Supervision'
+      : 'Terminal Support & Operations');
+  let roleTitle: TeamRole | string =
+    u.staff_title ||
+    (isAdm
+      ? 'Admin'
+      : u.role === 'supervisor'
+      ? 'Supervisor'
+      : u.role === 'intern'
+      ? 'IT Intern'
+      : 'Field Technician');
 
   try {
     const raw =
@@ -118,9 +133,9 @@ const mapBackendUserToTeamMember = (
       localStorage.getItem(`tiketa_staff_meta_${u.id}`);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed.primaryLocation) locationName = parsed.primaryLocation;
-      if (parsed.department) dept = parsed.department;
-      if (parsed.roleTitle) roleTitle = parsed.roleTitle as TeamRole;
+      if (!u.location_id && parsed.primaryLocation) locationName = parsed.primaryLocation;
+      if (!u.department && parsed.department) dept = parsed.department;
+      if (!u.staff_title && parsed.roleTitle) roleTitle = parsed.roleTitle as TeamRole;
     }
   } catch (e) {
     // Ignore storage parse error
@@ -129,17 +144,17 @@ const mapBackendUserToTeamMember = (
   // Pre-seed canonical technician hubs and departments if not overridden
   if (!localStorage.getItem(`tiketa_staff_meta_${u.username}`)) {
     if (u.username === 'technician') {
-      dept = 'Terminal Operations & PMS';
-      locationName = 'Caloocan Terminal (CAL)';
-      roleTitle = 'Field Technician';
+      if (!u.department) dept = 'Terminal Operations & PMS';
+      if (!u.location_id) locationName = 'Caloocan Terminal (CAL)';
+      if (!u.staff_title) roleTitle = 'Field Technician';
     } else if (u.username === 'tech_support') {
-      dept = 'IT Infrastructure & Support';
-      locationName = 'Pasay Terminal (PSY)';
-      roleTitle = 'Field Technician';
+      if (!u.department) dept = 'IT Infrastructure & Support';
+      if (!u.location_id) locationName = 'Pasay Terminal (PSY)';
+      if (!u.staff_title) roleTitle = 'Field Technician';
     } else if (u.username === 'admin') {
-      dept = 'IT Systems Administration';
-      locationName = 'Main HQ / Central Fleet';
-      roleTitle = 'Admin';
+      if (!u.department) dept = 'IT Systems Administration';
+      if (!u.location_id) locationName = 'Main HQ / Central Fleet';
+      if (!u.staff_title) roleTitle = 'Admin';
     }
   }
 
@@ -150,7 +165,8 @@ const mapBackendUserToTeamMember = (
     email: u.email,
     role: roleTitle,
     systemRole: u.role,
-    staffTitle: (u as { staff_title?: string | null }).staff_title ?? undefined,
+    staffTitle: u.staff_title ?? undefined,
+    locationId: u.location_id ?? null,
     avatar:
     u.avatar_url ||
     `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(
@@ -418,14 +434,27 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
         email?: string;
         role?: StaffRole;
         is_active?: boolean;
+        staff_title?: string | null;
+        department?: string | null;
         location_id?: string | null;
         custom_permissions?: string[];
       } = {};
       if (payload.name !== undefined) {
         updateData.full_name = payload.name;
       }
-      if (payload.email !== undefined) {
-        updateData.email = payload.email;
+      const existingEmail = (existingMember?.email || '').trim().toLowerCase();
+      if (payload.email !== undefined && !existingEmail) {
+        const cleanEmail = payload.email.trim().toLowerCase();
+        if (cleanEmail) {
+          updateData.email = cleanEmail;
+        }
+      }
+      if (payload.staffTitle !== undefined) {
+        const cleanTitle = payload.staffTitle?.trim() || '';
+        updateData.staff_title = cleanTitle.length >= 2 ? cleanTitle : null;
+      }
+      if (payload.department !== undefined) {
+        updateData.department = payload.department?.trim() || null;
       }
       if (isSupervisor && isRoleChanged && payload.systemRole) {
         updateData.role = payload.systemRole;

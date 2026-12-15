@@ -213,7 +213,7 @@ class Ticket(Base, TimestampMixin):
 class TicketTechnician(Base):
     __tablename__ = "ticket_technicians"
     ticket_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("tickets.id"), primary_key=True
+        ForeignKey("tickets.id", ondelete="CASCADE"), primary_key=True
     )
     technician_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id"), primary_key=True
@@ -225,7 +225,9 @@ class TicketTechnician(Base):
 class TicketComment(Base, TimestampMixin):
     __tablename__ = "ticket_comments"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    ticket_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tickets.id"), index=True)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), index=True
+    )
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id"), nullable=True
     )
@@ -240,7 +242,9 @@ class TicketComment(Base, TimestampMixin):
 class TicketAttachment(Base, TimestampMixin):
     __tablename__ = "ticket_attachments"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    ticket_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tickets.id"), index=True)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), index=True
+    )
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     file_name: Mapped[str] = mapped_column(String(150))
     mime_type: Mapped[str] = mapped_column(String(100))

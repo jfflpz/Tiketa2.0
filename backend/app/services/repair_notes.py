@@ -38,17 +38,15 @@ def check_guide_edit_permission(user: User, note: RepairNote):
 
     if not user_has_permission(user, "notes:edit"):
         return False
-    if user.role == "admin":
+    if user.role in ("admin", "supervisor"):
         return True
     return note.author_id == user.id
 
 
 def check_ticket_access(user: User, ticket: Ticket):
-    if user.role == "supervisor":
-        return False
     if ticket.assigned_tech_id and ticket.assigned_tech_id != user.id:
         return False
-    if user.role == "admin" and not ticket.assigned_tech_id:
+    if user.role in ("admin", "supervisor") and not ticket.assigned_tech_id:
         return True
     return ticket.assigned_tech_id == user.id
 

@@ -307,7 +307,7 @@ async def test_ep3_r1_status_reopen_scope_closed_at_and_prod_loopback_spray(
         headers=accounts["tech"],
     )
 
-    for forbidden_role in ("intern", "supervisor", "tech2"):
+    for forbidden_role in ("intern", "tech2"):
         res = await client.patch(
             f"/api/v1/tickets/{tid}/status",
             json={"status": "PROG"},

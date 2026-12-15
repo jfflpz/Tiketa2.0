@@ -29,6 +29,7 @@ export interface TeamMember {
   department: string;
   status: TeamMemberStatus;
   primaryLocation: string;
+  locationId?: string | null;
   ticketsClosed: number;
   activeTickets: number;
   flameScore: number;

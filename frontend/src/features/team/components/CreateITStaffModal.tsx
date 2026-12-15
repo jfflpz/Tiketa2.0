@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { UserPlus, X, Eye, EyeOff, AlertCircle, Loader2, Shield, ShieldCheck, Wrench, GraduationCap } from 'lucide-react';
+import { UserPlus, X, AlertCircle, Loader2, Shield, ShieldCheck, Wrench, GraduationCap, KeyRound } from 'lucide-react';
 import type { TeamRole } from '../../../types/team';
 import { LOCATIONS } from '../../../constants/domain';
 import { useAppStore } from '../../../store/useAppStore';
@@ -10,7 +10,6 @@ export interface CreateITStaffModalProps {
   onClose: () => void;
   onSubmit: (data: {
     username: string;
-    password: string;
     name: string;
     email: string;
     role: TeamRole;
@@ -31,8 +30,6 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
   const isSupervisorActor = currentUser?.role === 'supervisor';
 
   const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [systemRole, setSystemRole] = useState<'it' | 'admin' | 'intern' | 'supervisor'>('it');
@@ -69,11 +66,6 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
       return;
     }
 
-    if (!password || password.length < 12) {
-      setFormError('Password must be at least 12 characters long.');
-      return;
-    }
-
     if (!cleanEmail || !cleanName) {
       setFormError('Full name and email are required.');
       return;
@@ -87,7 +79,6 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
     try {
       const result = await onSubmit({
         username: cleanUsername,
-        password,
         name: cleanName,
         email: cleanEmail,
         role,
@@ -99,7 +90,6 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
 
       if (result) {
         setUsername('');
-        setPassword('');
         setName('');
         setEmail('');
         setFormError(null);
@@ -260,7 +250,7 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
             <div>
               <label className="font-semibold text-zinc-700 block mb-1">
                 Username <span className="text-[10px] font-normal text-zinc-400">(optional, server-generated)</span>
@@ -279,31 +269,11 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
               </span>
             </div>
 
-            <div>
-              <label className="font-semibold text-zinc-700 block mb-1">
-                Password <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={12}
-                  maxLength={128}
-                  placeholder="Min. 12 characters"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 pr-9 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-mono text-ink focus:outline-none focus:border-orange-500"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
-                  tabIndex={-1}
-                >
-                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-              <span className="text-[10px] text-zinc-400 block mt-0.5">Must be at least 12 characters</span>
+            <div className="p-2.5 bg-zinc-50 border border-[#ECEEF2] rounded-xl flex items-start gap-2 text-[11px] text-zinc-600 sm:mt-5">
+              <KeyRound className="w-3.5 h-3.5 text-orange-600 shrink-0 mt-0.5" />
+              <span>
+                The server generates a secure one-time temporary password automatically upon activation.
+              </span>
             </div>
           </div>
 

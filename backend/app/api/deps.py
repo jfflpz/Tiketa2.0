@@ -56,15 +56,6 @@ async def current_user(
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
-async def administrator(user: CurrentUser):
-    if user.role != "admin":
-        raise HTTPException(403, "Administrator required")
-    return user
-
-
-Admin = Annotated[User, Depends(administrator)]
-
-
 def require_roles(*allowed_roles: str):
     async def role_checker(user: CurrentUser):
         if user.role not in allowed_roles:

@@ -60,6 +60,8 @@ async def build_user_out(db: DB, user: User) -> UserOut:
         full_name=user.full_name,
         role=user.role,
         staff_title=user.staff_title,
+        department=user.department,
+        location_id=user.location_id,
         is_active=user.is_active,
         avatar_url=avatar_url,
         avatar_updated_at=photo,
@@ -142,9 +144,9 @@ def check_origin(request: Request):
 @router.post("/login", response_model=TokenOut)
 async def login(body: Login, request: Request, response: Response, db: DB):
     check_origin(request)
+    client_ip = request.client.host if request.client else "unknown"
     keys = [
-        "login:ip:" + digest(f"{request.client.host}:{body.username.lower()}"),
-        "login:user:" + digest(body.username.lower()),
+        f"login:ip:{digest(client_ip)}:{digest(body.username.lower())}",
     ]
     if any(int(value or 0) >= 5 for value in await cache.mget(keys)):
         raise HTTPException(

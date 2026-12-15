@@ -10,7 +10,6 @@ from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import DB, CurrentUser, SupervisorOrAdmin
-from app.core.cache import cache
 from app.core.security import hash_password
 from app.models import AccountRequest, Location, User
 from app.schemas import (
@@ -98,6 +97,7 @@ async def _apply_create_request(
             full_name=req.full_name,
             role=req.role,
             staff_title=req.staff_title,
+            department=req.department,
             location_id=req.location_id,
             password_hash=pwd_hash,
             is_active=True,
@@ -137,7 +137,6 @@ async def _apply_target_request(db: DB, req: AccountRequest, reviewer_id: UUID) 
         await _ensure_not_last_active_lead(db, target, "deactivate")
         target.is_active = False
         target.token_version += 1
-        await cache.set(f"revoked-user:{target.id}", "1", ex=86400 * 7)
     elif req.request_type == "role_change":
         if target.role != req.role:
             await _ensure_not_last_active_lead(db, target, "change role of")
@@ -434,6 +433,8 @@ async def approve_account_request(request_id: UUID, db: DB, user: CurrentUser):
                 full_name=new_user.full_name,
                 role=new_user.role,  # type: ignore
                 staff_title=new_user.staff_title,
+                department=new_user.department,
+                location_id=new_user.location_id,
                 is_active=new_user.is_active,
                 custom_permissions=list(new_user.custom_permissions or []),
                 effective_permissions=new_user.effective_permissions,
@@ -452,6 +453,8 @@ async def approve_account_request(request_id: UUID, db: DB, user: CurrentUser):
                 full_name=target.full_name,
                 role=target.role,  # type: ignore
                 staff_title=target.staff_title,
+                department=target.department,
+                location_id=target.location_id,
                 is_active=target.is_active,
                 custom_permissions=list(target.custom_permissions or []),
                 effective_permissions=target.effective_permissions,
