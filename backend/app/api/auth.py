@@ -1,3 +1,4 @@
+import json
 import logging
 import secrets
 import smtplib
@@ -20,9 +21,11 @@ from app.core.security import (
     issue_token,
     verify_password,
 )
-from app.models import User, UserProfilePhoto
+from app.models import AccountRequest, User, UserProfilePhoto
 from app.schemas import (
     ChangePasswordRequest,
+    EmailChangeConfirm,
+    EmailChangeRequest,
     Login,
     PasswordRecoveryConfirm,
     PasswordRecoveryRequest,
@@ -253,6 +256,111 @@ async def change_password(
     await db.commit()
     clear_cookie(response)
     return {"message": "Password changed; all active sessions invalidated"}
+
+
+@router.post("/change-email/request")
+async def request_email_change(
+    body: EmailChangeRequest,
+    db: DB,
+    user: CurrentUser,
+):
+    await rate_limit(f"emailchg_req:{user.id}", 5, 900)
+    valid = await run_in_threadpool(
+        verify_password, body.current_password, user.password_hash
+    )
+    if not valid:
+        raise HTTPException(401, "Current password is incorrect")
+
+    new_email = str(body.new_email).strip().lower()
+    if new_email == user.email.strip().lower():
+        raise HTTPException(422, "New email must differ from current email")
+
+    existing_user = await db.scalar(
+        select(User.id).where(func.lower(User.email) == new_email)
+    )
+    pending_req = await db.scalar(
+        select(AccountRequest.id).where(
+            AccountRequest.status == "pending",
+            func.lower(AccountRequest.email) == new_email,
+        )
+    )
+    if existing_user or pending_req:
+        raise HTTPException(409, "An account with this email already exists")
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    key = f"emailchg:{user.id}"
+    tries_key = f"emailchg_tries:{user.id}"
+    await cache.set(
+        key,
+        json.dumps({"email": new_email, "code_hash": digest(code)}),
+        ex=900,
+    )
+    await cache.delete(tries_key)
+
+    try:
+        await mail.send_email_change_verification(new_email, user.username, code)
+    except (OSError, smtplib.SMTPException):
+        if settings.ENVIRONMENT == "production":
+            await cache.delete(key, tries_key)
+            raise HTTPException(
+                503,
+                "Verification email delivery failed; please check the address and try again",
+            ) from None
+        logger.warning("Email change verification delivery failed in non-production")
+
+    out = {"message": f"Verification code sent to {new_email}."}
+    if settings.ENVIRONMENT != "production":
+        out["verification_code"] = code
+    return out
+
+
+@router.post("/change-email/confirm", response_model=UserOut)
+async def confirm_email_change(
+    body: EmailChangeConfirm,
+    db: DB,
+    user: CurrentUser,
+):
+    key = f"emailchg:{user.id}"
+    tries_key = f"emailchg_tries:{user.id}"
+    raw_pending = await cache.get(key)
+    if not raw_pending:
+        raise HTTPException(400, "Invalid or expired verification code")
+
+    tries = int(await cache.get(tries_key) or 0)
+    if tries >= 5:
+        await cache.delete(key, tries_key)
+        raise HTTPException(429, "Too many invalid attempts; please request a new code")
+
+    pending = json.loads(raw_pending)
+    if not secrets.compare_digest(digest(body.code.strip()), pending["code_hash"]):
+        new_tries = await cache.eval(INCREMENT, 1, tries_key, 900)
+        if int(new_tries) >= 5:
+            await cache.delete(key, tries_key)
+            raise HTTPException(
+                429, "Too many invalid attempts; please request a new code"
+            )
+        raise HTTPException(400, "Invalid or expired verification code")
+
+    new_email = pending["email"]
+    db_user = await db.get(User, user.id, with_for_update=True)
+    if not db_user or not db_user.is_active:
+        raise HTTPException(400, "Account unavailable")
+
+    collision = await db.scalar(
+        select(User.id).where(
+            func.lower(User.email) == new_email,
+            User.id != db_user.id,
+        )
+    )
+    if collision:
+        await cache.delete(key, tries_key)
+        raise HTTPException(409, "An account with this email already exists")
+
+    db_user.email = new_email
+    await db.commit()
+    await db.refresh(db_user)
+    await cache.delete(key, tries_key)
+    return await build_user_out(db, db_user)
 
 
 @router.post("/password-recovery/request")

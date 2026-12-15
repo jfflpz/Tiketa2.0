@@ -51,6 +51,15 @@ class ChangePasswordRequest(Input):
     confirm_password: str = Field(min_length=12, max_length=128)
 
 
+class EmailChangeRequest(Input):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_email: EmailStr = Field(max_length=150)
+
+
+class EmailChangeConfirm(Input):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
 class PasswordRecoveryRequest(Input):
     identifier: str = Field(min_length=1, max_length=150)
 
