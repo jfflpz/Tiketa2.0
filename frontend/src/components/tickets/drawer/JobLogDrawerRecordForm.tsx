@@ -257,7 +257,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
 
           {/* Group 1: Organization & Requestor (Read-Only Intake Audit Record Across All Roles) */}
           <div className="bg-canvas border border-line rounded-2xl divide-y divide-line relative z-20 overflow-visible">
-            <div className="px-3.5 py-2 bg-zinc-100/70 text-[11px] font-bold text-ink-subtle uppercase tracking-wider flex items-center
+            <div className="px-3.5 py-2 bg-zinc-100/70 dark:bg-zinc-800/70 text-[11px] font-bold text-ink-subtle uppercase tracking-wider flex items-center
             justify-between">
               <span>1. Terminal &amp; Requestor Info</span>
               {(isOwner || isSupervisorOrAdmin) && (!isEditingInfo ? (
@@ -479,7 +479,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
 
         {/* Group 2: Issue & Assignment */}
         <div className="bg-canvas border border-line rounded-2xl divide-y divide-line relative z-30 overflow-visible">
-          <div className="px-3.5 py-2 bg-zinc-100/70 text-[11px] font-bold text-ink-subtle uppercase tracking-wider">
+          <div className="px-3.5 py-2 bg-zinc-100/70 dark:bg-zinc-800/70 text-[11px] font-bold text-ink-subtle uppercase tracking-wider">
             2. Task, Mode &amp; Assignment
           </div>
           {issueFields.map((f) => (
@@ -637,7 +637,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
         </div>
         {/* Group 3: Timestamps & Duration */}
         <div className="bg-canvas border border-line rounded-2xl divide-y divide-line overflow-hidden">
-          <div className="px-3.5 py-2 bg-zinc-100/70 text-[11px] font-bold text-ink-subtle uppercase tracking-wider flex items-center justify-between gap-2">
+          <div className="px-3.5 py-2 bg-zinc-100/70 dark:bg-zinc-800/70 text-[11px] font-bold text-ink-subtle uppercase tracking-wider flex items-center justify-between gap-2">
             <span>3. Timestamps &amp; Active Labor Duration</span>
             {ticket.status === 'PROG' && (
               <div className="flex items-center gap-2">

@@ -424,7 +424,7 @@ export const RepairNotesLibraryView: React.FC = () => {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-orange-50 text-orange-600 border border-orange-200/70">
+                      <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-orange-50 text-orange-600 border border-orange-200/70 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30">
                         {note.taskCode}
                       </span>
                       <span className="text-xs font-semibold text-zinc-500">
@@ -469,8 +469,8 @@ export const RepairNotesLibraryView: React.FC = () => {
                 </div>
 
                 {/* Saved Repair Summary Note */}
-                <div className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/70 space-y-1">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 block">
+                <div className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/70 dark:bg-amber-500/10 dark:border-amber-500/25 space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 block">
                     Saved Repair Note &amp; Root Cause Fix
                   </span>
                   <p className="text-xs text-ink leading-relaxed">
@@ -496,7 +496,7 @@ export const RepairNotesLibraryView: React.FC = () => {
                         key={i}
                         className="flex items-start gap-2 bg-white border border-[#ECEEF2] rounded-lg px-2.5 py-1.5"
                       >
-                        <span className="font-mono text-[10px] font-bold text-orange-600 bg-orange-50 px-1.5 py-0.5 rounded shrink-0">
+                        <span className="font-mono text-[10px] font-bold text-orange-600 bg-orange-50 dark:bg-orange-500/15 dark:text-orange-300 px-1.5 py-0.5 rounded shrink-0">
                           {i + 1}
                         </span>
                         <span className="font-medium leading-snug">{step}</span>

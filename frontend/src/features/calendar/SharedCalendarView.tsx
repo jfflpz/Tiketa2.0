@@ -489,7 +489,9 @@ export const SharedCalendarView: React.FC = () => {
   });
 
   const staffList = calendarData?.staff ?? [];
-  const hubCoverageStaff = staffList.filter((m) => m.role !== 'supervisor');
+  const hubCoverageStaff = staffList.filter(
+    (m) => m.role !== 'supervisor' && m.full_name.trim().toLowerCase() !== 'general it pool'
+  );
   const availableStaffCount = hubCoverageStaff.filter((m) => m.availability_status === 'available').length;
 
   return (

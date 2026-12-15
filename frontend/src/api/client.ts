@@ -892,7 +892,7 @@ export const ticketsApi = {
     },
 };
 
-export type AssetStatus = 'active' | 'maintenance' | 'retired' | 'disposed';
+export type AssetStatus = 'active' | 'maintenance' | 'retired';
 
 export interface AssetOut {
     id: string;
