@@ -536,7 +536,7 @@ async def create_user(body: UserCreate, db: DB, actor: SupervisorOrAdmin):
         staff_title=body.staff_title.strip() if body.staff_title else None,
         department=body.department.strip() if body.department else None,
         location_id=body.location_id,
-        password_hash=hash_password(body.password),
+        password_hash=await run_in_threadpool(hash_password, body.password),
         is_active=True,
     )
     db.add(user)

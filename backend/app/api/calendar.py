@@ -284,6 +284,15 @@ async def get_calendar(
     photo_ids = user_ids_for_photos | {
         t.assigned_tech_id for t in tickets if t.assigned_tech_id
     }
+    missing_user_ids = (
+        photo_ids | {s.created_by_id for s in schedule_rows if s.created_by_id}
+    ) - set(staff_map)
+    if missing_user_ids:
+        extra_users = (
+            await db.scalars(select(User).where(User.id.in_(missing_user_ids)))
+        ).all()
+        for eu in extra_users:
+            staff_map[eu.id] = eu
     photo_map = await _get_photo_map(db, photo_ids)
 
     assignments = []

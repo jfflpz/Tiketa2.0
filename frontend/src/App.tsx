@@ -65,33 +65,13 @@ export default function App() {
   }, [hydrateAuthApi, hydrateKioskEmployeeTickets]);
 
   useEffect(() => {
-    const apiBase = import.meta.env.VITE_API_BASE_URL;
-    let healthUrl: string;
-    try {
-      if (apiBase) {
-        healthUrl = new URL('/health', apiBase).href;
-      } else {
-        healthUrl = '/health';
-      }
-    } catch {
-      healthUrl = '/health';
-    }
-
-    const keepAlive = setInterval(() => {
-      fetch(healthUrl, { mode: 'cors' }).catch(() => {});
-    }, 14000);
-
-    return () => clearInterval(keepAlive);
-  }, []);
-
-  useEffect(() => {
     const onPopState = () => {
       const path = window.location.pathname;
       setCurrentPath(path);
       const route = resolvePathToView(path);
       if (route !== 'public' && currentUser) {
         const role: StaffRole = currentUser.role ?? 'it';
-        const allowed = ROLE_ALLOWED_VIEWS[role] ?? ['overview'];
+        const allowed = getAllowedViewsForUser(currentUser);
         if (allowed.includes(route)) {
           setActiveView(route);
         } else {
