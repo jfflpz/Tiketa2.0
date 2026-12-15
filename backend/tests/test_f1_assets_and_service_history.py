@@ -40,7 +40,7 @@ async def test_f1_asset_identity_unknown_facts_validation_and_history(client, ac
         await db.commit()
         hist_id = str(hist.id)
 
-    # 1. Role permissions: public -> 401, intern/supervisor cannot mutate -> 403
+    # 1. Role permissions: public -> 401, intern -> 403, supervisor -> 201
     base_payload = {
         "asset_tag": f"AST-{tag}-1",
         "serial_number": f"SN-{tag}-1",
@@ -60,9 +60,15 @@ async def test_f1_asset_identity_unknown_facts_validation_and_history(client, ac
     ).status_code == 403
     assert (
         await client.post(
-            "/api/v1/assets", json=base_payload, headers=accounts["supervisor"]
+            "/api/v1/assets",
+            json={
+                **base_payload,
+                "asset_tag": f"AST-{tag}-SUP",
+                "serial_number": f"SN-{tag}-SUP",
+            },
+            headers=accounts["supervisor"],
         )
-    ).status_code == 403
+    ).status_code == 201
 
     # 2. Same-model distinct physical units & unknown facts preserved as None
     a1 = (

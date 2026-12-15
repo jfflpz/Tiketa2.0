@@ -201,37 +201,8 @@ export const Sidebar: React.FC = () => {
         </>
       )}
 
-      {/* TIER 3: SUPERVISOR NAVIGATION */}
-      {isSupervisor && (
-        <>
-          <div className="space-y-1.5">
-            {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
-                OPERATIONAL REPORTS
-              </div>
-            )}
-            {renderNavButton('reports', 'Standard Reports', BarChart3, 'text-amber-400', isDrawer)}
-            {renderNavButton('tickets', 'Active Tickets', Inbox, 'text-sky-400', isDrawer, activeTicketsCount)}
-            {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-400', isDrawer)}
-            {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-400', isDrawer)}
-          </div>
-
-          <div className="space-y-1.5">
-            {(isDrawer || !sidebarCollapsed) && (
-              <div className="px-2.5 text-[10px] font-bold uppercase tracking-widest text-ink-faint">
-                GOVERNANCE &amp; AUDIT
-              </div>
-            )}
-            {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
-            {renderNavButton('team', 'IT Team & Accounts', Users, 'text-emerald-400', isDrawer)}
-            {renderNavButton('categories', 'Category Catalog', Tags, 'text-amber-400', isDrawer)}
-            {renderNavButton('joblogs', 'Job Logs', FileSpreadsheet, 'text-emerald-400', isDrawer)}
-          </div>
-        </>
-      )}
-
-      {/* TIER 4: SYSTEM ADMINISTRATOR */}
-      {isAdmin && (
+      {/* TIER 3 & 4: SUPERVISOR & SYSTEM ADMINISTRATOR (FULL PARITY) */}
+      {(isAdmin || isSupervisor) && (
         <>
           <div className="space-y-1">
             {(isDrawer || !sidebarCollapsed) && (

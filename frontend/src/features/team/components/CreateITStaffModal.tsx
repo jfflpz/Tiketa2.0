@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { UserPlus, X, Eye, EyeOff, AlertCircle, Loader2, ShieldCheck, Wrench, GraduationCap } from 'lucide-react';
+import { UserPlus, X, Eye, EyeOff, AlertCircle, Loader2, Shield, ShieldCheck, Wrench, GraduationCap } from 'lucide-react';
 import type { TeamRole } from '../../../types/team';
 import { LOCATIONS } from '../../../constants/domain';
 import { useAppStore } from '../../../store/useAppStore';
@@ -14,7 +14,7 @@ export interface CreateITStaffModalProps {
     name: string;
     email: string;
     role: TeamRole;
-    systemRole: 'it' | 'admin' | 'intern';
+    systemRole: 'it' | 'admin' | 'intern' | 'supervisor';
     department: string;
     primaryLocation: string;
     locationId?: string | null;
@@ -26,14 +26,16 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
   onClose,
   onSubmit,
 }) => {
+  const currentUser = useAppStore((state) => state.currentUser);
   const serverDictionaries = useAppStore((state) => state.serverDictionaries);
+  const isSupervisorActor = currentUser?.role === 'supervisor';
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [systemRole, setSystemRole] = useState<'it' | 'admin' | 'intern'>('it');
+  const [systemRole, setSystemRole] = useState<'it' | 'admin' | 'intern' | 'supervisor'>('it');
   const [role, setRole] = useState<TeamRole>('Field Technician');
   const [locationCode, setLocationCode] = useState('PSY');
   const [department, setDepartment] = useState('Terminal Operations & PMS');
@@ -127,8 +129,14 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
               <UserPlus className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-ink">Propose Authorized Staff Account (Two-Man Rule)</h3>
-              <p className="text-[11px] text-zinc-400">Admin proposes account creation. A supervisor must approve this proposal before credentials are issued.</p>
+              <h3 className="text-sm font-bold text-ink">
+                {isSupervisorActor ? 'Create Authorized Staff Account' : 'Propose Authorized Staff Account (Two-Man Rule)'}
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                {isSupervisorActor
+                  ? 'Supervisors can activate new staff accounts immediately without separate approval.'
+                  : 'Admin proposes account creation. A supervisor must approve this proposal before credentials are issued.'}
+              </p>
             </div>
           </div>
           <button
@@ -165,7 +173,7 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
           {/* RBAC Role Selection */}
           <div>
             <label className="font-semibold text-zinc-700 block mb-1.5">System Access Role (RBAC)</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -205,6 +213,27 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-bold truncate">IT Intern</div>
                   <div className="text-[10px] text-zinc-500 font-normal truncate">Bench &amp; notes</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSystemRole('supervisor');
+                  setRole('Admin');
+                }}
+                className={`flex items-center gap-2 p-2.5 rounded-2xl border text-left transition-all ${
+                  systemRole === 'supervisor'
+                    ? 'border-indigo-600 bg-indigo-50/50 text-indigo-950 font-bold'
+                    : 'border-[#ECEEF2] bg-[#F8F9FA] text-zinc-600'
+                }`}
+              >
+                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'supervisor' ? 'bg-indigo-600 text-white' : 'bg-zinc-200 text-zinc-600'}`}>
+                  <Shield className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">Supervisor</div>
+                  <div className="text-[10px] text-zinc-500 font-normal truncate">Approvals &amp; full access</div>
                 </div>
               </button>
 
@@ -351,7 +380,15 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
               className="px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold transition-colors press-fx inline-flex items-center gap-2 disabled:opacity-60"
             >
               {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{isSubmitting ? 'Submitting Proposal...' : 'Submit Proposal for Approval'}</span>
+              <span>
+                {isSubmitting
+                  ? isSupervisorActor
+                    ? 'Creating Account...'
+                    : 'Submitting Proposal...'
+                  : isSupervisorActor
+                  ? 'Create Staff Account'
+                  : 'Submit Proposal for Approval'}
+              </span>
             </button>
           </div>
         </form>

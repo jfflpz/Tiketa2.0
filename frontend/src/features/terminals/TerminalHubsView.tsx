@@ -232,7 +232,7 @@ export const TerminalHubsView: React.FC = () => {
             <span>Refresh</span>
           </button>
 
-          {currentUser?.role === 'admin' && (
+          {(currentUser?.role === 'admin' || currentUser?.role === 'supervisor') && (
             <button
               type="button"
               onClick={() => setIsAdminConfigOpen(true)}

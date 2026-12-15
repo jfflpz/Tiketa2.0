@@ -114,50 +114,43 @@ describe('Sub-sprint 3 F-D1: Supervisor Active Tickets & Read-Only Chat', () => 
     } as Partial<ReturnType<typeof useAppStore.getState>>);
   });
 
-  it('1. Grants supervisor tickets:view permission and tickets view while keeping canEditTicket false', () => {
+  it('1. Grants supervisor full admin permissions, views, and operational ticket edit access', () => {
     expect(DEFAULT_ROLE_PERMISSIONS.supervisor).toContain('tickets:view');
+    expect(DEFAULT_ROLE_PERMISSIONS.supervisor).toContain('tickets:claim');
     expect(ROLE_ALLOWED_VIEWS.supervisor).toContain('tickets');
     expect(getAllowedViewsForUser(supervisorUser)).toContain('tickets');
-    expect(canEditTicket(supervisorUser, sampleTickets[0])).toBe(false);
+    expect(canEditTicket(supervisorUser, sampleTickets[0])).toBe(true);
     expect(canEditTicket(supervisorUser, sampleTickets[1])).toBe(false);
   });
 
-  it('2. Sidebar displays Active Tickets navigation item for supervisor', () => {
+  it('2. Sidebar displays Active Tickets and Workbench navigation items for supervisor', () => {
     render(<Sidebar />);
     expect(screen.getAllByText('Active Tickets').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('My Active Workbench').length).toBeGreaterThan(0);
   });
 
-  it('3. TicketListsView renders active tickets in read-only oversight mode for supervisor', () => {
+  it('3. TicketListsView renders operational controls for supervisor', () => {
     render(<TicketListsView />);
     expect(screen.getByText('T-2612-0001')).toBeTruthy();
     expect(screen.getByText('T-2612-0002')).toBeTruthy();
-    expect(screen.queryByText('Walk-in / Viber Intake')).toBeNull();
-    expect(screen.queryByText('Claim Ticket')).toBeNull();
-    expect(screen.queryByText('Resolve')).toBeNull();
-    expect(screen.queryByText('Workbench')).toBeNull();
+    expect(screen.getByText('Walk-in / Viber Intake')).toBeTruthy();
   });
 
-  it('4. JobLogDrawer displays public + internal conversation in read-only mode without composer or mutation buttons', () => {
+  it('4. JobLogDrawer allows supervisor to post comments and access operational controls', () => {
     useAppStore.setState({ selectedTicketId: 'tkt-prog-1' });
     render(<JobLogDrawer />);
 
-    // Footer mutation controls hidden for supervisor
-    expect(screen.queryByText('Go to Active Workbench')).toBeNull();
-    expect(screen.queryByText('Claim Ticket')).toBeNull();
-    expect(screen.queryByText('Mark as Resolved')).toBeNull();
+    expect(screen.getByText('Go to Active Workbench')).toBeTruthy();
+    expect(screen.getByText('Mark as Resolved')).toBeTruthy();
 
     // Switch to Conversation tab
     const chatTab = screen.getByRole('button', { name: /Conversation|Live Chat/i });
     fireEvent.click(chatTab);
 
-    // Public and internal messages are both visible
+    // Public and internal messages are both visible and composer is enabled
     expect(screen.getByText('Public status update: POS still offline')).toBeTruthy();
     expect(screen.getByText('Internal IT diagnostic note: checking VLAN')).toBeTruthy();
-
-    // Read-only oversight notice shown; composer & quick replies hidden
-    expect(screen.getByTestId('chat-read-only-notice')).toBeTruthy();
-    expect(screen.queryByText('Send to Employee')).toBeNull();
-    expect(screen.queryByText('Internal Note (Hidden)')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Send$/i })).toBeNull();
+    expect(screen.queryByTestId('chat-read-only-notice')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Send$/i })).toBeTruthy();
   });
 });

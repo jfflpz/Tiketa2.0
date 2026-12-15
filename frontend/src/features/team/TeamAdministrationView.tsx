@@ -515,7 +515,7 @@ export const TeamAdministrationView: React.FC = () => {
                             {dictionaryNameMaps.departments.get(req.department_id) || '—'}
                           </td>
                           <td className="py-3 px-3 text-right">
-                            {currentUser?.role === 'admin' ? (
+                            {currentUser?.role === 'admin' || currentUser?.role === 'supervisor' ? (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -570,7 +570,7 @@ export const TeamAdministrationView: React.FC = () => {
               username: data.username || undefined,
               email: data.email,
               full_name: data.name,
-              role: data.systemRole === 'admin' ? 'it' : (data.systemRole as 'intern' | 'it'),
+              role: data.systemRole,
               department: data.department || undefined,
               location_id: data.locationId,
             });
@@ -578,14 +578,28 @@ export const TeamAdministrationView: React.FC = () => {
             const hasCollision =
               Boolean((created as { collision?: boolean })?.collision) ||
               (!data.username && Boolean(assignedUsername && /\d+$/.test(assignedUsername)));
-            addToast(
-              'Proposal Submitted',
-              assignedUsername
-                ? `Account proposal for @${assignedUsername} submitted. Awaiting supervisor approval.`
-                : 'Account proposal submitted. Awaiting supervisor approval.',
-              'success'
-            );
-            setActiveTab('APPROVALS');
+            if (created?.status === 'approved') {
+              await fetchITMembers();
+              addToast(
+                'Account Created',
+                created.temporary_password
+                  ? `Account @${assignedUsername} activated immediately. Temp password: ${created.temporary_password}`
+                  : assignedUsername
+                  ? `Account @${assignedUsername} activated immediately.`
+                  : 'Account activated immediately.',
+                'success'
+              );
+              setActiveTab('IT_STAFF');
+            } else {
+              addToast(
+                'Proposal Submitted',
+                assignedUsername
+                  ? `Account proposal for @${assignedUsername} submitted. Awaiting supervisor approval.`
+                  : 'Account proposal submitted. Awaiting supervisor approval.',
+                'success'
+              );
+              setActiveTab('APPROVALS');
+            }
             return assignedUsername ? { username: assignedUsername, collision: hasCollision } : true;
           } catch (err: any) {
             if (err?.response?.status === 409) {

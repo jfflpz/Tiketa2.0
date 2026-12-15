@@ -27,14 +27,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, set[str]] = {
         "tickets:claim",
         "terminals:view",
     },
-    "supervisor": {
-        "notes:view",
-        "tickets:view",
-        "terminals:view",
-        "analytics:view",
-        "reports:export",
-        "team:manage",
-    },
+    "supervisor": set(ALL_PERMISSIONS),
     "admin": set(ALL_PERMISSIONS),
 }
 

@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
 
-from app.api.deps import DB, Admin, CurrentUser
+from app.api.deps import DB, CurrentUser, SupervisorOrAdmin
 from app.core.cache import rate_limit
 from app.core.config import settings
 from app.core.security import digest
@@ -263,7 +263,7 @@ async def hub_summaries(
 
 
 @router.post("", status_code=201, response_model=LocationOut)
-async def create_location(body: LocationCreate, db: DB, admin: Admin):
+async def create_location(body: LocationCreate, db: DB, admin: SupervisorOrAdmin):
     clean_code = body.code.strip().upper()
     clean_name = body.name.strip()
 
@@ -291,7 +291,7 @@ async def create_location(body: LocationCreate, db: DB, admin: Admin):
 
 @router.patch("/{location_id}", response_model=LocationOut)
 async def update_location(
-    location_id: UUID, body: LocationUpdate, db: DB, admin: Admin
+    location_id: UUID, body: LocationUpdate, db: DB, admin: SupervisorOrAdmin
 ):
     loc = await db.get(Location, location_id, with_for_update=True)
     if not loc:

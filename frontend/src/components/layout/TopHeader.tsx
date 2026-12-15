@@ -126,24 +126,20 @@ export const TopHeader: React.FC = () => {
 
         
 
-        {/* 3. Notification Bell (Only for operational triage staff) */}
-        {currentUser?.role !== 'supervisor' && (
-          <HeaderNotificationsPopover
-            tickets={tickets}
-            onSelectTicket={setSelectedTicketId}
-            onViewAllInQueue={() => setActiveView('tickets')}
-            onCopyShareLink={handleCopyVerification}
-          />
-        )}
+        {/* 3. Notification Bell (Operational triage & supervisory staff) */}
+        <HeaderNotificationsPopover
+          tickets={tickets}
+          onSelectTicket={setSelectedTicketId}
+          onViewAllInQueue={() => setActiveView('tickets')}
+          onCopyShareLink={handleCopyVerification}
+        />
 
-        {/* 4. Messages / Dispatches Icon (Only for operational triage staff) */}
-        {currentUser?.role !== 'supervisor' && (
-          <HeaderMessagesPopover
-            tickets={tickets}
-            onSelectTicket={setSelectedTicketId}
-            onClaimAndChat={handleClaimAndChat}
-          />
-        )}
+        {/* 4. Messages / Dispatches Icon */}
+        <HeaderMessagesPopover
+          tickets={tickets}
+          onSelectTicket={setSelectedTicketId}
+          onClaimAndChat={handleClaimAndChat}
+        />
 
         {/* 5. Light / Dark Mode Toggle */}
         <button

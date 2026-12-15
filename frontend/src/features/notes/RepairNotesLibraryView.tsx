@@ -409,7 +409,9 @@ export const RepairNotesLibraryView: React.FC = () => {
         {filteredNotes.map((note, idx) => {
           const canManage =
             note.canEdit ??
-            (currentUser?.role === 'admin' || (currentUser && note.authorId === currentUser.id));
+            (currentUser?.role === 'admin' ||
+              currentUser?.role === 'supervisor' ||
+              (currentUser && note.authorId === currentUser.id));
           const staggerClass = `stagger-${Math.min(6, (idx % 6) + 1)}`;
 
           return (

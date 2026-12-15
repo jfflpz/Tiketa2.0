@@ -152,7 +152,7 @@ describe('Sub-sprint 4 F-F1: Individual Asset Registry & Ticket Service History 
     });
   });
 
-  it('2. hides Register/Edit controls for intern and supervisor roles', async () => {
+  it('2. allows Register/Edit controls for supervisor role with admin parity', async () => {
     vi.mocked(assetsApi.list).mockResolvedValueOnce([sampleAsset]);
     useAppStore.setState({
       currentUser: {
@@ -170,8 +170,8 @@ describe('Sub-sprint 4 F-F1: Individual Asset Registry & Ticket Service History 
       expect(screen.getByText('FS-PC-001')).toBeTruthy();
     });
 
-    expect(screen.queryByRole('button', { name: /Register Asset/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Edit FS-PC-001/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /Register Asset/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Edit FS-PC-001/i })).toBeTruthy();
   });
 
   it('3. maps asset_id and service_cost in mapStaffTicket and grants assets view to all staff roles', () => {

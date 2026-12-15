@@ -31,19 +31,25 @@ async def test_g1_category_catalog_hierarchy_inheritance_deactivation_and_audit(
     dicts = (await client.get("/api/v1/dictionaries", headers=accounts["tech"])).json()
     assert len(dicts["tasks"]) == 24
 
-    # 2. Only Admin can create, update, deactivate, or read category audit
+    # 2. Only Admin and Supervisor can create, update, deactivate, or read category audit
     new_cat = {
         "code": "SEC-OPS",
         "name": "Security Operations",
         "default_risk": None,
     }
     assert (await client.post("/api/v1/categories", json=new_cat)).status_code == 401
-    for role in ("intern", "tech", "supervisor"):
+    for role in ("intern", "tech"):
         assert (
             await client.post(
                 "/api/v1/categories", json=new_cat, headers=accounts[role]
             )
         ).status_code == 403
+    sup_cat = await client.post(
+        "/api/v1/categories",
+        json={"code": "SUP-OPS", "name": "Supervisor Operations", "default_risk": None},
+        headers=accounts["supervisor"],
+    )
+    assert sup_cat.status_code == 201
 
     # Parent created with missing risk stays None (never silently Low)
     created_parent = await client.post(

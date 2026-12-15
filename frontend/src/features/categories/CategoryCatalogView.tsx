@@ -30,7 +30,7 @@ const RISK_BADGE: Record<RiskLevel, string> = {
 export const CategoryCatalogView: React.FC = () => {
   const currentUser = useAppStore((state) => state.currentUser);
   const addToast = useAppStore((state) => state.addToast);
-  const isAdmin = currentUser?.role === 'admin';
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
 
   const [tree, setTree] = useState<CategoryTreeNodeOut[]>([]);
   const [includeInactive, setIncludeInactive] = useState(false);

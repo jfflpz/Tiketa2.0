@@ -66,13 +66,23 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     expect(allowed).not.toContain('team');
   });
 
-  it('supervisor role has access to analytics, governance, calendar, and read-only tickets views without workbench', () => {
+  it('supervisor role has full admin parity across all 12 views', () => {
     const allowed = ROLE_ALLOWED_VIEWS.supervisor;
-    expect(allowed).toEqual(['tickets', 'calendar', 'assets', 'analytics', 'reports', 'team', 'joblogs', 'terminals']);
-    expect(allowed).not.toContain('overview');
-    expect(allowed).toContain('tickets');
-    expect(allowed).not.toContain('workbench');
-    expect(allowed).toContain('terminals');
+    expect(allowed).toHaveLength(12);
+    expect(allowed).toEqual([
+      'overview',
+      'tickets',
+      'workbench',
+      'calendar',
+      'assets',
+      'notes',
+      'joblogs',
+      'terminals',
+      'analytics',
+      'reports',
+      'team',
+      'categories',
+    ]);
   });
 
   it('admin role has full access to all 12 views without omission', () => {

@@ -7,7 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import Integer, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from app.api.deps import DB, Admin, CurrentUser, require_permission, require_roles
+from app.api.deps import (
+    DB,
+    CurrentUser,
+    SupervisorOrAdmin,
+    require_permission,
+    require_roles,
+)
 from app.core.cache import (
     check_session_cooldown,
     rate_limit,
@@ -15,7 +21,13 @@ from app.core.cache import (
 )
 from app.core.config import settings
 from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
-from app.core.security import digest, encrypt, issue_match_token, verify_match_token
+from app.core.security import (
+    digest,
+    encrypt,
+    hash_password,
+    issue_match_token,
+    verify_match_token,
+)
 from app.models import (
     Company,
     Department,
@@ -237,9 +249,10 @@ async def dictionaries(
     user: CurrentUser,
     include_inactive: bool = Query(False),
 ):
-    if include_inactive and user.role != "admin":
+    if include_inactive and user.role not in ("admin", "supervisor"):
         raise HTTPException(
-            403, "Only administrators can view inactive dictionary records"
+            403,
+            "Only administrators or supervisors can view inactive dictionary records",
         )
 
     result = {}
@@ -486,30 +499,71 @@ async def update_staff_availability(
 
 
 @router.post("/admin/users", status_code=201, response_model=UserOut)
-async def create_user(body: UserCreate, db: DB, admin: Admin):
-    raise HTTPException(
-        403,
-        "Direct user creation is disabled. Propose account creation via /account-requests for Supervisor approval.",
+async def create_user(body: UserCreate, db: DB, actor: SupervisorOrAdmin):
+    if actor.role != "supervisor":
+        raise HTTPException(
+            403,
+            "Direct user creation is disabled. Propose account creation via /account-requests for Supervisor approval.",
+        )
+
+    clean_username = body.username.strip().lower()
+    clean_email = str(body.email).strip().lower()
+    if await db.scalar(
+        select(User.id).where(
+            (func.lower(User.username) == clean_username)
+            | (func.lower(User.email) == clean_email)
+        )
+    ):
+        raise HTTPException(409, "A user with this username or email already exists")
+
+    user = User(
+        username=clean_username,
+        email=clean_email,
+        full_name=body.full_name.strip(),
+        role=body.role,
+        password_hash=hash_password(body.password),
+        is_active=True,
     )
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return user
 
 
 @router.patch("/admin/users/{user_id}", response_model=UserOut)
-async def update_user(user_id: UUID, body: UserUpdate, db: DB, admin: Admin):
+async def update_user(
+    user_id: UUID, body: UserUpdate, db: DB, actor: SupervisorOrAdmin
+):
     user = await db.get(User, user_id, with_for_update=True)
     if not user:
         raise HTTPException(404, "User not found")
 
-    # Audit Finding 15 & B-03 Governance
-    if body.role is not None and body.role != user.role:
+    is_supervisor = actor.role == "supervisor"
+    # Audit Finding 15 & B-03 Governance (Supervisors act directly without separate approval)
+    if not is_supervisor and body.role is not None and body.role != user.role:
         raise HTTPException(
             403,
             "Direct role changes are disabled. Role changes require governed account proposals.",
         )
-    if body.is_active is False:
+    if not is_supervisor and body.is_active is False:
         raise HTTPException(
             403,
             "Direct deactivation is disabled. Submit a deactivation request via /account-requests.",
         )
+
+    if is_supervisor and (
+        (body.role is not None and body.role != user.role)
+        or (body.is_active is False and user.is_active)
+    ):
+        if user.role in ("admin", "supervisor"):
+            lead_count = await db.scalar(
+                select(func.count())
+                .select_from(User)
+                .where(User.role == user.role, User.is_active.is_(True))
+            )
+            if (lead_count or 0) <= 1:
+                label = "administrator" if user.role == "admin" else "supervisor"
+                raise HTTPException(409, f"Cannot modify the last active {label}")
 
     if body.custom_permissions is not None:
         from app.core.permissions import ALL_PERMISSIONS
@@ -519,11 +573,19 @@ async def update_user(user_id: UUID, body: UserUpdate, db: DB, admin: Admin):
             raise HTTPException(422, f"Invalid permissions: {sorted(invalid)}")
         user.custom_permissions = sorted(set(body.custom_permissions))
 
+    exclude_fields = {"password", "custom_permissions"}
+    if not is_supervisor:
+        exclude_fields.update({"role", "is_active"})
+
     for key, value in body.model_dump(
         exclude_none=True,
-        exclude={"password", "role", "is_active", "custom_permissions"},
+        exclude=exclude_fields,
     ).items():
         setattr(user, key, value)
+    if is_supervisor and body.is_active is False:
+        from app.core.cache import cache
+
+        await cache.set(f"revoked-user:{user.id}", "1", ex=86400 * 7)
     user.token_version += 1
     await db.commit()
     return user
@@ -534,7 +596,7 @@ async def admin_reset_password(
     user_id: UUID,
     body: AdminResetPasswordRequest,
     db: DB,
-    acting_admin: Admin,
+    acting_admin: SupervisorOrAdmin,
 ):
     raise HTTPException(
         403,
@@ -547,7 +609,7 @@ async def admin_update_username(
     user_id: UUID,
     body: AdminUsernameUpdateRequest,
     db: DB,
-    acting_admin: Admin,
+    acting_admin: SupervisorOrAdmin,
 ):
     target = await db.get(User, user_id)
     if not target:
@@ -629,7 +691,7 @@ async def employees(
 
 
 @router.post("/admin/employees", status_code=201)
-async def create_employee(body: EmployeeInput, db: DB, admin: Admin):
+async def create_employee(body: EmployeeInput, db: DB, admin: SupervisorOrAdmin):
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
     row = Employee(**body.model_dump())
     row.email = str(row.email).strip().lower() if row.email else None
@@ -641,7 +703,9 @@ async def create_employee(body: EmployeeInput, db: DB, admin: Admin):
 
 
 @router.put("/admin/employees/{employee_id}")
-async def update_employee(employee_id: UUID, body: EmployeeInput, db: DB, admin: Admin):
+async def update_employee(
+    employee_id: UUID, body: EmployeeInput, db: DB, admin: SupervisorOrAdmin
+):
     row = await db.get(Employee, employee_id, with_for_update=True)
     if not row:
         raise HTTPException(404, "Employee not found")
@@ -666,7 +730,7 @@ async def update_employee(employee_id: UUID, body: EmployeeInput, db: DB, admin:
 
 
 @router.post("/admin/location-departments", status_code=201)
-async def create_scope(body: ScopeInput, db: DB, admin: Admin):
+async def create_scope(body: ScopeInput, db: DB, admin: SupervisorOrAdmin):
     for model, value in (
         (Location, body.location_id),
         (Department, body.department_id),
@@ -686,7 +750,7 @@ async def create_scope(body: ScopeInput, db: DB, admin: Admin):
 
 
 @router.post("/admin/maintenance-plans", status_code=201)
-async def create_plan(body: PlanInput, db: DB, admin: Admin):
+async def create_plan(body: PlanInput, db: DB, admin: SupervisorOrAdmin):
     await validate_scope(db, body.location_id, body.department_id)
     plan = MaintenancePlan(**body.model_dump())
     db.add(plan)
@@ -695,7 +759,7 @@ async def create_plan(body: PlanInput, db: DB, admin: Admin):
 
 
 @router.put("/admin/maintenance-plans/{plan_id}")
-async def update_plan(plan_id: UUID, body: PlanInput, db: DB, admin: Admin):
+async def update_plan(plan_id: UUID, body: PlanInput, db: DB, admin: SupervisorOrAdmin):
     plan = await db.get(MaintenancePlan, plan_id)
     if not plan:
         raise HTTPException(404, "Maintenance plan not found")
@@ -707,7 +771,7 @@ async def update_plan(plan_id: UUID, body: PlanInput, db: DB, admin: Admin):
 
 
 @router.post("/departments", status_code=201, response_model=DepartmentOut)
-async def create_department(body: DepartmentCreate, db: DB, admin: Admin):
+async def create_department(body: DepartmentCreate, db: DB, admin: SupervisorOrAdmin):
     clean_code = body.code.strip().upper()
     clean_name = body.name.strip()
 
@@ -733,7 +797,7 @@ async def create_department(body: DepartmentCreate, db: DB, admin: Admin):
 
 @router.patch("/departments/{department_id}", response_model=DepartmentOut)
 async def update_department(
-    department_id: UUID, body: DepartmentUpdate, db: DB, admin: Admin
+    department_id: UUID, body: DepartmentUpdate, db: DB, admin: SupervisorOrAdmin
 ):
     dept = await db.get(Department, department_id, with_for_update=True)
     if not dept:
@@ -807,7 +871,7 @@ async def update_location_department(
     department_id: UUID,
     body: LocationDepartmentUpdate,
     db: DB,
-    admin: Admin,
+    admin: SupervisorOrAdmin,
 ):
     loc_dept = await db.get(
         LocationDepartment, (location_id, department_id), with_for_update=True
@@ -858,7 +922,7 @@ async def update_location_department(
 
 @router.post("/companies", status_code=201, response_model=CompanyOut)
 @router.post("/admin/companies", status_code=201, response_model=CompanyOut)
-async def create_company(body: CompanyCreate, db: DB, admin: Admin):
+async def create_company(body: CompanyCreate, db: DB, admin: SupervisorOrAdmin):
     clean_code = body.code.strip().upper()
     clean_name = body.name.strip()
 
@@ -884,7 +948,9 @@ async def create_company(body: CompanyCreate, db: DB, admin: Admin):
 
 @router.patch("/companies/{company_id}", response_model=CompanyOut)
 @router.patch("/admin/companies/{company_id}", response_model=CompanyOut)
-async def update_company(company_id: UUID, body: CompanyUpdate, db: DB, admin: Admin):
+async def update_company(
+    company_id: UUID, body: CompanyUpdate, db: DB, admin: SupervisorOrAdmin
+):
     comp = await db.get(Company, company_id, with_for_update=True)
     if not comp:
         raise HTTPException(404, "Company not found")
@@ -1041,7 +1107,7 @@ async def promote_requester(
     requester_id: UUID,
     body: PromoteRequesterInput,
     db: DB,
-    admin: Admin,
+    admin: SupervisorOrAdmin,
 ):
     req = await db.get(Requester, requester_id, with_for_update=True)
     if not req:
@@ -1290,10 +1356,10 @@ async def complete_missing_email(
             raise HTTPException(404, "Employee not found")
         if not emp.is_active:
             raise HTTPException(409, "Cannot update email for an inactive employee")
-        if emp.email is not None and user.role != "admin":
+        if emp.email is not None and user.role not in ("admin", "supervisor"):
             raise HTTPException(
                 409,
-                "Email is already set; only administrators may modify an existing email",
+                "Email is already set; only administrators or supervisors may modify an existing email",
             )
         conflict = await db.scalar(
             select(Employee.id).where(
@@ -1326,10 +1392,10 @@ async def complete_missing_email(
             raise HTTPException(404, "Non-employee requester not found")
         if not req.is_active:
             raise HTTPException(409, "Cannot update email for an inactive requester")
-        if req.email is not None and user.role != "admin":
+        if req.email is not None and user.role not in ("admin", "supervisor"):
             raise HTTPException(
                 409,
-                "Email is already set; only administrators may modify an existing email",
+                "Email is already set; only administrators or supervisors may modify an existing email",
             )
         conflict = await db.scalar(
             select(Requester.id).where(

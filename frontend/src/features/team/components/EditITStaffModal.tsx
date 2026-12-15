@@ -111,7 +111,9 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
   const [availabilityNote, setAvailabilityNote] = useState('');
   const [isUpdatingAvailability, setIsUpdatingAvailability] = useState(false);
   const [customPermissions, setCustomPermissions] = useState<string[]>([]);
+  const currentUser = useAppStore((state) => state.currentUser);
   const updateStaffAvailabilityApi = useAppStore((state) => state.updateStaffAvailabilityApi);
+  const isSupervisorActor = currentUser?.role === 'supervisor';
 
   // Separate Admin Password Authorization Modal State
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -201,7 +203,7 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
 
   const isRoleChanged = Boolean(member && systemRole !== member.systemRole);
   const isDeactivated = selectedStatus === 'inactive' && member.is_active !== false;
-  const isGovernedAction = isRoleChanged || isDeactivated;
+  const isGovernedAction = !isSupervisorActor && (isRoleChanged || isDeactivated);
   const isAvailabilityOnlyChange =
     !isGovernedAction && !hasProfileFieldChange && hasAvailabilityChange;
 
@@ -478,11 +480,19 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                   );
                 })}
               </div>
-              {isRoleChanged && (
+              {isRoleChanged && !isSupervisorActor && (
                 <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2 text-[11px] text-amber-800 animate-fade-in">
                   <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
                   <span>
                     <strong>Governed Action (B-03):</strong> Direct RBAC tier changes require an account proposal submitted to the <strong>Pending Approvals Queue</strong> for Supervisor confirmation.
+                  </span>
+                </div>
+              )}
+              {isRoleChanged && isSupervisorActor && (
+                <div className="mt-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2 text-[11px] text-emerald-800 animate-fade-in">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Direct Supervisor Update:</strong> Role changes apply immediately upon confirmation without a separate approval proposal.
                   </span>
                 </div>
               )}

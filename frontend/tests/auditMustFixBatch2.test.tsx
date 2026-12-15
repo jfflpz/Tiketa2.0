@@ -161,7 +161,7 @@ describe('Audit Must-Fix Batch 2: Kiosk, Drawer & Export UI Bugs', () => {
     expect(ticketsApi.trackTicket).toHaveBeenCalledTimes(1);
   });
 
-  it('3. JobLogDrawer hides Reopen Ticket button for supervisor', () => {
+  it('3. JobLogDrawer displays Reopen Ticket button for supervisor with admin parity', () => {
     useAppStore.setState({
       selectedTicketId: baseTicket.id,
       inspectedTicket: baseTicket,
@@ -178,6 +178,6 @@ describe('Audit Must-Fix Batch 2: Kiosk, Drawer & Export UI Bugs', () => {
     });
 
     render(<JobLogDrawer />);
-    expect(screen.queryByRole('button', { name: /Reopen Ticket/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /Reopen Ticket/i })).toBeTruthy();
   });
 });

@@ -75,7 +75,7 @@ async def list_assets(
 async def create_asset(
     body: AssetCreate,
     db: DB,
-    user: Annotated[User, Depends(require_roles("it", "admin"))],
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
 ):
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
     if body.assigned_requester_id:
@@ -123,7 +123,7 @@ async def update_asset(
     asset_id: UUID,
     body: AssetUpdate,
     db: DB,
-    user: Annotated[User, Depends(require_roles("it", "admin"))],
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
 ):
     asset = await db.get(Asset, asset_id, with_for_update=True)
     if not asset:

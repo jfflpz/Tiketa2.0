@@ -8,21 +8,22 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
 
-RequestableRole = Literal["intern", "it", "supervisor"]
+RequestableRole = Literal["intern", "it", "supervisor", "admin"]
 
 
 class AccountRequest(Base, TimestampMixin):
     __tablename__ = "account_requests"
     __table_args__ = (
         CheckConstraint(
-            "role IN ('intern', 'it', 'supervisor')", name="ck_account_requests_role"
+            "role IN ('intern', 'it', 'supervisor', 'admin')",
+            name="ck_account_requests_role",
         ),
         CheckConstraint(
             "status IN ('pending', 'approved', 'rejected')",
             name="ck_account_requests_status",
         ),
         CheckConstraint(
-            "request_type IN ('create', 'deactivate')",
+            "request_type IN ('create', 'deactivate', 'role_change')",
             name="ck_account_requests_type",
         ),
         Index(

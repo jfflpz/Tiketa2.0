@@ -1124,7 +1124,7 @@ async def get_ticket_activity(
 @router.patch("/{ticket_id}/claim", response_model=TicketOut)
 async def claim_ticket(ticket_id: UUID, db: DB, user: CurrentUser):
 
-    if user.role in ("intern", "supervisor"):
+    if user.role == "intern":
         raise HTTPException(
             403, f"Role '{user.role}' cannot claim tickets directly from the queue"
         )
@@ -1988,15 +1988,13 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
     delegation = None
 
     if staff_user:
-        if staff_user.role == "supervisor":
-            raise HTTPException(
-                403, "Supervisor role does not have operational mutation permissions"
-            )
-
-        if staff_user.role != "admin" and row.assigned_tech_id != staff_user.id:
+        if (
+            staff_user.role not in ("admin", "supervisor")
+            and row.assigned_tech_id != staff_user.id
+        ):
             raise HTTPException(
                 403,
-                "Only the assigned technician or administrator can reopen this ticket",
+                "Only the assigned technician, supervisor, or administrator can reopen this ticket",
             )
 
         authorized = True
@@ -2123,14 +2121,10 @@ async def comment(
         raise HTTPException(401, "Authentication required to post comments")
 
     if staff_user:
-        if staff_user.role == "supervisor":
-            raise HTTPException(
-                403, "Supervisor role does not have operational mutation permissions"
-            )
-
         if row.assigned_tech_id and row.assigned_tech_id != staff_user.id:
             raise HTTPException(
-                403, "Only the assigned technician may comment on this ticket"
+                403,
+                "Only the assigned technician may comment on this ticket",
             )
 
         user_id = staff_user.id

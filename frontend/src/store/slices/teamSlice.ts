@@ -330,7 +330,9 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
   updateITMemberApi: async (id, payload) => {
     try {
       const existingMember = get().itTeamMembers.find((m) => m.id === id);
-      const currentUserId = get().currentUser?.id;
+      const currentAuthUser = get().currentUser;
+      const currentUserId = currentAuthUser?.id;
+      const isSupervisor = currentAuthUser?.role === 'supervisor';
       const isSelfEdit = Boolean(currentUserId && currentUserId === id);
 
       let passwordChanged = false;
@@ -374,25 +376,48 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
         });
       }
 
-      // 3. Governed Actions (B-03): Deactivation proposals
+      // 3. Governed Actions (B-03): Proposals for Admin; direct mutations for Supervisor
       let hasGovernedProposal = false;
-      if (payload.is_active === false && existingMember?.is_active) {
-        await accountRequestsApi.create({
-          request_type: 'deactivate',
-          target_user_id: id,
-        });
-        hasGovernedProposal = true;
-        get().addToast(
-          'Proposal Submitted',
-          `Deactivation request for @${payload.username || existingMember?.username} submitted to Pending Approvals Queue for Supervisor approval.`,
-          'success'
-        );
+      const isRoleChanged = Boolean(
+        payload.systemRole && existingMember && payload.systemRole !== existingMember.systemRole
+      );
+      const isDeactivating = Boolean(payload.is_active === false && existingMember?.is_active);
+      const isReactivating = Boolean(payload.is_active === true && existingMember?.is_active === false);
+
+      if (!isSupervisor) {
+        if (isRoleChanged && payload.systemRole) {
+          await accountRequestsApi.create({
+            request_type: 'role_change',
+            target_user_id: id,
+            role: payload.systemRole,
+          });
+          hasGovernedProposal = true;
+          get().addToast(
+            'Proposal Submitted',
+            `Role change request for @${payload.username || existingMember?.username} to ${payload.systemRole.toUpperCase()} submitted to Pending Approvals Queue for Supervisor approval.`,
+            'success'
+          );
+        }
+        if (isDeactivating) {
+          await accountRequestsApi.create({
+            request_type: 'deactivate',
+            target_user_id: id,
+          });
+          hasGovernedProposal = true;
+          get().addToast(
+            'Proposal Submitted',
+            `Deactivation request for @${payload.username || existingMember?.username} submitted to Pending Approvals Queue for Supervisor approval.`,
+            'success'
+          );
+        }
       }
 
-      // 4. General Direct Profile Fields (name, email, terminal, permissions)
+      // 4. General Direct Profile Fields (plus direct role/status when Supervisor)
       const updateData: {
         full_name?: string;
         email?: string;
+        role?: StaffRole;
+        is_active?: boolean;
         location_id?: string | null;
         custom_permissions?: string[];
       } = {};
@@ -401,6 +426,12 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       }
       if (payload.email !== undefined) {
         updateData.email = payload.email;
+      }
+      if (isSupervisor && isRoleChanged && payload.systemRole) {
+        updateData.role = payload.systemRole;
+      }
+      if (isSupervisor && (isDeactivating || isReactivating)) {
+        updateData.is_active = payload.is_active;
       }
       if (payload.custom_permissions !== undefined) {
         updateData.custom_permissions = payload.custom_permissions;
@@ -446,16 +477,24 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
   deleteITMemberApi: async (id: string, name?: string) => {
     try {
-      await accountRequestsApi.create({
+      const created = await accountRequestsApi.create({
         request_type: 'deactivate',
         target_user_id: id,
       });
       await get().fetchITMembers();
-      get().addToast(
-        'Deactivation Proposal Submitted',
-        `Deactivation request for ${name ?? 'staff member'} submitted. Awaiting supervisor approval.`,
-        'success'
-      );
+      if (created?.status === 'approved') {
+        get().addToast(
+          'Account Deactivated',
+          `Account for ${name ?? 'staff member'} has been deactivated.`,
+          'success'
+        );
+      } else {
+        get().addToast(
+          'Deactivation Proposal Submitted',
+          `Deactivation request for ${name ?? 'staff member'} submitted. Awaiting supervisor approval.`,
+          'success'
+        );
+      }
       return true;
     } catch (err: unknown) {
       const msg = extractApiErrorMessage(err, 'Failed to submit deactivation request');

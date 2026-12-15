@@ -1679,7 +1679,7 @@ export interface AccountRequestApprovalResult {
     role: string;
     is_active: boolean;
     };
-    temporary_password: string;
+    temporary_password: string | null;
 }
 
 export const accountRequestsApi = {
