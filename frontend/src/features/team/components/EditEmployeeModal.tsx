@@ -1,5 +1,6 @@
 // @spec UI-TEAM-02: Employee Profile Governance & Soft-Deactivation
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Fingerprint, X, AlertCircle, Loader2, Building2, Briefcase, CheckCircle2, MapPin } from 'lucide-react';
 import type { EmployeeProfile } from '../../../types';
 import type { AdminEmployeeItem } from '../../../api/client';
@@ -113,8 +114,8 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
       return;
     }
 
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setFormError('A valid email address is required.');
+    if (cleanEmail && !cleanEmail.includes('@')) {
+      setFormError('Please enter a valid email address or leave blank.');
       return;
     }
 
@@ -132,7 +133,7 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
       const payload: Partial<AdminEmployeeItem> = {
         employee_id: cleanEmpId,
         full_name: cleanName,
-        email: cleanEmail,
+        email: cleanEmail || null,
         company_id: companyId,
         company_name: selectedComp?.name || employee.company_name,
         location_id: locationId,
@@ -156,7 +157,10 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
     }
   };
 
-  return (
+  if (!isOpen || !employee) return null;
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto animate-fade-in"
       role="dialog"
@@ -264,16 +268,16 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-ink mb-1">
-                Email Address <span className="text-rose-500">*</span>
+                Email Address <span className="text-zinc-400 font-normal">(Optional)</span>
               </label>
               <input
                 type="email"
-                required
-                placeholder="e.bautista@fivestarbus.com"
+                placeholder="e.bautista@fivestarbus.com (leave blank if missing)"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={isSubmitting}
-                className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
+                className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none
+                focus:border-orange-500 disabled:opacity-60"
               />
             </div>
           </div>
@@ -283,7 +287,7 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
             <div>
               <label className="block text-xs font-semibold text-ink mb-1 flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5 text-zinc-400" />
-                Terminal Hub Station <span className="text-rose-500">*</span>
+                Location <span className="text-rose-500">*</span>
               </label>
               <select
                 value={locationId}
@@ -371,6 +375,7 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

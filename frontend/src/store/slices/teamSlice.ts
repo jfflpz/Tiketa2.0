@@ -1,44 +1,72 @@
 // @spec BF-08: IT accounts, employee directory profiles & server dictionaries
 import type { AppSliceCreator } from '../types';
-import type { TeamMember, TeamRole, TeamMemberStatus } from '../../types/team';
+import type { TeamMember, TeamRole, TeamMemberStatus, AvailabilityStatus, StaffAvailabilityItem } from '../../types/team';
 import type { EmployeeProfile, StaffRole } from '../../types';
 import {
   adminApi,
+  directoryApi,
+  usersApi,
+  accountRequestsApi,
   extractApiErrorMessage,
+  setAccessToken,
   BackendUser,
   UserCreateInput,
   EmployeeCreateInput,
   DictionariesResponse,
   AdminEmployeeItem,
+  EmployeeLookupResult,
+  RequesterItem,
+  PromoteRequesterInput,
+  PromoteRequesterOut,
 } from '../../api/client';
 
 export interface TeamSlice {
   itTeamMembers: TeamMember[];
+  staffAvailability: StaffAvailabilityItem[];
   verifiedEmployeesList: EmployeeProfile[];
+  nonEmployeesList: RequesterItem[];
   serverDictionaries: DictionariesResponse | null;
   isLoadingTeam: boolean;
   teamError: string | null;
 
   fetchITMembers: () => Promise<void>;
+  fetchStaffAvailability: () => Promise<void>;
+  updateStaffAvailabilityApi: (
+    userId: string,
+    payload: {
+      availability_status: AvailabilityStatus;
+      availability_note?: string | null;
+      expected_updated_at?: string | null;
+    }
+  ) => Promise<boolean>;
   createITMemberApi: (payload: UserCreateInput) => Promise<boolean>;
   updateITMemberApi: (
     id: string,
     payload: {
       name: string;
       email: string;
-      role: TeamRole;
+      username?: string;
+      role?: TeamRole;
       systemRole: StaffRole;
+      status?: TeamMemberStatus;
+      custom_permissions?: string[];
       department: string;
       primaryLocation: string;
       locationId?: string | null;
       is_active: boolean;
       password?: string;
+      acting_admin_password?: string;
     }
   ) => Promise<boolean>;
   deleteITMemberApi: (id: string, name?: string) => Promise<boolean>;
   deactivateITMemberApi: (id: string, name?: string) => Promise<boolean>;
 
   fetchEmployees: () => Promise<void>;
+  fetchNonEmployees: () => Promise<void>;
+  promoteRequesterApi: (
+    requesterId: string,
+    payload: PromoteRequesterInput
+  ) => Promise<PromoteRequesterOut | null>;
   createEmployeeApi: (payload: EmployeeCreateInput) => Promise<boolean>;
   updateEmployeeApi: (
     id: string,
@@ -122,24 +150,50 @@ const mapBackendUserToTeamMember = (
     email: u.email,
     role: roleTitle,
     systemRole: u.role,
+    staffTitle: (u as { staff_title?: string | null }).staff_title ?? undefined,
     avatar:
     u.avatar_url ||
     `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(
       u.username
     )}&backgroundColor=${isAdm ? 'fed7aa' : 'b6e3f4'}`,
     department: dept,
-    status: u.is_active ? 'active' : 'offline',
+    status: !u.is_active
+      ? 'offline'
+      : u.status === 'on_leave'
+      ? 'on_leave'
+      : 'active',
     primaryLocation: locationName,
     ticketsClosed: u.closed_repairs ?? 0,
     activeTickets: u.active_bench ?? 0,
     flameScore: 0,
     is_active: u.is_active,
+    custom_permissions: u.custom_permissions || [],
+    availabilityStatus: u.availability_status || 'available',
+    availabilityNote: u.availability_note ?? null,
+    availabilityUpdatedAt: u.availability_updated_at ?? null,
+    availabilityUpdatedById: u.availability_updated_by_id ?? null,
+    availabilityUpdatedByName: u.availability_updated_by_name ?? null,
   };
 };
 
+async function fetchAllDirectoryPages<T>(
+  loader: (offset: number, limit: number) => Promise<T[]>,
+  pageSize = 200
+): Promise<T[]> {
+  const results: T[] = [];
+  for (let offset = 0; offset < 10000; offset += pageSize) {
+    const page = await loader(offset, pageSize);
+    results.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return results;
+}
+
 export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
   itTeamMembers: [],
+  staffAvailability: [],
   verifiedEmployeesList: [],
+  nonEmployeesList: [],
   serverDictionaries: null,
   isLoadingTeam: false,
   teamError: null,
@@ -182,6 +236,78 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
     }
   },
 
+  fetchStaffAvailability: async () => {
+    try {
+      const list = await usersApi.getStaffAvailability();
+      set({ staffAvailability: list });
+    } catch (err: unknown) {
+      console.warn('Could not load staff availability:', err);
+    }
+  },
+
+  updateStaffAvailabilityApi: async (userId, payload) => {
+    try {
+      const updated = await usersApi.updateStaffAvailability(userId, payload);
+      const nextStatus = updated.availability_status || payload.availability_status;
+      const nextNote = updated.availability_note ?? null;
+      const nextUpdatedAt = updated.availability_updated_at ?? null;
+      const nextUpdatedById = updated.availability_updated_by_id ?? null;
+      const nextUpdatedByName = updated.availability_updated_by_name ?? null;
+
+      set((state) => ({
+        itTeamMembers: state.itTeamMembers.map((m: TeamMember) =>
+          m.id === userId
+            ? {
+                ...m,
+                availabilityStatus: nextStatus,
+                availabilityNote: nextNote,
+                availabilityUpdatedAt: nextUpdatedAt,
+                availabilityUpdatedById: nextUpdatedById,
+                availabilityUpdatedByName: nextUpdatedByName,
+              }
+            : m
+        ),
+        staffAvailability: state.staffAvailability.map((s: StaffAvailabilityItem) =>
+          s.id === userId
+            ? {
+                ...s,
+                availability_status: nextStatus,
+                availability_note: nextNote,
+                availability_updated_at: nextUpdatedAt,
+                availability_updated_by_id: nextUpdatedById,
+                availability_updated_by_name: nextUpdatedByName,
+              }
+            : s
+        ),
+        currentUser:
+          state.currentUser && state.currentUser.id === userId
+            ? {
+                ...state.currentUser,
+                availabilityStatus: nextStatus,
+                availabilityNote: nextNote,
+                availabilityUpdatedAt: nextUpdatedAt,
+                availabilityUpdatedByName: nextUpdatedByName,
+              }
+            : state.currentUser,
+      }));
+
+      get().addToast(
+        'Availability Updated',
+        `${updated.full_name} is now marked ${nextStatus.replace('_', ' ')}.`,
+        'success'
+      );
+      return true;
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 409) {
+        await Promise.all([get().fetchStaffAvailability(), get().fetchITMembers()]);
+      }
+      const msg = extractApiErrorMessage(err, 'Failed to update staff availability');
+      get().addToast('Availability Update Failed', msg, 'warning');
+      return false;
+    }
+  },
+
   createITMemberApi: async (payload: UserCreateInput) => {
     set({ teamError: null });
     try {
@@ -203,30 +329,122 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
   updateITMemberApi: async (id, payload) => {
     try {
+      const existingMember = get().itTeamMembers.find((m) => m.id === id);
+      const currentAuthUser = get().currentUser;
+      const currentUserId = currentAuthUser?.id;
+      const isSupervisor = currentAuthUser?.role === 'supervisor';
+      const isSelfEdit = Boolean(currentUserId && currentUserId === id);
+
+      let passwordChanged = false;
+      // 1. Administrative Password Reset (S5-12)
+      if (payload.password && payload.password.trim()) {
+        if (!payload.acting_admin_password || !payload.acting_admin_password.trim()) {
+          throw new Error('Your current Admin password is required to reset target credentials.');
+        }
+        await adminApi.resetUserPassword(id, {
+          admin_current_password: payload.acting_admin_password.trim(),
+          new_password: payload.password.trim(),
+          confirm_password: payload.password.trim(),
+        });
+        passwordChanged = true;
+      }
+
+      // If the admin reset their own password, the server incremented token_version += 1 and invalidated current session.
+      // Do NOT fire downstream authenticated requests with dead token.
+      if (isSelfEdit && passwordChanged) {
+        setAccessToken(null);
+        get().setCurrentUser(null);
+        get().addToast(
+          'Password Changed Successfully',
+          'Your password has been updated. Active sessions were revoked for security; please sign in with your new password.',
+          'success'
+        );
+        get().openLoginModal('admin');
+        return true;
+      }
+
+      // 2. Governed Username Update (S5-13)
+      if (
+        payload.username &&
+        payload.username.trim() &&
+        existingMember?.username &&
+        payload.username.trim().toLowerCase() !== existingMember.username.toLowerCase()
+      ) {
+        await adminApi.updateUsername(id, {
+          username: payload.username.trim(),
+          acting_admin_password: payload.acting_admin_password,
+        });
+      }
+
+      // 3. Governed Actions (B-03): Proposals for Admin; direct mutations for Supervisor
+      let hasGovernedProposal = false;
+      const isRoleChanged = Boolean(
+        payload.systemRole && existingMember && payload.systemRole !== existingMember.systemRole
+      );
+      const isDeactivating = Boolean(payload.is_active === false && existingMember?.is_active);
+      const isReactivating = Boolean(payload.is_active === true && existingMember?.is_active === false);
+
+      if (!isSupervisor) {
+        if (isRoleChanged && payload.systemRole) {
+          await accountRequestsApi.create({
+            request_type: 'role_change',
+            target_user_id: id,
+            role: payload.systemRole,
+          });
+          hasGovernedProposal = true;
+          get().addToast(
+            'Proposal Submitted',
+            `Role change request for @${payload.username || existingMember?.username} to ${payload.systemRole.toUpperCase()} submitted to Pending Approvals Queue for Supervisor approval.`,
+            'success'
+          );
+        }
+        if (isDeactivating) {
+          await accountRequestsApi.create({
+            request_type: 'deactivate',
+            target_user_id: id,
+          });
+          hasGovernedProposal = true;
+          get().addToast(
+            'Proposal Submitted',
+            `Deactivation request for @${payload.username || existingMember?.username} submitted to Pending Approvals Queue for Supervisor approval.`,
+            'success'
+          );
+        }
+      }
+
+      // 4. General Direct Profile Fields (plus direct role/status when Supervisor)
       const updateData: {
         full_name?: string;
         email?: string;
         role?: StaffRole;
         is_active?: boolean;
-        password?: string;
         location_id?: string | null;
-      } = {
-        full_name: payload.name,
-        email: payload.email,
-        role: payload.systemRole,
-        is_active: payload.is_active,
-      };
-      if (payload.password && payload.password.trim().length >= 12) {
-        updateData.password = payload.password.trim();
+        custom_permissions?: string[];
+      } = {};
+      if (payload.name !== undefined) {
+        updateData.full_name = payload.name;
+      }
+      if (payload.email !== undefined) {
+        updateData.email = payload.email;
+      }
+      if (isSupervisor && isRoleChanged && payload.systemRole) {
+        updateData.role = payload.systemRole;
+      }
+      if (isSupervisor && (isDeactivating || isReactivating)) {
+        updateData.is_active = payload.is_active;
+      }
+      if (payload.custom_permissions !== undefined) {
+        updateData.custom_permissions = payload.custom_permissions;
       }
       if (payload.locationId !== undefined) {
         updateData.location_id = payload.locationId;
       }
-      await adminApi.updateUser(id, updateData as any);
+      if (Object.keys(updateData).length > 0) {
+        await adminApi.updateUser(id, updateData);
+      }
 
       // Persist UI metadata locally
-      const existingMember = get().itTeamMembers.find((m) => m.id === id);
-      const key = existingMember?.username || id;
+      const key = payload.username?.trim() || existingMember?.username || id;
       try {
         localStorage.setItem(
           `tiketa_staff_meta_${key}`,
@@ -241,14 +459,17 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       }
 
       await get().fetchITMembers();
-      get().addToast(
-        'Staff Account Updated',
-        `Account details for ${payload.name} saved successfully.`,
-        'success'
-      );
+      if (!hasGovernedProposal) {
+        get().addToast(
+          'Staff Account Updated',
+          `Account details for ${payload.name} saved successfully.`,
+          'success'
+        );
+      }
       return true;
     } catch (err: unknown) {
       const msg = extractApiErrorMessage(err, 'Failed to update staff account');
+      set({ teamError: msg });
       get().addToast('Account Update Failed', msg, 'warning');
       return false;
     }
@@ -256,17 +477,28 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
   deleteITMemberApi: async (id: string, name?: string) => {
     try {
-      await adminApi.updateUser(id, { is_active: false });
+      const created = await accountRequestsApi.create({
+        request_type: 'deactivate',
+        target_user_id: id,
+      });
       await get().fetchITMembers();
-      get().addToast(
-        'Account Deactivated',
-        `${name ?? 'Specialist'} account marked inactive. Historical audit logs preserved.`,
-        'info'
-      );
+      if (created?.status === 'approved') {
+        get().addToast(
+          'Account Deactivated',
+          `Account for ${name ?? 'staff member'} has been deactivated.`,
+          'success'
+        );
+      } else {
+        get().addToast(
+          'Deactivation Proposal Submitted',
+          `Deactivation request for ${name ?? 'staff member'} submitted. Awaiting supervisor approval.`,
+          'success'
+        );
+      }
       return true;
     } catch (err: unknown) {
-      const msg = extractApiErrorMessage(err, 'Failed to deactivate account');
-      get().addToast('Deactivation Failed', msg, 'warning');
+      const msg = extractApiErrorMessage(err, 'Failed to submit deactivation request');
+      get().addToast('Deactivation Request Failed', msg, 'warning');
       return false;
     }
   },
@@ -277,12 +509,14 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
   fetchEmployees: async () => {
     try {
-      const employees = await adminApi.getEmployees({ offset: 0, limit: 100 });
+      const employees = await fetchAllDirectoryPages<EmployeeLookupResult>((offset, limit) =>
+        adminApi.getEmployees({ offset, limit })
+      );
       const mapped: EmployeeProfile[] = employees.map((e) => ({
         id: e.id,
         employee_id: e.employee_id,
         full_name: e.full_name,
-        email: e.email,
+        email: e.email ?? null,
         company_id: e.company_id,
         company_name: e.company_name || 'Five Star Bus Co.',
         location_id: e.location_id,
@@ -294,6 +528,39 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       set({ verifiedEmployeesList: mapped });
     } catch (err: unknown) {
       console.warn('Could not load employees:', err);
+    }
+  },
+
+  fetchNonEmployees: async () => {
+    try {
+      const requesters = await fetchAllDirectoryPages<RequesterItem>((offset, limit) =>
+        directoryApi.listRequesters({
+          requester_type: 'nonemployee',
+          offset,
+          limit,
+        })
+      );
+      set({ nonEmployeesList: requesters });
+    } catch (err: unknown) {
+      console.warn('Could not load non-employee requesters:', err);
+    }
+  },
+
+  promoteRequesterApi: async (requesterId, payload) => {
+    try {
+      const result = await adminApi.promoteRequester(requesterId, payload);
+      await Promise.all([get().fetchNonEmployees(), get().fetchEmployees()]);
+      get().addToast(
+        'Requester Promoted',
+        `${result.requester.full_name} regularized as Employee ${result.employee_id_number}. ${result.backfilled_tickets} historical ticket(s)
+        linked.`,
+        'success'
+      );
+      return result;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to promote non-employee requester');
+      get().addToast('Promotion Failed', msg, 'warning');
+      return null;
     }
   },
 

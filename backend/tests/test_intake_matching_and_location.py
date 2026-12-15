@@ -132,8 +132,8 @@ async def test_matching_rate_limit_cooldowns(client: AsyncClient):
     session_id = f"test-cooldown-{uuid.uuid4()}"
     headers = {"X-Kiosk-Session-ID": session_id}
 
-    # 4 mismatches allowed
-    for _ in range(4):
+    # 2 mismatches allowed
+    for _ in range(2):
         res = await client.post(
             "/api/v1/employees/match",
             json={"employee_id": "1042", "email": "wrong@test.com"},
@@ -141,16 +141,16 @@ async def test_matching_rate_limit_cooldowns(client: AsyncClient):
         )
         assert res.status_code == 404
 
-    # 5th mismatch triggers 2-min cooldown (HTTP 429)
-    res5 = await client.post(
+    # 3rd mismatch triggers 15-min (900s) cooldown (HTTP 429)
+    res3 = await client.post(
         "/api/v1/employees/match",
         json={"employee_id": "1042", "email": "wrong@test.com"},
         headers=headers,
     )
-    assert res5.status_code == 429
-    assert "Retry-After" in res5.headers
-    retry_after = int(res5.headers["Retry-After"])
-    assert 115 <= retry_after <= 120
+    assert res3.status_code == 429
+    assert "Retry-After" in res3.headers
+    retry_after = int(res3.headers["Retry-After"])
+    assert 895 <= retry_after <= 900
 
     # Repeat during cooldown: returns 429 with remaining time and does NOT extend
     res_during = await client.post(

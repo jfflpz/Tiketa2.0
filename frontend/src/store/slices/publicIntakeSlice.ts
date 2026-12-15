@@ -9,6 +9,7 @@ import {
   directoryApi,
   locationApi,
   setMatchToken,
+  type CoworkerPreviewOut,
   type EmployeeLookupResult,
   type EmployeeMatchOut,
   type LocationObservationInput,
@@ -30,6 +31,7 @@ export interface PublicIntakeSlice {
   publicReceipt: Ticket | null;
   employeeMatchToken: string | null;
   employeeProfile: {
+    employeeId?: string;
     fullName: string;
     company: string;
     location: string;
@@ -44,9 +46,18 @@ export interface PublicIntakeSlice {
   clearPublicIntake: () => void;
   lookupEmployeeApi: (query: string) => Promise<EmployeeLookupResult | null>;
   matchEmployeeApi: (employeeId: string, email: string) => Promise<EmployeeMatchOut>;
+  previewCoworkerApi: (employeeId: string, matchToken: string) => Promise<CoworkerPreviewOut>;
   recordLocationObservationApi: (input: LocationObservationInput) => Promise<LocationObservationOut | null>;
   submitTicketApi: (input: {
     employeeId: string;
+    actualRequesterEmployeeId?: string | null;
+    actualRequesterProfile?: {
+      employeeId?: string;
+      fullName: string;
+      company: string;
+      location: string;
+      department: string;
+    } | null;
     taskCode: TaskCategoryCode;
     description: string;
     taskTitle?: string;
@@ -107,6 +118,7 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
     if (res && res.match_token) {
       setMatchToken(res.match_token);
       const profile = {
+        employeeId: employeeId.trim(),
         fullName: res.employee.full_name,
         company: res.employee.company_name,
         location: res.employee.location_name,
@@ -122,6 +134,14 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
       get().fetchMyEmployeeTickets();
     }
     return res;
+  },
+
+  previewCoworkerApi: async (employeeId: string, matchToken: string) => {
+    const sessionId = getOrCreateKioskSessionId();
+    return await directoryApi.previewCoworker(
+      { employee_id: employeeId.trim(), match_token: matchToken },
+      sessionId
+    );
   },
 
   recordLocationObservationApi: async (input: LocationObservationInput) => {
@@ -142,9 +162,12 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
     const sessionId = getOrCreateKioskSessionId();
 
     try {
+      const cleanEmpId = input.employeeId.trim();
+      const isNumericEmpId = /^[0-9]{1,50}$/.test(cleanEmpId);
       const res = await ticketsApi.submitPublicTicket(
         {
-          employee_id: input.employeeId,
+          employee_id: isNumericEmpId ? cleanEmpId : undefined,
+          actual_requester_employee_id: input.actualRequesterEmployeeId || undefined,
           task_code: input.taskCode,
           reported_issue_code: input.taskCode,
           description: input.description,
@@ -154,24 +177,38 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
         sessionId
       );
 
+      const isOnBehalfSubmission = Boolean(
+        input.actualRequesterEmployeeId &&
+          input.actualRequesterEmployeeId.trim() !== input.employeeId.trim()
+      );
+      const affectedProfile = isOnBehalfSubmission ? input.actualRequesterProfile : null;
       const newTicket: Ticket = {
-        id: (res as any).id || 't-' + Date.now(),
+        id: res.id || 't-' + Date.now(),
         ticketCode: res.ticket_code,
-        company: input.companyName ?? 'Pangasinan Five Star Bus Co.',
+        company: res.company_name ?? affectedProfile?.company ?? input.companyName ?? 'Pangasinan Five Star Bus Co.',
         companyCode: 'FS',
         mode: 'SITE',
-        department: input.departmentName ?? 'Operations',
+        department: res.department_name ?? affectedProfile?.department ?? input.departmentName ?? 'Operations',
         departmentCode: 'OPS',
-        requestor: input.requestorName ?? 'Terminal Staff',
-        employeeId: input.employeeId,
-        task: input.taskTitle || (taskMeta ? taskMeta.name : input.taskCode),
+        requestor:
+          res.requester_name ??
+          affectedProfile?.fullName ??
+          (isOnBehalfSubmission ? `Employee #${input.actualRequesterEmployeeId}` : input.requestorName) ??
+          'Terminal Staff',
+        employeeId:
+          res.employee_id_number ??
+          (isOnBehalfSubmission ? input.actualRequesterEmployeeId || undefined : input.employeeId),
+        reporterName:
+          res.reporter_name ??
+          (isOnBehalfSubmission ? input.requestorName ?? undefined : undefined),
+        task: res.task_name || input.taskTitle || (taskMeta ? taskMeta.name : input.taskCode),
         taskCode: input.taskCode,
         description: input.description,
         month: now.toLocaleString('default', { month: 'long', year: 'numeric' }),
         dateStarted: now.toISOString().split('T')[0],
         timeStarted: now.toTimeString().split(' ')[0],
         status: (res.status as any) || 'OPEN',
-        location: input.locationName ?? 'Pasay Terminal',
+        location: res.location_name ?? affectedProfile?.location ?? input.locationName ?? 'Pasay Terminal',
         locationCode: 'PSY',
         priority: taskMeta ? taskMeta.defaultPriority : 'Medium',
         intakeSource: 'PC Kiosk',
@@ -305,10 +342,23 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
       }
     }
 
-    // 3. For each recent employee ticket, refresh live status via ticketsApi.trackTicket
+    // 3. If we have a match token, pull authoritative server tickets first to avoid N+1 trackTicket calls
+    const beforeRefreshCodes = new Set(
+      (get().employeeTickets || []).map((t) => t.ticketCode?.toUpperCase()).filter(Boolean)
+    );
+    let myTicketsSucceeded = false;
+    if (get().employeeMatchToken) {
+      try {
+        myTicketsSucceeded = Boolean(await get().fetchMyEmployeeTickets());
+      } catch {
+        myTicketsSucceeded = false;
+      }
+    }
+
+    // 4. Refresh remaining recent local tickets not covered by my-tickets (or when unauthenticated)
       const allTickets = get().employeeTickets || [];
       const activeCandidates = allTickets
-        .filter((t) => t.ticketCode && t.status !== 'CLSD')
+        .filter((t) => t.ticketCode && t.status !== 'CLSD' && (!myTicketsSucceeded || !beforeRefreshCodes.has(t.ticketCode.toUpperCase())))
         .slice(0, 4);
 
       if (activeCandidates.length > 0) {
@@ -342,10 +392,5 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
           persistEmployeeTickets(updatedTickets);
         }
       }
-
-    // 4. If we have a match token, also pull server tickets for this employee
-    if (get().employeeMatchToken) {
-      get().fetchMyEmployeeTickets().catch(() => {});
-    }
   },
 });

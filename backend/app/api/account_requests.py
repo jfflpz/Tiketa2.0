@@ -1,12 +1,15 @@
+import re
 import secrets
+import unicodedata
 from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
-from app.api.deps import DB, Admin, CurrentUser
+from app.api.deps import DB, CurrentUser, SupervisorOrAdmin
 from app.core.cache import cache
 from app.core.security import hash_password
 from app.models import AccountRequest, Location, User
@@ -21,35 +24,159 @@ from app.schemas import (
 router = APIRouter(prefix="/account-requests", tags=["Account Requests"])
 
 
-@router.post("", status_code=201, response_model=AccountRequestOut)
-async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admin):
-    """Admin proposes account creation or deactivation. Decisions reserved for Supervisor."""
-    if body.request_type == "create":
-        clean_username = body.username.strip().lower()  # type: ignore
-        clean_email = str(body.email).strip().lower()
+def normalize_username_base(full_name: str) -> str:
+    ascii_name = (
+        unicodedata.normalize("NFKD", full_name)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .lower()
+    )
+    base = re.sub(r"[^a-z0-9]+", ".", ascii_name).strip(".")[:40].strip(".")
+    if not base:
+        base = "user"
+    while len(base) < 3:
+        base += "0"
+    return base
 
-        # Check existing user
-        existing_user = await db.scalar(
-            select(User).where(
-                (func.lower(User.username) == clean_username)
-                | (func.lower(User.email) == clean_email)
+
+async def generate_unique_username(db: DB, full_name: str) -> str:
+    base = normalize_username_base(full_name)
+    taken_users = set(
+        (
+            await db.scalars(
+                select(func.lower(User.username)).where(
+                    func.lower(User.username).like(f"{base}%")
+                )
             )
+        ).all()
+    )
+    taken_pending = set(
+        (
+            await db.scalars(
+                select(func.lower(AccountRequest.username)).where(
+                    AccountRequest.status == "pending",
+                    AccountRequest.request_type == "create",
+                    func.lower(AccountRequest.username).like(f"{base}%"),
+                )
+            )
+        ).all()
+    )
+    taken = taken_users | taken_pending
+    if base not in taken:
+        return base
+    suffix = 2
+    while f"{base}{suffix}" in taken:
+        suffix += 1
+    return f"{base}{suffix}"
+
+
+async def _ensure_not_last_active_lead(db: DB, target: User, action: str) -> None:
+    if target.role not in ("admin", "supervisor"):
+        return
+    lead_count = await db.scalar(
+        select(func.count())
+        .select_from(User)
+        .where(User.role == target.role, User.is_active.is_(True))
+    )
+    if (lead_count or 0) <= 1:
+        label = "administrator" if target.role == "admin" else "supervisor"
+        raise HTTPException(409, f"Cannot {action} the last active {label}")
+
+
+async def _apply_create_request(
+    db: DB, req: AccountRequest, reviewer_id: UUID
+) -> tuple[User, str]:
+    temp_password = secrets.token_urlsafe(12)
+    pwd_hash = await run_in_threadpool(hash_password, temp_password)
+
+    candidate_username = req.username
+    new_user: User | None = None
+    for attempt in range(5):
+        new_user = User(
+            username=candidate_username,
+            email=req.email,
+            full_name=req.full_name,
+            role=req.role,
+            staff_title=req.staff_title,
+            location_id=req.location_id,
+            password_hash=pwd_hash,
+            is_active=True,
         )
-        if existing_user:
+        db.add(new_user)
+        req.username = candidate_username
+        req.status = "approved"
+        req.reviewed_by_id = reviewer_id
+        req.reviewed_at = datetime.now(UTC)
+        try:
+            await db.commit()
+            await db.refresh(new_user)
+            break
+        except IntegrityError:
+            await db.rollback()
+            req = await db.scalar(
+                select(AccountRequest)
+                .where(AccountRequest.id == req.id)
+                .with_for_update()
+            )
+            if attempt == 4 or not req:
+                raise HTTPException(
+                    409, "Username or email collision during approval"
+                ) from None
+            candidate_username = await generate_unique_username(db, req.full_name)
+
+    assert new_user is not None
+    return new_user, temp_password
+
+
+async def _apply_target_request(db: DB, req: AccountRequest, reviewer_id: UUID) -> User:
+    target = await db.get(User, req.target_user_id, with_for_update=True)
+    if not target:
+        raise HTTPException(404, "Target user not found")
+
+    if req.request_type == "deactivate":
+        await _ensure_not_last_active_lead(db, target, "deactivate")
+        target.is_active = False
+        target.token_version += 1
+        await cache.set(f"revoked-user:{target.id}", "1", ex=86400 * 7)
+    elif req.request_type == "role_change":
+        if target.role != req.role:
+            await _ensure_not_last_active_lead(db, target, "change role of")
+        target.role = req.role  # type: ignore
+        target.token_version += 1
+
+    req.status = "approved"
+    req.reviewed_by_id = reviewer_id
+    req.reviewed_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(target)
+    return target
+
+
+@router.post("", status_code=201, response_model=AccountRequestOut)
+async def submit_account_request(
+    body: AccountRequestCreate, db: DB, actor: SupervisorOrAdmin
+):
+    """Admin proposes create/deactivate/role_change for Supervisor approval; Supervisor applies immediately."""
+    actor_id = actor.id
+    actor_full_name = actor.full_name
+    auto_approve = actor.role == "supervisor"
+    if body.request_type == "create":
+        clean_email = str(body.email).strip().lower()
+        existing_email_user = await db.scalar(
+            select(User.id).where(func.lower(User.email) == clean_email)
+        )
+        if existing_email_user:
             raise HTTPException(
                 409, "A user with this username or email already exists"
             )
-
-        # Check existing pending create request
-        pending_req = await db.scalar(
-            select(AccountRequest).where(
+        pending_email_req = await db.scalar(
+            select(AccountRequest.id).where(
                 AccountRequest.status == "pending",
                 AccountRequest.request_type == "create",
-                (func.lower(AccountRequest.username) == clean_username)
-                | (func.lower(AccountRequest.email) == clean_email),
+                func.lower(AccountRequest.email) == clean_email,
             )
         )
-        if pending_req:
+        if pending_email_req:
             raise HTTPException(
                 409,
                 "A pending creation request with this username or email already exists",
@@ -59,20 +186,66 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
         if body.location_id:
             loc = await db.get(Location, body.location_id)
 
-        req = AccountRequest(
-            request_type="create",
-            username=clean_username,
-            email=clean_email,
-            full_name=body.full_name.strip(),  # type: ignore
-            role=body.role,  # type: ignore
-            location_id=body.location_id,
-            department=body.department,
-            requested_by_id=admin.id,
-            status="pending",
-        )
-        db.add(req)
-        await db.commit()
-        await db.refresh(req)
+        # Capture scalars before retry loop: db.rollback() expires ORM instances on AsyncSession
+        loc_name = loc.name if loc else None
+
+        max_attempts = 1 if body.username else 5
+        req: AccountRequest | None = None
+        for attempt in range(max_attempts):
+            clean_username = (
+                body.username.strip().lower()
+                if body.username
+                else await generate_unique_username(db, body.full_name or "")
+            )
+            if body.username:
+                if await db.scalar(
+                    select(User.id).where(func.lower(User.username) == clean_username)
+                ):
+                    raise HTTPException(
+                        409, "A user with this username or email already exists"
+                    )
+                if await db.scalar(
+                    select(AccountRequest.id).where(
+                        AccountRequest.status == "pending",
+                        AccountRequest.request_type == "create",
+                        func.lower(AccountRequest.username) == clean_username,
+                    )
+                ):
+                    raise HTTPException(
+                        409,
+                        "A pending creation request with this username or email already exists",
+                    )
+
+            req = AccountRequest(
+                request_type="create",
+                username=clean_username,
+                email=clean_email,
+                full_name=body.full_name.strip(),  # type: ignore
+                role=body.role,  # type: ignore
+                staff_title=body.staff_title.strip() if body.staff_title else None,
+                location_id=body.location_id,
+                department=body.department,
+                requested_by_id=actor_id,
+                status="pending",
+            )
+            db.add(req)
+            try:
+                await db.commit()
+                await db.refresh(req)
+                break
+            except IntegrityError:
+                await db.rollback()
+                if attempt == max_attempts - 1:
+                    raise HTTPException(
+                        409,
+                        "A pending creation request with this username or email already exists",
+                    ) from None
+
+        assert req is not None
+        temp_password = None
+        if auto_approve:
+            _, temp_password = await _apply_create_request(db, req, actor_id)
+            await db.refresh(req)
 
         return AccountRequestOut(
             id=req.id,
@@ -82,76 +255,78 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             email=req.email,
             full_name=req.full_name,
             role=req.role,
+            staff_title=req.staff_title,
             department=req.department,
             location_id=req.location_id,
-            location_name=loc.name if loc else None,
-            status="pending",
-            requested_by_id=admin.id,
-            requester_name=admin.full_name,
+            location_name=loc_name,
+            status=req.status,  # type: ignore
+            requested_by_id=actor_id,
+            requester_name=actor_full_name,
+            reviewed_by_id=req.reviewed_by_id,
+            reviewer_name=actor_full_name if auto_approve else None,
+            reviewed_at=req.reviewed_at,
             created_at=req.created_at,
+            temporary_password=temp_password,
         )
 
     else:
-        # request_type == 'deactivate'
+        # request_type in ('deactivate', 'role_change')
         target = await db.get(User, body.target_user_id)
         if not target:
-            raise HTTPException(404, "Target user for deactivation not found")
+            raise HTTPException(404, "Target user not found")
         if not target.is_active:
-            raise HTTPException(409, "User is already deactivated")
-
-        # Protect last active Admin and last active Supervisor
-        if target.role == "admin":
-            admin_count = await db.scalar(
-                select(func.count())
-                .select_from(User)
-                .where(User.role == "admin", User.is_active.is_(True))
+            raise HTTPException(
+                409,
+                "User is already deactivated"
+                if body.request_type == "deactivate"
+                else "Cannot change role of an inactive user",
             )
-            if (admin_count or 0) <= 1:
-                raise HTTPException(
-                    409, "Cannot deactivate the last active administrator"
-                )
-        elif target.role == "supervisor":
-            sup_count = await db.scalar(
-                select(func.count())
-                .select_from(User)
-                .where(User.role == "supervisor", User.is_active.is_(True))
-            )
-            if (sup_count or 0) <= 1:
-                raise HTTPException(409, "Cannot deactivate the last active supervisor")
 
-        # Check existing pending deactivation request for this user
-        pending_deact = await db.scalar(
+        if body.request_type == "deactivate":
+            await _ensure_not_last_active_lead(db, target, "deactivate")
+        else:
+            if target.role == body.role:
+                raise HTTPException(422, f"User already has role '{body.role}'")
+            await _ensure_not_last_active_lead(db, target, "change role of")
+
+        pending_same = await db.scalar(
             select(AccountRequest).where(
                 AccountRequest.status == "pending",
-                AccountRequest.request_type == "deactivate",
+                AccountRequest.request_type == body.request_type,
                 AccountRequest.target_user_id == target.id,
             )
         )
-        if pending_deact:
+        if pending_same:
             raise HTTPException(
-                409, "A pending deactivation request for this user already exists"
+                409,
+                f"A pending {body.request_type.replace('_', ' ')} request for this user already exists",
             )
 
         loc = await db.get(Location, target.location_id) if target.location_id else None
+        loc_name = loc.name if loc else None
 
         req = AccountRequest(
-            request_type="deactivate",
+            request_type=body.request_type,
             target_user_id=target.id,
             username=target.username,
             email=target.email,
             full_name=target.full_name,
-            role=target.role,
+            role=body.role if body.request_type == "role_change" else target.role,
             location_id=target.location_id,
-            requested_by_id=admin.id,
+            requested_by_id=actor_id,
             status="pending",
         )
         db.add(req)
         await db.commit()
         await db.refresh(req)
 
+        if auto_approve:
+            await _apply_target_request(db, req, actor_id)
+            await db.refresh(req)
+
         return AccountRequestOut(
             id=req.id,
-            request_type="deactivate",
+            request_type=req.request_type,  # type: ignore
             target_user_id=target.id,
             username=req.username,
             email=req.email,
@@ -159,10 +334,13 @@ async def submit_account_request(body: AccountRequestCreate, db: DB, admin: Admi
             role=req.role,
             department=None,
             location_id=req.location_id,
-            location_name=loc.name if loc else None,
-            status="pending",
-            requested_by_id=admin.id,
-            requester_name=admin.full_name,
+            location_name=loc_name,
+            status=req.status,  # type: ignore
+            requested_by_id=actor_id,
+            requester_name=actor_full_name,
+            reviewed_by_id=req.reviewed_by_id,
+            reviewer_name=actor_full_name if auto_approve else None,
+            reviewed_at=req.reviewed_at,
             created_at=req.created_at,
         )
 
@@ -214,6 +392,7 @@ async def list_account_requests(
             email=r.email,
             full_name=r.full_name,
             role=r.role,
+            staff_title=r.staff_title,
             department=r.department,
             location_id=r.location_id,
             location_name=locs_map.get(r.location_id),
@@ -245,26 +424,7 @@ async def approve_account_request(request_id: UUID, db: DB, user: CurrentUser):
         raise HTTPException(409, f"Cannot approve request with status '{req.status}'")
 
     if req.request_type == "create":
-        temp_password = secrets.token_urlsafe(12)
-        pwd_hash = await run_in_threadpool(hash_password, temp_password)
-
-        new_user = User(
-            username=req.username,
-            email=req.email,
-            full_name=req.full_name,
-            role=req.role,
-            location_id=req.location_id,
-            password_hash=pwd_hash,
-            is_active=True,
-        )
-        db.add(new_user)
-        req.status = "approved"
-        req.reviewed_by_id = user.id
-        req.reviewed_at = datetime.now(UTC)
-
-        await db.commit()
-        await db.refresh(new_user)
-
+        new_user, temp_password = await _apply_create_request(db, req, user.id)
         return AccountRequestApprovalOut(
             request_type="create",
             user=UserOut(
@@ -273,56 +433,28 @@ async def approve_account_request(request_id: UUID, db: DB, user: CurrentUser):
                 email=new_user.email,
                 full_name=new_user.full_name,
                 role=new_user.role,  # type: ignore
+                staff_title=new_user.staff_title,
                 is_active=new_user.is_active,
+                custom_permissions=list(new_user.custom_permissions or []),
+                effective_permissions=new_user.effective_permissions,
             ),
             temporary_password=temp_password,
         )
 
     else:
-        # Deactivation approval
-        target = await db.get(User, req.target_user_id, with_for_update=True)
-        if not target:
-            raise HTTPException(404, "Target user not found")
-
-        # Protect last active Admin and Supervisor
-        if target.role == "admin":
-            admin_count = await db.scalar(
-                select(func.count())
-                .select_from(User)
-                .where(User.role == "admin", User.is_active.is_(True))
-            )
-            if (admin_count or 0) <= 1:
-                raise HTTPException(
-                    409, "Cannot deactivate the last active administrator"
-                )
-        elif target.role == "supervisor":
-            sup_count = await db.scalar(
-                select(func.count())
-                .select_from(User)
-                .where(User.role == "supervisor", User.is_active.is_(True))
-            )
-            if (sup_count or 0) <= 1:
-                raise HTTPException(409, "Cannot deactivate the last active supervisor")
-
-        target.is_active = False
-        target.token_version += 1
-        req.status = "approved"
-        req.reviewed_by_id = user.id
-        req.reviewed_at = datetime.now(UTC)
-
-        await cache.set(f"revoked-user:{target.id}", "1", ex=86400 * 7)
-        await db.commit()
-        await db.refresh(target)
-
+        target = await _apply_target_request(db, req, user.id)
         return AccountRequestApprovalOut(
-            request_type="deactivate",
+            request_type=req.request_type,  # type: ignore
             user=UserOut(
                 id=target.id,
                 username=target.username,
                 email=target.email,
                 full_name=target.full_name,
                 role=target.role,  # type: ignore
+                staff_title=target.staff_title,
                 is_active=target.is_active,
+                custom_permissions=list(target.custom_permissions or []),
+                effective_permissions=target.effective_permissions,
             ),
             temporary_password=None,
         )

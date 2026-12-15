@@ -28,20 +28,20 @@ export const HubDepartmentsTab: React.FC<HubDepartmentsTabProps> = ({
           <h3 className="text-sm font-bold text-ink">
             Operating Departments at {hubName}
           </h3>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-ink-subtle">
             Authoritative operating departments mapped to this terminal in company directory.
           </p>
         </div>
-        <span className="text-xs text-zinc-400 font-medium font-mono">
+        <span className="text-xs text-ink-subtle font-semibold font-mono tabular-nums">
           {departments.length} registered department{departments.length !== 1 ? 's' : ''}
         </span>
       </div>
 
       {departments.length === 0 ? (
-        <div className="p-8 bg-zinc-50 border border-[#ECEEF2] rounded-2xl text-center space-y-2">
-          <Building2 className="w-8 h-8 text-zinc-400 mx-auto" />
+        <div className="p-8 bg-canvas border border-line rounded-2xl text-center space-y-2">
+          <Building2 className="w-8 h-8 text-ink-faint mx-auto" />
           <h4 className="text-xs font-bold text-ink">No Mapped Departments</h4>
-          <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+          <p className="text-xs text-ink-subtle max-w-sm mx-auto">
             This terminal has no operating departments registered in the central system directory.
           </p>
         </div>
@@ -50,8 +50,8 @@ export const HubDepartmentsTab: React.FC<HubDepartmentsTabProps> = ({
           {departments.map((dept) => {
             const deptTickets = activeTickets.filter(
               (t) =>
-                t.departmentCode === dept.code ||
-                t.department.toLowerCase().includes(dept.code.toLowerCase())
+                t.departmentCode?.toUpperCase() === dept.code.toUpperCase() ||
+                t.department.toLowerCase() === dept.name.toLowerCase()
             );
             const activeCount = Math.max(dept.active_tickets_count, deptTickets.length);
             const hasIssue = activeCount > 0;
@@ -61,8 +61,8 @@ export const HubDepartmentsTab: React.FC<HubDepartmentsTabProps> = ({
                 key={dept.id || dept.code}
                 className={`p-4 rounded-2xl border transition-all ${
                   hasIssue
-                    ? 'bg-amber-50/40 border-amber-200'
-                    : 'bg-white border-[#ECEEF2] hover:border-zinc-300'
+                    ? 'bg-amber-50/50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/30'
+                    : 'bg-surface border-line hover:border-line-dark'
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -70,8 +70,8 @@ export const HubDepartmentsTab: React.FC<HubDepartmentsTabProps> = ({
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                         hasIssue
-                          ? 'bg-amber-100 text-amber-700'
-                          : 'bg-zinc-100 text-zinc-700'
+                          ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                          : 'bg-canvas border border-line text-ink-subtle'
                       }`}
                     >
                       <Building2 className="w-4 h-4" />
@@ -80,28 +80,28 @@ export const HubDepartmentsTab: React.FC<HubDepartmentsTabProps> = ({
                       <h4 className="text-xs font-bold text-ink leading-tight truncate">
                         {dept.name}
                       </h4>
-                      <span className="font-mono text-[10px] text-zinc-400 font-semibold block mt-0.5">
+                      <span className="font-mono text-[10px] text-ink-subtle font-semibold block mt-0.5">
                         Code: {dept.code}
                       </span>
                     </div>
                   </div>
 
                   {hasIssue ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">
-                      <AlertTriangle className="w-3 h-3 text-amber-600" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-bold shrink-0 tabular-nums">
+                      <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                       {activeCount} Active
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold shrink-0">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                       No Issues
                     </span>
                   )}
                 </div>
 
                 {deptTickets.length > 0 && (
-                  <div className="mt-3 pt-2.5 border-t border-amber-200/80 space-y-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 block">
+                  <div className="mt-3 pt-2.5 border-t border-amber-200/80 dark:border-amber-500/30 space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 block">
                       Active Tickets ({deptTickets.length})
                     </span>
                     {deptTickets.map((dt) => (
@@ -109,13 +109,13 @@ export const HubDepartmentsTab: React.FC<HubDepartmentsTabProps> = ({
                         key={dt.id}
                         type="button"
                         onClick={() => onOpenTicketDrawer(dt.id)}
-                        className="w-full text-left p-2 rounded-xl bg-white/95 hover:bg-white text-[11px] flex items-center justify-between border border-amber-200/80 text-ink press-fx shadow-sm"
+                        className="w-full text-left p-2 rounded-xl bg-surface hover:bg-canvas text-[11px] flex items-center justify-between border border-amber-200/80 dark:border-amber-500/30 text-ink press-fx shadow-xs"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="font-mono font-bold text-orange-600 shrink-0">
                             {dt.ticketCode}
                           </span>
-                          <span className="font-medium truncate text-zinc-700">
+                          <span className="font-medium truncate text-ink-muted">
                             {dt.task}
                           </span>
                         </div>

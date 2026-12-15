@@ -2,19 +2,20 @@
 // @spec FR-VERIF-02: Closure Verification Modal Gate
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  CheckCircle2,
   RotateCcw,
   Clock,
-  ShieldCheck,
   UserCheck,
   Wrench,
   Copy,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { canEditTicket } from '../../store/slices/ticketOperationsSlice';
 import { ticketsApi } from '../../api/client';
 import { JobLogDrawerHeader } from './drawer/JobLogDrawerHeader';
 import { JobLogDrawerChat } from './drawer/JobLogDrawerChat';
 import { JobLogDrawerRecordForm } from './drawer/JobLogDrawerRecordForm';
+import { JobLogDrawerTimeline } from './drawer/JobLogDrawerTimeline';
+import { TicketDelegationsPanel } from './TicketDelegationsPanel';
 
 export const JobLogDrawer: React.FC = () => {
   const tickets = useAppStore((state) => state.tickets);
@@ -32,9 +33,7 @@ export const JobLogDrawer: React.FC = () => {
   const itTeamMembers = useAppStore((state) => state.itTeamMembers);
   const updateTicketMode = useAppStore((state) => state.updateTicketMode);
   const updateTicketDescription = useAppStore((state) => state.updateTicketDescription);
-  const resolveTicket = useAppStore((state) => state.resolveTicket);
   const requestValidation = useAppStore((state) => state.requestValidation);
-  const openVerificationModal = useAppStore((state) => state.openVerificationModal);
   const reopenTicket = useAppStore((state) => state.reopenTicket);
   const copyTicketShareLink = useAppStore((state) => state.copyTicketShareLink);
   const setActiveWorkbenchTicketId = useAppStore((state) => state.setActiveWorkbenchTicketId);
@@ -43,8 +42,8 @@ export const JobLogDrawer: React.FC = () => {
 
   const ticket = tickets.find((t) => t.id === selectedTicketId) ?? inspectedTicket;
   const [notesDraft, setNotesDraft] = useState('');
-  const [drawerTab, setDrawerTab] = useState<'CHAT' | 'JOB_LOG'>('JOB_LOG');
-  const [isSavingNotes, setIsSavingNotes] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'CHAT' | 'JOB_LOG' | 'HISTORY'>('JOB_LOG');
+  const [, setIsSavingNotes] = useState(false);
 
   const drawerRef = useRef<HTMLDivElement>(null);
   const triggerElementRef = useRef<HTMLElement | null>(null);
@@ -122,12 +121,6 @@ export const JobLogDrawer: React.FC = () => {
   useEffect(() => {
     if (!ticket) return;
     fetchTicketCommentsApi(ticket.id);
-
-    const interval = setInterval(() => {
-      fetchTicketCommentsApi(ticket.id);
-    }, 5000);
-
-    return () => clearInterval(interval);
   }, [ticket?.id, fetchTicketCommentsApi]);
 
   useEffect(() => {
@@ -136,6 +129,22 @@ export const JobLogDrawer: React.FC = () => {
       
     }
   }, [ticket?.id]);
+
+  // @spec F-C3: Refresh ticket status after server auto-closure deadline elapses
+  useEffect(() => {
+    if (!ticket || ticket.status !== 'RESL' || !ticket.closureDeadlineAt) return;
+    const deadlineMs = new Date(ticket.closureDeadlineAt).getTime();
+    if (Number.isNaN(deadlineMs)) return;
+    const delayMs = Math.max(0, deadlineMs - Date.now() + 1000);
+    if (delayMs > 3600000) return;
+    const timer = window.setTimeout(() => {
+      const state = useAppStore.getState();
+      if (state.fetchQueueApi) {
+        state.fetchQueueApi();
+      }
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [ticket?.id, ticket?.status, ticket?.closureDeadlineAt]);
 
   if (!selectedTicketId) return null;
 
@@ -202,7 +211,13 @@ export const JobLogDrawer: React.FC = () => {
 
   const messages = ticket.messages ?? [];
   const techSenderName = ticket.workedBy ?? currentUser?.name ?? 'Christian (IT Specialist)';
-  const isAdmin = currentUser?.role === 'admin';
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
+  const isOwner = canEditTicket(currentUser, ticket);
+  const canMutateTicket = isOwner || isAdmin;
+
+  const deadlineDate = ticket.closureDeadlineAt ? new Date(ticket.closureDeadlineAt) : null;
+  const isDeadlineValid = Boolean(deadlineDate && !Number.isNaN(deadlineDate.getTime()));
+  const isDeadlinePast = isDeadlineValid && deadlineDate!.getTime() <= Date.now();
 
   const handleOpenWorkbench = () => {
     // Preserve explicit claiming: opening a ticket or workbench must not claim it automatically
@@ -213,6 +228,10 @@ export const JobLogDrawer: React.FC = () => {
   };
 
   const handleSaveJobLog = async () => {
+    if (!canMutateTicket) {
+      addToast('Permission Denied', `Ticket is assigned to ${ticket.workedBy || 'another technician'}`, 'warning');
+      return;
+    }
     setIsSavingNotes(true);
     try {
       await ticketsApi.updateServiceRecord(ticket.id, {
@@ -228,7 +247,7 @@ export const JobLogDrawer: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex justify-end bg-black/25 backdrop-blur-[1px] transition-opacity">
+    <div className="fixed inset-0 z-[70] flex justify-end bg-black/30 backdrop-blur-[1px] animate-fade-in">
       <div
         className="fixed inset-0"
         onClick={() => setSelectedTicketId(null)}
@@ -237,7 +256,7 @@ export const JobLogDrawer: React.FC = () => {
       <aside
         ref={drawerRef}
         onKeyDown={handleDrawerKeyDown}
-        className="relative z-10 w-full max-w-xl bg-surface h-full shadow-2xl border-l border-line flex flex-col justify-between overflow-hidden"
+        className="relative z-10 w-full max-w-xl bg-surface h-full shadow-2xl border-l border-line flex flex-col justify-between overflow-hidden animate-drawer-in"
       >
         {/* Drawer Header */}
         <JobLogDrawerHeader
@@ -251,30 +270,37 @@ export const JobLogDrawer: React.FC = () => {
         />
 
         {/* Drawer Body */}
-        <div className="p-5 pb-36 overflow-y-auto flex-1 space-y-4">
-          {/* Closure Verification Loop Banner (When status is RESL) */}
+        <div className="p-3.5 sm:p-5 pb-4 overflow-y-auto flex-1 space-y-3.5">
+          {/* Compact Requester Approval Banner (When status is RESL) */}
           {ticket.status === 'RESL' && (
-            <div className="bg-peach/60 border border-orange-300/80 rounded-2xl p-4 space-y-3">
-              <div className="flex items-start gap-2.5">
-                <ShieldCheck className="w-5 h-5 text-peach-text shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-peach-text">
-                    Pending Employee Closure Verification
-                  </h3>
-                  <p className="text-xs text-peach-text/90 mt-1 leading-relaxed">
-                    Technician <strong>{ticket.workedBy}</strong> marked this repair resolved. Confirm terminal resolution or
-                    reopen if the issue persists.
-                  </p>
+            <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-3.5 space-y-2.5 animate-fade-in">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold">
+                  <Clock className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
+                  <span>Waiting for requester approval</span>
                 </div>
+                <span className="text-[11px] font-medium text-amber-700">
+                  Awaiting {ticket.requestor} sign-off
+                </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  onClick={() => openVerificationModal(ticket.id)}
-                  className="flex-1 min-w-[140px] py-2 px-3 bg-brand hover:bg-brand-hover text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-colors press-fx"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Confirm Closure Sign-Off
-                </button>
+              <p className="text-xs text-zinc-600 leading-relaxed">
+                Technician <strong>{ticket.workedBy}</strong> marked this repair resolved. Requester validation is pending.
+              </p>
+              <div
+                data-testid="closure-deadline-banner"
+                className="text-[11px] font-medium text-amber-800 bg-amber-100/70 border border-amber-200 rounded-xl px-3 py-1.5"
+              >
+                {isDeadlineValid ? (
+                  isDeadlinePast ? (
+                    <span>Auto-close deadline passed ({deadlineDate!.toLocaleString()}). Refreshing status from server…</span>
+                  ) : (
+                    <span>Auto-closes if unconfirmed at: <strong className="font-mono">{deadlineDate!.toLocaleString()}</strong></span>
+                  )
+                ) : (
+                  <span>Legacy verification policy (no automatic closure deadline).</span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 <button
                   type="button"
                   onClick={async () => {
@@ -288,23 +314,72 @@ export const JobLogDrawer: React.FC = () => {
                         'success'
                       );
                     } else {
-                      await copyTicketShareLink(ticket.ticketCode, ticket.id);
+                      await copyTicketShareLink(ticket.ticketCode, ticket.id, { mode: 'validation' });
                     }
                   }}
-                  className="py-2 px-3 bg-surface hover:bg-zinc-50 text-brand border border-orange-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx"
+                  className="py-1.5 px-3 bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
                   title="Copy Viber closure link"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>Copy Viber Link</span>
                 </button>
-                <button
-                  onClick={() => reopenTicket(ticket.id)}
-                  className="py-2 px-3 bg-surface hover:bg-zinc-50 text-peach-text border border-orange-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Reopen Ticket
-                </button>
+                {canMutateTicket && (
+                  <button
+                    type="button"
+                    onClick={() => reopenTicket(ticket.id)}
+                    className="py-1.5 px-3 bg-white hover:bg-zinc-50 text-zinc-700 border border-zinc-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reopen Ticket</span>
+                  </button>
+                )}
               </div>
+            </div>
+          )}
+
+          {/* Closure Outcome Banner (When status is CLSD) */}
+          {ticket.status === 'CLSD' && (
+            <div
+              data-testid="closure-outcome-banner"
+              className={`border rounded-2xl p-3.5 space-y-1.5 animate-fade-in ${
+                ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
+                  ? 'bg-zinc-50 border-zinc-200'
+                  : 'bg-emerald-50/80 border-emerald-200'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                    ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
+                      ? 'bg-zinc-200 text-zinc-800'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  {ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
+                    ? 'Auto-Closed (Deadline Elapsed)'
+                    : ticket.closureReason === 'delegate_confirmed' || Boolean(ticket.confirmedViaDelegationId)
+                    ? 'Closed via Delegate Confirmation'
+                    : ticket.closureReason === 'admin_override'
+                    ? 'Closed via Admin Override'
+                    : ticket.userConfirmedAt || ticket.closureReason === 'requester_confirmed'
+                    ? 'Confirmed by Requester'
+                    : 'Closed (Legacy Record)'}
+                </span>
+                {ticket.autoClosedAt && (ticket.closureReason === 'auto_closed' || !ticket.userConfirmedAt) ? (
+                  <span className="text-[11px] font-mono text-zinc-500">
+                    Auto-closed: {new Date(ticket.autoClosedAt).toLocaleString()}
+                  </span>
+                ) : ticket.userConfirmedAt ? (
+                  <span className="text-[11px] font-mono text-emerald-700">
+                    Confirmed: {new Date(ticket.userConfirmedAt).toLocaleString()}
+                  </span>
+                ) : null}
+              </div>
+              {ticket.confirmedBy && (
+                <p className="text-[11px] text-zinc-600">
+                  Confirmed by: <strong>{ticket.confirmedBy}</strong>
+                </p>
+              )}
             </div>
           )}
 
@@ -313,67 +388,95 @@ export const JobLogDrawer: React.FC = () => {
             <JobLogDrawerChat
               ticket={ticket}
               techSenderName={techSenderName}
-              onSendMessage={(msg, isInternal) =>
-                sendTicketMessageApi(ticket.id, msg, isInternal)
-              }
+              readOnly={false}
+              onSendMessage={(msg, isInternal) => {
+                if (!canMutateTicket) {
+                  addToast(
+                    'Permission Denied',
+                    `Ticket is assigned to ${ticket.workedBy || 'another technician'}. Only the assigned owner, supervisor, or admin may post comments.`,
+                    'warning'
+                  );
+                  return false;
+                }
+                return sendTicketMessageApi(ticket.id, msg, isInternal);
+              }}
             />
+          ) : drawerTab === 'HISTORY' ? (
+            <JobLogDrawerTimeline ticketId={ticket.id} />
           ) : (
             /* TAB 2: 15-COLUMN JOB LOG & WORK CONTROLS */
-            <JobLogDrawerRecordForm
-              ticket={ticket}
-              notesDraft={notesDraft}
-              onNotesDraftChange={setNotesDraft}
-              isSavingNotes={isSavingNotes}
-              onSaveJobLog={handleSaveJobLog}
-              onUpdateMode={(mode) => updateTicketMode(ticket.id, mode)}
-              isAdmin={isAdmin}
-              itTeamMembers={itTeamMembers}
-              onAssignTicket={assignTicket}
-            />
+            <div className="space-y-4">
+              <JobLogDrawerRecordForm
+                ticket={ticket}
+                isAdmin={isAdmin}
+                itTeamMembers={itTeamMembers}
+                onAssignTicket={assignTicket}
+                onSaveJobLog={handleSaveJobLog}
+                onUpdateMode={(mode) => updateTicketMode(ticket.id, mode)}
+              />
+              <TicketDelegationsPanel
+                ticketId={ticket.id}
+                canManage={
+                  currentUser?.role === 'it' ||
+                  currentUser?.role === 'supervisor' ||
+                  currentUser?.role === 'admin'
+                }
+                compact
+              />
+            </div>
           )}
         </div>
 
         {/* Drawer Footer Controls */}
-        <div className="p-4 border-t border-line bg-canvas/50 flex items-center justify-between gap-3">
+        <div className="p-3 sm:p-4 border-t border-line bg-canvas/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
           <div className="flex items-center gap-2 text-xs text-ink-subtle">
-            <Clock className="w-4 h-4 text-ink-faint" />
+            <Clock className="w-3.5 h-3.5 text-ink-faint" />
             <span>Priority:</span>
             <span className="font-semibold text-ink">{ticket.priority}</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleOpenWorkbench}
-              className="px-3.5 py-2 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-xs font-bold rounded-xl inline-flex items-center gap-1.5 transition-all shadow-sm"
+              className="flex-1 sm:flex-initial px-3 py-2 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-1.5 transition-all shadow-sm whitespace-nowrap"
             >
-              <Wrench className="w-4 h-4" />
-              <span>Go to Active Workbench</span>
+              <Wrench className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Go to Active Workbench</span>
+              <span className="sm:hidden">Workbench</span>
             </button>
             {ticket.status === 'OPEN' && (
               <button
+                type="button"
                 onClick={() => claimTicketApi(ticket.id)}
-                className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors press-fx"
+                className="flex-1 sm:flex-initial px-3.5 py-2 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx whitespace-nowrap"
               >
-                <UserCheck className="w-4 h-4 text-emerald-400" />
+                <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Claim Ticket</span>
               </button>
             )}
             {ticket.status === 'PROG' && (
-              <button
-                onClick={async () => {
-                  resolveTicket(ticket.id);
-                  await updateTicketStatusApi(ticket.id, 'RESL', ticket.mode || 'SITE');
-                }}
-                className="px-4 py-2 bg-brand hover:bg-brand-hover text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors press-fx"
-              >
-                <Wrench className="w-4 h-4" />
-                <span>Mark as Resolved</span>
-              </button>
+              canMutateTicket ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updateTicketStatusApi(ticket.id, 'RESL', ticket.mode || 'SITE');
+                  }}
+                  className="flex-1 sm:flex-initial px-3.5 py-2 bg-brand hover:bg-brand-hover text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx whitespace-nowrap"
+                >
+                  <Wrench className="w-3.5 h-3.5" />
+                  <span>Mark as Resolved</span>
+                </button>
+              ) : (
+                <span className="px-2.5 py-1.5 rounded-xl bg-zinc-100 text-zinc-600 text-xs font-medium border border-zinc-200 truncate">
+                  Assigned to {ticket.workedBy || 'another technician'}
+                </span>
+              )
             )}
             <button
+              type="button"
               onClick={() => setSelectedTicketId(null)}
-              className="px-3.5 py-2 bg-surface hover:bg-zinc-100 text-ink-subtle border border-line text-xs font-medium rounded-xl transition-colors press-fx"
+              className="px-3 py-2 bg-surface hover:bg-zinc-100 text-ink-subtle border border-line text-xs font-medium rounded-xl transition-colors press-fx shrink-0"
             >
               Close
             </button>

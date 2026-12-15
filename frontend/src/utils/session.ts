@@ -57,7 +57,7 @@ export function persistEmployeeTickets(tickets: any[]): void {
 export function getPersistedMatchToken(): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    return window.localStorage.getItem(EMPLOYEE_MATCH_TOKEN_KEY);
+    return window.sessionStorage.getItem(EMPLOYEE_MATCH_TOKEN_KEY);
   } catch {
     return null;
   }
@@ -66,20 +66,21 @@ export function getPersistedMatchToken(): string | null {
 export function persistMatchToken(token: string | null): void {
   if (typeof window === 'undefined') return;
   try {
+    window.localStorage.removeItem(EMPLOYEE_MATCH_TOKEN_KEY);
     if (token) {
-      window.localStorage.setItem(EMPLOYEE_MATCH_TOKEN_KEY, token);
+      window.sessionStorage.setItem(EMPLOYEE_MATCH_TOKEN_KEY, token);
     } else {
-      window.localStorage.removeItem(EMPLOYEE_MATCH_TOKEN_KEY);
+      window.sessionStorage.removeItem(EMPLOYEE_MATCH_TOKEN_KEY);
     }
   } catch {
-    // In case localStorage is blocked
+    // In case sessionStorage is blocked
   }
 }
 
 export function getPersistedEmployeeProfile(): any | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(EMPLOYEE_PROFILE_KEY);
+    const raw = window.sessionStorage.getItem(EMPLOYEE_PROFILE_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -89,12 +90,13 @@ export function getPersistedEmployeeProfile(): any | null {
 export function persistEmployeeProfile(profile: any | null): void {
   if (typeof window === 'undefined') return;
   try {
+    window.localStorage.removeItem(EMPLOYEE_PROFILE_KEY);
     if (profile) {
-      window.localStorage.setItem(EMPLOYEE_PROFILE_KEY, JSON.stringify(profile));
+      window.sessionStorage.setItem(EMPLOYEE_PROFILE_KEY, JSON.stringify(profile));
     } else {
-      window.localStorage.removeItem(EMPLOYEE_PROFILE_KEY);
+      window.sessionStorage.removeItem(EMPLOYEE_PROFILE_KEY);
     }
   } catch {
-    // In case localStorage is blocked
+    // In case sessionStorage is blocked
   }
 }

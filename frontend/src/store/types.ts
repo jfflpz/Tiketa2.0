@@ -8,6 +8,7 @@ import type { NotesSlice } from './slices/notesSlice';
 import type { ReportsSlice } from './slices/reportsSlice';
 import type { TeamSlice } from './slices/teamSlice';
 import type { TicketVerificationSlice } from './slices/ticketVerificationSlice';
+import type { CalendarSlice } from './slices/calendarSlice';
 
 export type AppState = UISlice &
   AuthSlice &
@@ -17,6 +18,7 @@ export type AppState = UISlice &
   NotesSlice &
   ReportsSlice &
   TeamSlice &
-  TicketVerificationSlice;
+  TicketVerificationSlice &
+  CalendarSlice;
 
 export type AppSliceCreator<T> = StateCreator<AppState, [], [], T>;

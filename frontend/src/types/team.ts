@@ -3,7 +3,9 @@ export type SystemRole = 'intern' | 'it' | 'admin' | 'supervisor';
 
 export type StaffRole = 'intern' | 'it' | 'supervisor' | 'admin';
 
-export type TeamMemberStatus = 'active' | 'away' | 'offline' | 'pending';
+export type AvailabilityStatus = 'available' | 'busy' | 'on_leave' | 'off_duty';
+
+export type TeamMemberStatus = 'active' | 'on_leave' | 'away' | 'offline' | 'pending' | 'inactive';
 
 export type TeamRole =
   | 'Owner'
@@ -20,8 +22,9 @@ export interface TeamMember {
   name: string;
   username?: string;
   email: string;
-  role: TeamRole;
+  role?: TeamRole | string;
   systemRole?: StaffRole;
+  staffTitle?: string;
   avatar: string;
   department: string;
   status: TeamMemberStatus;
@@ -30,6 +33,27 @@ export interface TeamMember {
   activeTickets: number;
   flameScore: number;
   is_active?: boolean;
+  custom_permissions?: string[];
+  last_username_change_at?: string;
+  username_cooldown_until?: string;
+  availabilityStatus?: AvailabilityStatus;
+  availabilityNote?: string | null;
+  availabilityUpdatedAt?: string | null;
+  availabilityUpdatedById?: string | null;
+  availabilityUpdatedByName?: string | null;
+}
+
+export interface StaffAvailabilityItem {
+  id: string;
+  full_name: string;
+  role: StaffRole;
+  staff_title?: string | null;
+  location_id?: string | null;
+  availability_status: AvailabilityStatus;
+  availability_note?: string | null;
+  availability_updated_at?: string | null;
+  availability_updated_by_id?: string | null;
+  availability_updated_by_name?: string | null;
 }
 
 export interface WorkflowActivityItem {
@@ -61,10 +85,12 @@ export interface TopContributor {
 
   export interface AccountRequest {
     id: string;
+    request_type?: 'create' | 'deactivate' | 'role_change';
+    target_user_id?: string | null;
     username: string;
     email: string;
     full_name: string;
-    role: 'intern' | 'it';
+    role: 'intern' | 'it' | 'supervisor' | 'admin';
     department?: string | null;
     location_id?: string | null;
     location_name?: string | null;
@@ -76,4 +102,5 @@ export interface TopContributor {
     reviewer_name?: string | null;
     reviewed_at?: string | null;
     created_at: string;
+    temporary_password?: string | null;
   }

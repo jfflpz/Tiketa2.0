@@ -1,9 +1,10 @@
 // @spec F-02: Staff Profile Modal with Photo Upload, Initials Fallback & Object URL Revocation
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Upload, Trash2, Loader2, AlertCircle, CheckCircle2, User } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { X, Upload, Trash2, Loader2, AlertCircle, CheckCircle2, User, KeyRound, Mail } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { StaffAvatar } from '../../components/common/StaffAvatar';
-import { usersApi } from '../../api/client';
+import { authApi, usersApi } from '../../api/client';
 import { normalizeApiError } from '../../utils/errorUtils';
 
 export interface MyProfileModalProps {
@@ -17,6 +18,7 @@ const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
 export const MyProfileModal: React.FC<MyProfileModalProps> = ({ isOpen, onClose }) => {
   const currentUser = useAppStore((state) => state.currentUser);
   const setCurrentUser = useAppStore((state) => state.setCurrentUser);
+  const logoutToKiosk = useAppStore((state) => state.logoutToKiosk);
   const addToast = useAppStore((state) => state.addToast);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -24,6 +26,22 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({ isOpen, onClose 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [emailStep, setEmailStep] = useState<'request' | 'verify'>('request');
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
+  const [emailCode, setEmailCode] = useState('');
+  const [pendingNewEmail, setPendingNewEmail] = useState('');
+  const [isUpdatingEmail, setIsUpdatingEmail] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewUrlRef = useRef<string | null>(null);
@@ -52,6 +70,114 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({ isOpen, onClose 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, isSubmitting]);
+
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+    if (!currentPassword) {
+      setPasswordError('Current password is required.');
+      return;
+    }
+    if (newPassword.length < 12) {
+      setPasswordError('New password must be at least 12 characters long.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordError('New password and confirmation do not match.');
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      await authApi.changePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+        confirm_password: confirmNewPassword,
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      addToast(
+        'Password Updated',
+        'Your session has been invalidated. Please sign in with your new password.',
+        'success'
+      );
+      onClose();
+      await logoutToKiosk({ rememberProfile: false });
+    } catch (err) {
+      setPasswordError(normalizeApiError(err, 'Failed to change password. Please verify your current password.'));
+    } finally {
+      setIsChangingPassword(false);
+    }
+  };
+
+  const resetEmailForm = () => {
+    setShowEmailForm(false);
+    setEmailStep('request');
+    setNewEmailInput('');
+    setEmailPassword('');
+    setEmailCode('');
+    setPendingNewEmail('');
+    setEmailError(null);
+  };
+
+  const handleRequestEmailCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailError(null);
+    const cleanEmail = newEmailInput.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setEmailError('Please enter a valid new email address.');
+      return;
+    }
+    if (!emailPassword) {
+      setEmailError('Current password is required.');
+      return;
+    }
+    setIsUpdatingEmail(true);
+    try {
+      await authApi.requestEmailChange({
+        current_password: emailPassword,
+        new_email: cleanEmail,
+      });
+      setPendingNewEmail(cleanEmail);
+      setEmailStep('verify');
+      setEmailCode('');
+      addToast('Verification Code Sent', `Check ${cleanEmail} for your 6-digit code.`, 'info');
+    } catch (err) {
+      setEmailError(normalizeApiError(err, 'Failed to send verification code.'));
+    } finally {
+      setIsUpdatingEmail(false);
+    }
+  };
+
+  const handleConfirmEmailCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailError(null);
+    const cleanCode = emailCode.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setEmailError('Enter the 6-digit verification code sent to your new email.');
+      return;
+    }
+    setIsUpdatingEmail(true);
+    try {
+      const updated = await authApi.confirmEmailChange({ code: cleanCode });
+      if (currentUser) {
+        const nextEmail = updated.email || pendingNewEmail;
+        setCurrentUser({ ...currentUser, email: nextEmail });
+        useAppStore.setState((state) => ({
+          itTeamMembers: state.itTeamMembers.map((m) =>
+            m.id === currentUser.id ? { ...m, email: nextEmail } : m
+          ),
+        }));
+      }
+      resetEmailForm();
+      addToast('Email Updated', 'Your verified email address has been updated.', 'success');
+    } catch (err) {
+      setEmailError(normalizeApiError(err, 'Invalid or expired verification code.'));
+    } finally {
+      setIsUpdatingEmail(false);
+    }
+  };
 
   if (!isOpen || !currentUser) return null;
 
@@ -189,7 +315,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({ isOpen, onClose 
   const currentDisplayAvatarUrl = previewUrl || currentUser.avatarUrl || null;
   const username = currentUser.username || currentUser.email.split('@')[0];
 
-  return (
+  const modalContent = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overflow-y-auto animate-fade-in"
       role="dialog"
@@ -342,6 +468,167 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({ isOpen, onClose 
             </div>
           </div>
 
+          {/* Owner-Controlled Verified Email Change */}
+          <div className="border border-line rounded-xl p-3 space-y-2.5 bg-canvas/50">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-ink flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-orange-600" />
+                <span>Verified Email</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (showEmailForm) {
+                    resetEmailForm();
+                  } else {
+                    setShowEmailForm(true);
+                    setEmailError(null);
+                  }
+                }}
+                className="text-[11px] font-semibold text-orange-600 hover:text-orange-700"
+              >
+                {showEmailForm ? 'Cancel' : 'Change Email'}
+              </button>
+            </div>
+
+            {showEmailForm && emailStep === 'request' && (
+              <form onSubmit={handleRequestEmailCode} className="space-y-2 pt-1">
+                {emailError && (
+                  <div role="alert" className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700">
+                    {emailError}
+                  </div>
+                )}
+                <input
+                  type="email"
+                  value={newEmailInput}
+                  onChange={(e) => setNewEmailInput(e.target.value)}
+                  placeholder="New email address"
+                  disabled={isUpdatingEmail}
+                  className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-xs"
+                />
+                <input
+                  type="password"
+                  value={emailPassword}
+                  onChange={(e) => setEmailPassword(e.target.value)}
+                  placeholder="Current password"
+                  disabled={isUpdatingEmail}
+                  className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={isUpdatingEmail}
+                  className="w-full py-2 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {isUpdatingEmail ? 'Sending Code...' : 'Send Verification Code'}
+                </button>
+              </form>
+            )}
+
+            {showEmailForm && emailStep === 'verify' && (
+              <form onSubmit={handleConfirmEmailCode} className="space-y-2 pt-1">
+                {emailError && (
+                  <div role="alert" className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700">
+                    {emailError}
+                  </div>
+                )}
+                <p className="text-[11px] text-ink-subtle">
+                  Enter the 6-digit code sent to <strong className="text-ink">{pendingNewEmail}</strong>.
+                </p>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={emailCode}
+                  onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="6-digit verification code"
+                  disabled={isUpdatingEmail}
+                  className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-xs font-mono tracking-widest"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isUpdatingEmail}
+                    onClick={() => {
+                      setEmailStep('request');
+                      setEmailError(null);
+                    }}
+                    className="py-2 px-3 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-semibold disabled:opacity-50"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isUpdatingEmail}
+                    className="flex-1 py-2 px-3 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold disabled:opacity-50"
+                  >
+                    {isUpdatingEmail ? 'Verifying...' : 'Verify & Update Email'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* F-B3: Owner-Controlled Password Change */}
+          <div className="border border-line rounded-xl p-3 space-y-2.5 bg-canvas/50">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-ink flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-orange-600" />
+                <span>Account Password</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPasswordForm((prev) => !prev);
+                  setPasswordError(null);
+                }}
+                className="text-[11px] font-semibold text-orange-600 hover:text-orange-700"
+              >
+                {showPasswordForm ? 'Cancel' : 'Change Password'}
+              </button>
+            </div>
+
+            {showPasswordForm && (
+              <form onSubmit={handlePasswordChange} className="space-y-2 pt-1">
+                {passwordError && (
+                  <div role="alert" className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700">
+                    {passwordError}
+                  </div>
+                )}
+                <input
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Current password"
+                  disabled={isChangingPassword}
+                  className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-xs"
+                />
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password (min. 12 characters)"
+                  disabled={isChangingPassword}
+                  className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-xs"
+                />
+                <input
+                  type="password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  placeholder="Confirm new password"
+                  disabled={isChangingPassword}
+                  className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={isChangingPassword}
+                  className="w-full py-2 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {isChangingPassword ? 'Updating Password...' : 'Update Password & Re-Login'}
+                </button>
+              </form>
+            )}
+          </div>
+
           <div className="pt-1">
             <button
               type="button"
@@ -356,4 +643,6 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({ isOpen, onClose 
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

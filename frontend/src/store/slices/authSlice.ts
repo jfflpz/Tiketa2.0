@@ -1,7 +1,8 @@
 // @spec BF-02: Staff Login, Public Navigation & Dashboard Landing
+import axios from 'axios';
 import type { AppSliceCreator } from '../types';
 import type { AuthenticatedUser, StaffRole, ActiveView } from './uiSlice';
-import { authApi, setAccessToken } from '../../api/client';
+import { authApi, setAccessToken, setEmployeeToken, setMatchToken } from '../../api/client';
 import { resolvePathToView, getDefaultHomeForRole, viewToCanonicalPath } from '../../utils/routeUtils';
 import { ROLE_ALLOWED_VIEWS } from '../../App';
 import { normalizeApiError } from '../../utils/errorUtils';
@@ -83,8 +84,13 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
               id: data.user.id,
               name: data.user.full_name,
               email: data.user.email,
+              username: data.user.username,
               role: userRole,
-              title: getStaffTitle(userRole),
+              title: (data.user as { title?: string; staff_title?: string }).title ||
+                (data.user as { staff_title?: string }).staff_title ||
+                getStaffTitle(userRole),
+              effectivePermissions: (data.user as { effective_permissions?: string[] }).effective_permissions,
+              custom_permissions: (data.user as { custom_permissions?: string[] }).custom_permissions,
               avatar: data.user.full_name
                 .split(' ')
                 .map((n: string) => n[0])
@@ -92,6 +98,10 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
                 .slice(0, 2)
                 .toUpperCase(),
               avatarUrl: data.user.avatar_url || null,
+              availabilityStatus: data.user.availability_status || 'available',
+              availabilityNote: data.user.availability_note ?? null,
+              availabilityUpdatedAt: data.user.availability_updated_at ?? null,
+              availabilityUpdatedByName: data.user.availability_updated_by_name ?? null,
             },
             authSessionId: get().authSessionId + 1,
             loginModalRole: null,
@@ -99,6 +109,8 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
             isHydratingAuth: false,
           });
           get().fetchQueueApi();
+          get().fetchITMembers?.();
+          get().fetchDictionaries?.();
           return true;
         } else {
           setAccessToken(null);
@@ -122,6 +134,8 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
     try {
       const data = await authApi.login({ username, password });
       setAccessToken(data.access_token);
+      setEmployeeToken(null);
+      setMatchToken(null);
 
       const userRole: StaffRole = (data.user.role as StaffRole) || 'it';
 
@@ -146,8 +160,13 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
           id: data.user.id,
           name: data.user.full_name,
           email: data.user.email,
+          username: data.user.username,
           role: userRole,
-          title: getStaffTitle(userRole),
+          title: (data.user as { title?: string; staff_title?: string }).title ||
+            (data.user as { staff_title?: string }).staff_title ||
+            getStaffTitle(userRole),
+          effectivePermissions: (data.user as { effective_permissions?: string[] }).effective_permissions,
+          custom_permissions: (data.user as { custom_permissions?: string[] }).custom_permissions,
           avatar: data.user.full_name
             .split(' ')
             .map((n: string) => n[0])
@@ -155,6 +174,10 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
             .slice(0, 2)
             .toUpperCase(),
           avatarUrl: data.user.avatar_url || null,
+          availabilityStatus: data.user.availability_status || 'available',
+          availabilityNote: data.user.availability_note ?? null,
+          availabilityUpdatedAt: data.user.availability_updated_at ?? null,
+          availabilityUpdatedByName: data.user.availability_updated_by_name ?? null,
         },
         authSessionId: get().authSessionId + 1,
         loginModalRole: null,
@@ -162,6 +185,8 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
         isAuthenticating: false,
       });
       get().fetchQueueApi();
+      get().fetchITMembers?.();
+      get().fetchDictionaries?.();
 
       get().addToast(
         `Welcome, ${data.user.full_name}!`,
@@ -170,7 +195,16 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
       );
       return true;
     } catch (err: unknown) {
-      const msg = normalizeApiError(err, 'Invalid username or password');
+      let msg = normalizeApiError(err, 'Invalid username or password');
+      if (axios.isAxiosError(err) && err.response?.status === 429) {
+        const retrySec = Number(err.response.headers?.['retry-after'] ?? 900);
+        if (Number.isFinite(retrySec) && retrySec >= 60) {
+          const mins = Math.ceil(retrySec / 60);
+          msg = `Too many failed attempts. Please try again in ${mins} minute${mins === 1 ? '' : 's'}.`;
+        } else if (Number.isFinite(retrySec) && retrySec > 0) {
+          msg = `Too many failed attempts. Please try again in ${retrySec}s.`;
+        }
+      }
       set({ authError: msg, isAuthenticating: false });
       get().addToast('Authentication Failed', msg, 'warning');
       return false;
@@ -192,12 +226,14 @@ export const createAuthSlice: AppSliceCreator<AuthSlice> = (set, get) => ({
     const shouldRemember = options?.rememberProfile ?? false;
 
     // F-01: Both exit choices revoke the staff session, clear sensitive domain state, stop polling and return to /report
+    setEmployeeToken(null);
+    setMatchToken(null);
     localStorage.removeItem('tiketa_active_view');
     if (shouldRemember && userToRemember) {
       try {
         const consentedCard = {
           name: userToRemember.name,
-          username: userToRemember.email.split('@')[0],
+          username: userToRemember.username || userToRemember.email.split('@')[0],
           role: userToRemember.role,
         };
         localStorage.setItem('tiketa_remembered_profile', JSON.stringify(consentedCard));

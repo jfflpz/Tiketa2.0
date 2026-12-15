@@ -1,6 +1,12 @@
 import type { AppSliceCreator } from '../types';
 import type { Ticket } from '../../types/ticket';
-import { ticketsApi, extractApiErrorMessage, setEmployeeToken } from '../../api/client';
+import {
+  ticketsApi,
+  extractApiErrorMessage,
+  setEmployeeToken,
+  type TicketDelegationCreate,
+  type TicketDelegationOut,
+} from '../../api/client';
 import { mapStaffTicket } from '../../utils/mapStaffTicket';
 import { getPersistedEmployeeTickets, persistEmployeeProfile, persistEmployeeTickets, persistMatchToken } from '../../utils/session';
 
@@ -20,7 +26,10 @@ export interface TicketVerificationSlice {
   verificationStatus: VerificationViewStatus;
   verificationErrorMessage: string | null;
   verifiedTicket: Ticket | null;
+  verifiedTicketCanClose: boolean;
+  verifiedTicketCanReopen: boolean;
   employeeTickets: Ticket[];
+  ticketDelegations: Record<string, TicketDelegationOut[]>;
   isVerifyingIdentity: boolean;
   unlockedTicketCodes: Record<string, boolean>;
 
@@ -28,16 +37,25 @@ export interface TicketVerificationSlice {
   unlockTicketVerification: (ticketCode: string) => void;
   copyTicketShareLink: (
     ticketCode: string,
-    ticketId?: string
-  ) => Promise<{ success: boolean; link: string; type?: 'closure' | 'email_sent' | 'tracking' }>;
+    ticketId?: string,
+    options?: { mode?: 'auto' | 'validation' | 'tracking' }
+  ) => Promise<{
+    success: boolean;
+    link: string;
+    type?: 'closure' | 'email_sent' | 'tracking' | 'error';
+  }>;
   verificationModalTicketId: string | null;
   openVerificationModal: (ticketId: string) => void;
   closeVerificationModal: () => void;
 
   initiateVerificationFlow: (code: string, token?: string | null) => Promise<void>;
   verifyEmployeeIdentity: (employeeId: string, email?: string) => Promise<boolean>;
-  fetchMyEmployeeTickets: () => Promise<void>;
-  confirmVerifiedClosure: (ticketId: string, remarks?: string) => Promise<boolean>;
+  verifyTicketWithMatchSession: (ticketCode: string) => Promise<boolean>;
+  fetchMyEmployeeTickets: () => Promise<boolean>;
+  fetchTicketDelegations: (ticketId: string) => Promise<TicketDelegationOut[]>;
+  grantTicketDelegation: (ticketId: string, payload: TicketDelegationCreate) => Promise<TicketDelegationOut | null>;
+  revokeTicketDelegation: (ticketId: string, delegationId: string) => Promise<boolean>;
+  confirmVerifiedClosure: (ticketId: string, remarks?: string, token?: string) => Promise<boolean>;
   reopenVerifiedTicket: (ticketId: string, reason: string) => Promise<boolean>;
   clearVerificationContext: () => void;
 }
@@ -65,7 +83,10 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
     verificationStatus: 'idle',
     verificationErrorMessage: null,
     verifiedTicket: null,
+    verifiedTicketCanClose: true,
+    verifiedTicketCanReopen: true,
     employeeTickets: getPersistedEmployeeTickets(),
+    ticketDelegations: {},
     isVerifyingIdentity: false,
     unlockedTicketCodes: {},
     verificationModalTicketId: null,
@@ -141,6 +162,8 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
 
         set((state) => ({
           verifiedTicket: mapped,
+          verifiedTicketCanClose: res.can_close ?? true,
+          verifiedTicketCanReopen: res.can_reopen ?? true,
           verificationStatus: 'verified',
           verificationErrorMessage: null,
           unlockedTicketCodes: {
@@ -153,8 +176,10 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
           ],
         }));
 
+      if (get().employeeMatchToken) {
         await get().fetchMyEmployeeTickets();
-      } catch (err: any) {
+      }
+    } catch (err: any) {
         if (currentSeq !== verificationSequence) return;
 
         const status = err.response?.status;
@@ -236,6 +261,8 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
 
         set((state) => ({
           verifiedTicket: mapped,
+          verifiedTicketCanClose: res.can_close ?? true,
+          verifiedTicketCanReopen: res.can_reopen ?? true,
           verificationStatus: 'verified',
           isVerifyingIdentity: false,
           verificationErrorMessage: null,
@@ -263,12 +290,35 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
       }
     },
 
+    verifyTicketWithMatchSession: async (ticketCode: string) => {
+      const matchToken = get().employeeMatchToken;
+      if (!matchToken) return false;
+      const cleanCode = ticketCode.trim().toUpperCase();
+      if (!cleanCode) return false;
+      try {
+        const res = await ticketsApi.verifyAccess(cleanCode, { match_token: matchToken });
+        setEmployeeToken(res.access_token);
+        const mapped = mapStaffTicket(res.ticket, get().serverDictionaries);
+        set((state) => ({
+          verifiedTicketCanClose: res.can_close ?? false,
+          verifiedTicketCanReopen: res.can_reopen ?? false,
+          employeeTickets: state.employeeTickets.map((t) =>
+            t.id === mapped.id || t.ticketCode === mapped.ticketCode ? mapped : t
+          ),
+        }));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+
     fetchMyEmployeeTickets: async () => {
+      const matchToken = get().employeeMatchToken;
+      if (!matchToken) return false;
       const currentSeq = verificationSequence;
       try {
-        const matchToken = get().employeeMatchToken || undefined;
         const res = await ticketsApi.getMyTickets(matchToken);
-        if (currentSeq !== verificationSequence) return;
+        if (currentSeq !== verificationSequence) return false;
         if (Array.isArray(res)) {
           const mapped = res.map((item) => mapStaffTicket(item, get().serverDictionaries));
           const serverCodes = new Set(mapped.map((t) => t.ticketCode.toUpperCase()));
@@ -278,7 +328,9 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
           const combined = [...mapped, ...localOnly];
           set({ employeeTickets: combined });
           persistEmployeeTickets(combined);
+          return true;
         }
+        return false;
       } catch (err: any) {
         // Clear expired/unauthorized session so it stops querying on every reload
         if (err?.response?.status === 401) {
@@ -286,11 +338,71 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
           persistMatchToken(null);
           persistEmployeeProfile(null);
         }
+        return false;
       }
     },
 
-    confirmVerifiedClosure: async (ticketId: string, remarks?: string) => {
-      const token = get().verifyToken || undefined;
+    fetchTicketDelegations: async (ticketId: string) => {
+      try {
+        const rows = await ticketsApi.listDelegations(ticketId, get().employeeMatchToken);
+        set((state) => ({
+          ticketDelegations: {
+            ...state.ticketDelegations,
+            [ticketId]: rows,
+          },
+        }));
+        return rows;
+      } catch {
+        return [];
+      }
+    },
+
+    grantTicketDelegation: async (ticketId: string, payload: TicketDelegationCreate) => {
+      try {
+        const created = await ticketsApi.grantDelegation(ticketId, payload, get().employeeMatchToken);
+        set((state) => ({
+          ticketDelegations: {
+            ...state.ticketDelegations,
+            [ticketId]: [created, ...(state.ticketDelegations[ticketId] || []).filter((d) => d.id !== created.id)],
+          },
+        }));
+        get().addToast(
+          'Delegation Granted',
+          `${created.delegate_name || created.delegate_employee_number || 'Employee'} can now access this ticket.`,
+          'success'
+        );
+        return created;
+      } catch (err: any) {
+        const detail = err.response?.data?.detail;
+        const msg = extractApiErrorMessage(err, 'Failed to grant delegation');
+        get().addToast('Delegation Failed', typeof detail === 'string' ? detail : msg, 'warning');
+        return null;
+      }
+    },
+
+    revokeTicketDelegation: async (ticketId: string, delegationId: string) => {
+      try {
+        const revoked = await ticketsApi.revokeDelegation(ticketId, delegationId, get().employeeMatchToken);
+        set((state) => ({
+          ticketDelegations: {
+            ...state.ticketDelegations,
+            [ticketId]: (state.ticketDelegations[ticketId] || []).map((d) =>
+              d.id === delegationId ? revoked : d
+            ),
+          },
+        }));
+        get().addToast('Delegation Revoked', 'Delegate access has been revoked.', 'info');
+        return true;
+      } catch (err: any) {
+        const detail = err.response?.data?.detail;
+        const msg = extractApiErrorMessage(err, 'Failed to revoke delegation');
+        get().addToast('Revoke Failed', typeof detail === 'string' ? detail : msg, 'warning');
+        return false;
+      }
+    },
+
+    confirmVerifiedClosure: async (ticketId: string, remarks?: string, explicitToken?: string) => {
+      const token = explicitToken?.trim() || get().verifyToken || undefined;
       try {
         const res = await ticketsApi.confirmClosure(ticketId, { token, remarks });
         const mapped = mapStaffTicket(res, get().serverDictionaries);
@@ -341,38 +453,74 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
       }
     },
 
-    copyTicketShareLink: async (ticketCode: string, ticketId?: string) => {
+    copyTicketShareLink: async (ticketCode: string, ticketId?: string, options?: { mode?: 'auto' | 'validation' | 'tracking' }) => {
       const origin =
         typeof window !== 'undefined' && window.location.origin
           ? window.location.origin
           : 'http://localhost:5173';
-      let link = `${origin}/?track=${ticketCode}`;
+      const trackingLink = `${origin}/?track=${ticketCode}`;
+      let link = trackingLink;
       let isClosureCredential = false;
       let emailDispatched = false;
 
-      // Fallback: resolve ticketId from store when caller only provides ticketCode
+      // Fallback: resolve ticket from store when caller only provides ticketCode
       const codeUpper = ticketCode.trim().toUpperCase();
-      const resolvedTicketId =
-        ticketId ||
-        get().tickets.find((t) => t.ticketCode.toUpperCase() === codeUpper)?.id ||
-        get().employeeTickets.find((t) => t.ticketCode.toUpperCase() === codeUpper)?.id ||
-        (get().verifiedTicket?.ticketCode.toUpperCase() === codeUpper
-          ? get().verifiedTicket?.id
-          : undefined);
+      const candidateTickets = [
+        ...get().tickets,
+        ...(get().inspectedTicket ? [get().inspectedTicket!] : []),
+        ...(get().workbenchTicket ? [get().workbenchTicket!] : []),
+        ...get().employeeTickets,
+        ...(get().verifiedTicket ? [get().verifiedTicket!] : []),
+      ];
+      const resolvedTicket =
+        candidateTickets.find((t) => ticketId && t.id === ticketId) ||
+        candidateTickets.find((t) => t.ticketCode.toUpperCase() === codeUpper);
+      const resolvedTicketId = ticketId || resolvedTicket?.id;
 
-      if (resolvedTicketId) {
+      const requestedMode = options?.mode ?? 'auto';
+      const shouldReissueValidation =
+        requestedMode === 'validation' ||
+        (requestedMode === 'auto' &&
+          Boolean(resolvedTicketId) &&
+          (!resolvedTicket || resolvedTicket.status === 'RESL'));
+
+      let reissueNotifyStatus: 'sent' | 'skipped_no_email' | 'delivery_failed' | null = null;
+      if (shouldReissueValidation && resolvedTicketId) {
         try {
-          const reissue = await
-          ticketsApi.reissueVerification(resolvedTicketId);
+          const reissue = await ticketsApi.reissueVerification(resolvedTicketId);
+          reissueNotifyStatus = reissue?.notification_status ?? null;
           if (reissue && reissue.closure_url) {
             link = reissue.closure_url;
             isClosureCredential = true;
-          } else if (reissue) {
+          } else if (
+            reissue &&
+            reissueNotifyStatus !== 'skipped_no_email' &&
+            reissueNotifyStatus !== 'delivery_failed'
+          ) {
             emailDispatched = true;
+          } else {
+            const msg =
+              reissueNotifyStatus === 'skipped_no_email'
+                ? 'Requester has no email and server did not return a validation link.'
+                : 'Email delivery failed and server did not return a validation link.';
+            get().addToast('Validation Link Unavailable', msg, 'warning');
+            return { success: false, link: '', type: 'error' as const };
           }
-        } catch {
-          // Reissue failed or unauthorized (e.g. unauthenticated kiosk or non-RESL ticket)
+        } catch (err: unknown) {
+          const msg = extractApiErrorMessage(
+            err,
+            'Could not generate validation link for this resolved ticket.'
+          );
+          get().addToast('Validation Link Unavailable', msg, 'warning');
+          return { success: false, link: '', type: 'error' as const };
         }
+      } else if (requestedMode === 'validation' && !resolvedTicketId) {
+        get().addToast(
+          'Validation Link Unavailable',
+          'Ticket record could not be resolved to generate a validation link.',
+          'warning'
+        );
+        return { success: false, link: '', type: 'error' as const };
       }
 
       let copySuccess = false;
@@ -401,10 +549,16 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
         }
       } else if (isClosureCredential) {
         if (copySuccess) {
+          const prefix =
+            reissueNotifyStatus === 'delivery_failed'
+              ? 'Email delivery failed — send via Viber/Chat'
+              : reissueNotifyStatus === 'skipped_no_email'
+              ? 'No email on file — send via Viber/Chat'
+              : 'Send to employee via Viber/Chat';
           get().addToast(
-            'Confirmation Link Copied!',
-            `Send to employee via Viber/Chat: ${link}`,
-            'success'
+            'Validation Link Copied!',
+            `${prefix}: ${link}`,
+            reissueNotifyStatus === 'delivery_failed' ? 'warning' : 'success'
           );
         } else {
           get().addToast(
@@ -445,8 +599,11 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
         verificationStatus: 'idle',
         verificationErrorMessage: null,
         verifiedTicket: null,
+        verifiedTicketCanClose: true,
+        verifiedTicketCanReopen: true,
         isVerifyingIdentity: false,
         employeeTickets: [],
+        ticketDelegations: {},
         unlockedTicketCodes: {},
         verificationModalTicketId: null,
       });

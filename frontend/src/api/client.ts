@@ -4,7 +4,16 @@ export type { StaffRole };
 import { readableError } from '../utils/errorMessages';
 import type { SupportMode, TicketStatus } from '../types/ticket';
 import { getOrCreateKioskSessionId } from '../utils/session';
-import { AccountRequest } from '@/types/team';
+import { AccountRequest, AvailabilityStatus, StaffAvailabilityItem } from '../types/team';
+import type {
+    BranchScheduleCreateInput,
+    BranchScheduleItem,
+    BranchScheduleStatus,
+    CalendarResponse,
+    RescheduleActionResult,
+    RescheduleRequestItem,
+    RescheduleStatus,
+} from '../types/calendar';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
@@ -31,6 +40,19 @@ export const setMatchToken = (token: string | null) => {
 
 export const getMatchToken = () => inMemoryMatchToken;
 
+const buildKioskMatchHeaders = (matchToken?: string | null): Record<string, string> | undefined => {
+    const token = matchToken || inMemoryMatchToken || inMemoryEmployeeToken;
+    const headers: Record<string, string> = {};
+    if (token) {
+        headers['X-Match-Token'] = token;
+    }
+    const sessionId = getOrCreateKioskSessionId();
+    if (sessionId) {
+        headers['X-Kiosk-Session-ID'] = sessionId;
+    }
+    return Object.keys(headers).length ? headers : undefined;
+};
+
 export const apiClient = axios.create({
     baseURL: BASE_URL,
     withCredentials: true, // Required for HttpOnly refresh cookie exchange
@@ -46,15 +68,18 @@ export const isPublicEndpoint = (url?: string): boolean => {
         url.startsWith('/tickets/track') ||
         url.startsWith('/tickets/my-tickets') ||
         url.startsWith('/tickets/public') ||
+        url.includes('/confirm-closure') ||
+        url.includes('/reopen') ||
         url.startsWith('/employees/lookup') ||
         url.startsWith('/employees/match') ||
+        url.startsWith('/employees/preview-coworker') ||
         url.includes('/public')
     );
 };
 
 // Request Interceptor: Attach Bearer JWT
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig & { isPublic?: boolean }) => {
-    const isPublic = config.isPublic || isPublicEndpoint(config.url);
+    const isPublic = config.isPublic ?? isPublicEndpoint(config.url);
     if (config.headers && !config.headers.Authorization) {
         if (!isPublic && inMemoryAccessToken) {
             config.headers.Authorization = `Bearer ${inMemoryAccessToken}`;
@@ -62,8 +87,12 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig & { isPub
             config.headers.Authorization = `Bearer ${inMemoryEmployeeToken}`;
         }
     }
-    if (config.headers && inMemoryMatchToken && !config.headers['X-Match-Token']) {
+    if ((isPublic || !inMemoryAccessToken) && config.headers && inMemoryMatchToken && !config.headers['X-Match-Token']) {
         config.headers['X-Match-Token'] = inMemoryMatchToken;
+    }
+    const sessionId = getOrCreateKioskSessionId();
+    if (sessionId && config.headers && !config.headers['X-Kiosk-Session-ID']) {
+        config.headers['X-Kiosk-Session-ID'] = sessionId;
     }
     return config;
 });
@@ -97,11 +126,12 @@ apiClient.interceptors.response.use(
 
         const isPublic = originalRequest.isPublic || isPublicEndpoint(originalRequest.url);
 
-        // Public requests never trigger staff refresh on 401
+        // Public requests or comment polls never trigger staff refresh on 401
         if (
             error.response?.status === 401 && 
             !originalRequest._retry && 
             !originalRequest.url?.includes('/auth/') &&
+            !originalRequest.url?.includes('/comments') &&
             !isPublic
         ) {
             if (!inMemoryAccessToken) {
@@ -139,11 +169,14 @@ apiClient.interceptors.response.use(
             } catch (refreshError) {
                 processQueue(refreshError as AxiosError);
                 setAccessToken(null);
+                if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('tiketa:session-expired'));
+                }
                 return Promise.reject(refreshError);
             } finally {
                 isRefreshing = false;
             }
-        }
+    }
 
         return Promise.reject(error);
     }
@@ -155,7 +188,7 @@ export interface EmployeeLookupResult {
     id: string;
     employee_id: string;
     full_name: string;
-    email: string;
+    email: string | null;
     company_id: string;
     company_name: string;
     location_id: string;
@@ -183,6 +216,12 @@ export interface EmployeeMatchOut {
     employee: EmployeeScopeOut;
 }
 
+export interface CoworkerPreviewOut {
+    found: boolean;
+    employee_id: string;
+    employee: EmployeeScopeOut;
+}
+
 export interface LocationObservationInput {
     latitude: number;
     longitude: number;
@@ -202,6 +241,17 @@ export interface PublicTicketResponse {
     created_at: string;
 }
 
+export interface PublicSubmitTicketResponse extends PublicTicketResponse {
+    id?: string;
+    requester_name?: string | null;
+    reporter_name?: string | null;
+    employee_id_number?: string | null;
+    company_name?: string | null;
+    location_name?: string | null;
+    department_name?: string | null;
+    task_name?: string | null;
+}
+
 export interface StaffTicketResponse extends PublicTicketResponse {
     id: string;
     company_id: string;
@@ -211,17 +261,74 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     employee_id_number?: string | null;
     task_code: string;
     description: string;
+    diagnosis?: string | null;
+    resolution_notes?: string | null;
     mode: SupportMode | null;
     month: string;
     date_started: string;
     date_finished: string | null;
+    started_at?: string | null;
+    resolved_at?: string | null;
     time_started: string | null;
     time_finished: string | null;
     duration: string | number | null;
     status: TicketStatus;
     assigned_tech_id: string | null;
     technician_name?: string | null;
+    collaborator_ids?: string[];
     user_confirmed_at: string | null;
+    is_paused?: boolean;
+    paused_at?: string | null;
+    active_labor_minutes?: number | null;
+    active_minutes?: number | null;
+    elapsed_minutes?: number | null;
+    auto_close_at?: string | null;
+    closure_deadline_at?: string | null;
+    closure_reason?: string | null;
+    auto_closed_at?: string | null;
+    confirmed_by?: string | null;
+    confirmed_by_employee_id?: string | null;
+    confirmed_by_name?: string | null;
+    confirmed_via_delegation_id?: string | null;
+    scheduled_date?: string | null;
+    asset_id?: string | null;
+    service_cost?: string | number | null;
+    requester_id?: string | null;
+    reporter_employee_id?: string | null;
+    reporter_name?: string | null;
+    parent_category_code?: string | null;
+    resolved_risk?: RiskLevel | null;
+    risk_source?: RiskSource | 'override' | null;
+    risk_overridden_by_id?: string | null;
+    risk_overridden_at?: string | null;
+    claimed_at?: string | null;
+    closed_at?: string | null;
+    repair_started_at?: string | null;
+    active_labor_seconds?: number | null;
+    current_interval_started_at?: string | null;
+    notification_status?: 'sent' | 'skipped_no_email' | 'delivery_failed' | null;
+}
+
+export interface RequesterItem {
+    id: string;
+    requester_type: 'employee' | 'nonemployee';
+    employee_record_id?: string | null;
+    external_ref?: string | null;
+    full_name: string;
+    email?: string | null;
+    company_id: string;
+    location_id: string;
+    department_id: string;
+    is_active: boolean;
+}
+
+export interface NonEmployeeRequesterCreateInput {
+    full_name: string;
+    email?: string | null;
+    external_ref?: string | null;
+    company_id: string;
+    location_id: string;
+    department_id: string;
 }
 
 export interface TicketCommentItem {
@@ -244,12 +351,37 @@ export interface TicketVerifyAccessOut {
     can_reopen: boolean;
 }
 
+export interface TicketDelegationCreate {
+    delegate_employee_id?: string;
+    delegate_employee_number?: string;
+    can_track?: boolean;
+    can_confirm?: boolean;
+    expires_at?: string | null;
+}
+
+export interface TicketDelegationOut {
+    id: string;
+    ticket_id: string;
+    requester_id?: string | null;
+    delegate_employee_id: string;
+    delegate_employee_number?: string | null;
+    delegate_name?: string | null;
+    can_track: boolean;
+    can_confirm: boolean;
+    expires_at?: string | null;
+    revoked_at?: string | null;
+    granted_by_user_id?: string | null;
+    granted_by_employee_id?: string | null;
+    created_at: string;
+}
+
 export interface ReissueVerificationOut {
     ticket_code?: string;
     status?: string;
     closure_token?: string;
     closure_url: string | null;
     expires_in_hours?: number;
+    notification_status?: 'sent' | 'skipped_no_email' | 'delivery_failed' | null;
 }
 
 export const authApi = {
@@ -267,6 +399,37 @@ export const authApi = {
     },
     getCurrentUser: async () => {
     const res = await apiClient.get('/auth/me');
+    return res.data;
+    },
+    changePassword: async (payload: {
+    current_password: string;
+    new_password: string;
+    confirm_password: string;
+    }) => {
+    const res = await apiClient.post('/auth/change-password', payload);
+    return res.data;
+    },
+    requestEmailChange: async (payload: {
+    current_password: string;
+    new_email: string;
+    }): Promise<{ message: string; verification_code?: string }> => {
+    const res = await apiClient.post('/auth/change-email/request', payload);
+    return res.data;
+    },
+    confirmEmailChange: async (payload: { code: string }) => {
+    const res = await apiClient.post('/auth/change-email/confirm', payload);
+    return res.data;
+    },
+    requestPasswordRecovery: async (payload: { identifier: string }) => {
+    const res = await apiClient.post('/auth/password-recovery/request', payload);
+    return res.data;
+    },
+    confirmPasswordRecovery: async (payload: {
+    token: string;
+    new_password: string;
+    confirm_password: string;
+    }) => {
+    const res = await apiClient.post('/auth/password-recovery/confirm', payload);
     return res.data;
     },
 };
@@ -287,12 +450,38 @@ export interface ServerDictionaries {
   location_departments: Array<{ location_id: string; department_id: string }>;
 }
 
+export interface TicketActivityEntry {
+  id: string;
+  ticket_id?: string;
+  actor_id?: string | null;
+  actor_name: string;
+  actor_role?: string;
+  event_type?: string;
+  action?: string;
+  changes?: Record<string, unknown> | Array<{ field: string; from?: string | null; to?: string | null }>;
+  created_at: string;
+}
+
+export interface TicketActivityPage {
+  total: number;
+  offset?: number;
+  limit?: number;
+  page?: number;
+  page_size?: number;
+  has_more?: boolean;
+  items: TicketActivityEntry[];
+}
+
 export interface AdminUserItem {
   id: string;
   username: string;
   email: string;
   full_name: string;
   role: StaffRole;
+  staff_title?: string | null;
+  status?: string;
+  custom_permissions?: string[];
+  effective_permissions?: string[];
   is_active: boolean;
 }
 
@@ -300,7 +489,7 @@ export interface AdminEmployeeItem {
   id: string;
   employee_id: string;
   full_name: string;
-  email: string;
+  email: string | null;
   company_id: string;
   company_name: string;
   location_id: string;
@@ -355,7 +544,86 @@ export const directoryApi = {
     const res = await apiClient.post<EmployeeMatchOut>('/employees/match', payload, { headers });
     return res.data;
     },
+    previewCoworker: async (
+    payload: { employee_id: string; match_token: string },
+    sessionId?: string
+    ): Promise<CoworkerPreviewOut> => {
+    const headers = sessionId ? { 'X-Kiosk-Session-ID': sessionId } : undefined;
+    const res = await apiClient.post<CoworkerPreviewOut>('/employees/preview-coworker', payload, { headers });
+    return res.data;
+    },
+    listRequesters: async (params?: {
+    q?: string;
+    requester_type?: 'employee' | 'nonemployee';
+    missing_email?: boolean;
+    offset?: number;
+    limit?: number;
+    }): Promise<RequesterItem[]> => {
+    const res = await apiClient.get<RequesterItem[]>('/requesters', { params });
+    return res.data;
+    },
+    registerNonEmployeeRequester: async (
+    payload: NonEmployeeRequesterCreateInput
+    ): Promise<RequesterItem> => {
+    const res = await apiClient.post<RequesterItem>('/requesters/nonemployees', payload);
+    return res.data;
+    },
+    getIncompleteSummary: async (): Promise<IncompleteSummaryOut> => {
+    const res = await apiClient.get<IncompleteSummaryOut>('/directory/incomplete-summary');
+    return res.data;
+    },
+    listIncompleteEmails: async (params?: {
+    kind?: 'all' | 'employee' | 'nonemployee';
+    q?: string;
+    offset?: number;
+    limit?: number;
+    }): Promise<IncompleteEmailRecordOut[]> => {
+    const res = await apiClient.get<IncompleteEmailRecordOut[]>('/directory/incomplete-emails', { params });
+    return res.data;
+    },
+    completeEmail: async (payload: CompleteEmailInput): Promise<IncompleteEmailRecordOut> => {
+    const res = await apiClient.patch<IncompleteEmailRecordOut>('/directory/complete-email', payload);
+    return res.data;
+    },
 };
+
+export interface IncompleteSummaryOut {
+    missing_email_employees: number;
+    missing_email_requesters: number;
+    unlinked_tickets: number;
+    unpromoted_nonemployees: number;
+}
+
+export interface IncompleteEmailRecordOut {
+    kind: 'employee' | 'nonemployee';
+    record_id: string;
+    identifier?: string | null;
+    full_name: string;
+    company_name: string;
+    location_name: string;
+    department_name: string;
+}
+
+export interface CompleteEmailInput {
+    kind: 'employee' | 'nonemployee';
+    record_id: string;
+    email: string;
+}
+
+export interface LinkTicketRequesterInput {
+    ticket_id: string;
+    target_kind: 'employee' | 'requester';
+    target_id: string;
+    batch_matching_scope?: boolean;
+}
+
+export interface LinkTicketRequesterOut {
+    linked_count: number;
+    ticket_ids: string[];
+    requester_id: string;
+    employee_id?: string | null;
+    requester_name: string;
+}
 
 export interface LocationDepartmentSummary {
     id: string;
@@ -397,15 +665,16 @@ export const locationApi = {
 
 export const ticketsApi = {
     submitPublicTicket: async (payload: {
-    employee_id: string;
+    employee_id?: string;
+    actual_requester_employee_id?: string | null;
     task_code: string;
     reported_issue_code?: string;
     description: string;
     match_token: string;
     observation_id?: string | null;
-    }, sessionId?: string): Promise<PublicTicketResponse> => {
+    }, sessionId?: string): Promise<PublicSubmitTicketResponse> => {
     const headers = sessionId ? { 'X-Kiosk-Session-ID': sessionId } : undefined;
-    const res = await apiClient.post<PublicTicketResponse>('/tickets/submit', payload, { headers });
+    const res = await apiClient.post<PublicSubmitTicketResponse>('/tickets/submit', payload, { headers });
     return res.data;
     },
     trackTicket: async (code: string) => {
@@ -419,6 +688,9 @@ export const ticketsApi = {
     limit?: number;
     location_id?: string;
     order?: 'asc' | 'desc';
+    risk?: RiskLevel;
+    q?: string;
+    unlinked_only?: boolean;
     }) => {
     const res = await apiClient.get<StaffTicketResponse[]>('/tickets', { params });
     return res.data;
@@ -430,10 +702,19 @@ export const ticketsApi = {
     offset?: number;
     limit?: number;
     order?: 'asc' | 'desc';
+    risk?: RiskLevel;
+    q?: string;
+    unlinked_only?: boolean;
     }) => {
     const res = await apiClient.get<StaffTicketResponse[]>('/tickets/history', {
     params: { status: 'ALL', ...params },
     });
+    return res.data;
+    },
+    linkRequester: async (
+    payload: LinkTicketRequesterInput
+    ): Promise<LinkTicketRequesterOut> => {
+    const res = await apiClient.post<LinkTicketRequesterOut>('/tickets/link-requester', payload);
     return res.data;
     },
     getTicket: async (ticketId: string): Promise<StaffTicketResponse> => {
@@ -467,13 +748,18 @@ export const ticketsApi = {
         location_id?: string;
         department_id?: string;
         requester_name?: string;
+        asset_id?: string | null;
+        service_cost?: number | string | null;
+        resolved_risk?: RiskLevel | null;
         }
     ) => {
         const res = await apiClient.patch(`/tickets/${ticketId}/service-record`, payload);
         return res.data;
     },
     quickIntake: async (payload: {
-    employee_id: string;
+    employee_id?: string | null;
+    requester_id?: string | null;
+    reporter_employee_id?: string | null;
     task_code: string;
     description: string;
     mode: SupportMode;
@@ -483,6 +769,28 @@ export const ticketsApi = {
     },
     getComments: async (ticketId: string) => {
     const res = await apiClient.get<TicketCommentItem[]>(`/tickets/${ticketId}/comments`);
+    return res.data;
+    },
+    getTicketActivity: async (
+    ticketId: string,
+    params?: { offset?: number; limit?: number }
+    ): Promise<TicketActivityPage> => {
+    const res = await apiClient.get<TicketActivityPage>(`/tickets/${ticketId}/activity`, { params });
+    return res.data;
+    },
+    pauseTicketWork: async (
+    ticketId: string,
+    reason?: string
+    ): Promise<StaffTicketResponse> => {
+    const res = await apiClient.post<StaffTicketResponse>(`/tickets/${ticketId}/pause`, reason ? { reason } : {});
+    return res.data;
+    },
+    startRepair: async (ticketId: string): Promise<StaffTicketResponse> => {
+    const res = await apiClient.post<StaffTicketResponse>(`/tickets/${ticketId}/start-repair`, {});
+    return res.data;
+    },
+    resumeTicketWork: async (ticketId: string): Promise<StaffTicketResponse> => {
+    const res = await apiClient.post<StaffTicketResponse>(`/tickets/${ticketId}/resume`, {});
     return res.data;
     },
     addComment: async (
@@ -512,18 +820,45 @@ export const ticketsApi = {
     return res.data;
     },
     getMyTickets: async (matchToken?: string | null): Promise<StaffTicketResponse[]> => {
-    const token = matchToken || inMemoryMatchToken || inMemoryEmployeeToken;
-    const headers: Record<string, string> = {};
-    if (token) {
-        headers['X-Match-Token'] = token;
-    }
-    const sessionId = getOrCreateKioskSessionId();
-    if (sessionId) {
-        headers['X-Kiosk-Session-ID'] = sessionId;
-    }
+    const headers = buildKioskMatchHeaders(matchToken);
     const res = await apiClient.get<StaffTicketResponse[]>('/tickets/my-tickets', {
-        headers: Object.keys(headers).length ? headers : undefined,
+        headers,
     });
+    return res.data;
+    },
+    listDelegations: async (
+    ticketId: string,
+    matchToken?: string | null
+    ): Promise<TicketDelegationOut[]> => {
+    const headers = buildKioskMatchHeaders(matchToken);
+    const res = await apiClient.get<TicketDelegationOut[]>(`/tickets/${ticketId}/delegations`, {
+        headers,
+    });
+    return res.data;
+    },
+    grantDelegation: async (
+    ticketId: string,
+    payload: TicketDelegationCreate,
+    matchToken?: string | null
+    ): Promise<TicketDelegationOut> => {
+    const headers = buildKioskMatchHeaders(matchToken);
+    const res = await apiClient.post<TicketDelegationOut>(
+        `/tickets/${ticketId}/delegations`,
+        payload,
+        { headers }
+    );
+    return res.data;
+    },
+    revokeDelegation: async (
+    ticketId: string,
+    delegationId: string,
+    matchToken?: string | null
+    ): Promise<TicketDelegationOut> => {
+    const headers = buildKioskMatchHeaders(matchToken);
+    const res = await apiClient.delete<TicketDelegationOut>(
+        `/tickets/${ticketId}/delegations/${delegationId}`,
+        { headers }
+    );
     return res.data;
     },
     confirmClosure: async (
@@ -538,11 +873,13 @@ export const ticketsApi = {
     },
     reopenTicket: async (
     ticketId: string,
-    payload: { reason: string; token?: string }
+    payload: { reason: string; token?: string },
+    options?: { isPublic?: boolean }
     ): Promise<StaffTicketResponse> => {
     const res = await apiClient.post<StaffTicketResponse>(
         `/tickets/${ticketId}/reopen`,
-        payload
+        payload,
+        options ? ({ isPublic: options.isPublic } as any) : undefined
     );
     return res.data;
     },
@@ -551,6 +888,206 @@ export const ticketsApi = {
         responseType: 'blob',
         signal,
     });
+    return res.data;
+    },
+};
+
+export type AssetStatus = 'active' | 'maintenance' | 'retired' | 'disposed';
+
+export interface AssetOut {
+    id: string;
+    asset_tag: string;
+    serial_number?: string | null;
+    name: string;
+    asset_type: string;
+    manufacturer?: string | null;
+    model?: string | null;
+    company_id: string;
+    company_name?: string | null;
+    location_id: string;
+    location_name?: string | null;
+    department_id: string;
+    department_name?: string | null;
+    assigned_requester_id?: string | null;
+    assigned_requester_name?: string | null;
+    acquired_at?: string | null;
+    acquisition_cost?: string | number | null;
+    warranty_expires_at?: string | null;
+    status: AssetStatus;
+    is_active: boolean;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface AssetCreateInput {
+    asset_tag: string;
+    serial_number?: string | null;
+    name: string;
+    asset_type: string;
+    manufacturer?: string | null;
+    model?: string | null;
+    company_id: string;
+    location_id: string;
+    department_id: string;
+    assigned_requester_id?: string | null;
+    acquired_at?: string | null;
+    acquisition_cost?: number | string | null;
+    warranty_expires_at?: string | null;
+    status?: AssetStatus;
+}
+
+export type AssetUpdateInput = Partial<AssetCreateInput> & { is_active?: boolean };
+
+export interface AssetServiceRecordOut {
+    ticket_id: string;
+    ticket_code: string;
+    task_code: string;
+    reported_issue_code?: string | null;
+    status: string;
+    mode?: string | null;
+    date_started: string;
+    date_finished?: string | null;
+    duration?: string | number | null;
+    service_cost?: string | number | null;
+    requester_name: string;
+    technician_name?: string | null;
+    created_at: string;
+}
+
+export interface AssetServiceHistoryOut {
+    asset: AssetOut;
+    total_tickets: number;
+    completed_tickets: number;
+    known_cost_ticket_count: number;
+    total_known_service_cost?: string | number | null;
+    total_labor_hours?: string | number | null;
+    offset: number;
+    limit: number;
+    items: AssetServiceRecordOut[];
+}
+
+export const assetsApi = {
+    list: async (
+    params?: {
+        q?: string;
+        company_id?: string;
+        location_id?: string;
+        department_id?: string;
+        asset_type?: string;
+        status?: AssetStatus;
+        include_inactive?: boolean;
+        offset?: number;
+        limit?: number;
+    },
+    signal?: AbortSignal
+    ): Promise<AssetOut[]> => {
+    const res = await apiClient.get<AssetOut[]>('/assets', { params, signal });
+    return res.data;
+    },
+    create: async (payload: AssetCreateInput): Promise<AssetOut> => {
+    const res = await apiClient.post<AssetOut>('/assets', payload);
+    return res.data;
+    },
+    get: async (assetId: string): Promise<AssetOut> => {
+    const res = await apiClient.get<AssetOut>(`/assets/${assetId}`);
+    return res.data;
+    },
+    update: async (assetId: string, payload: AssetUpdateInput): Promise<AssetOut> => {
+    const res = await apiClient.patch<AssetOut>(`/assets/${assetId}`, payload);
+    return res.data;
+    },
+    getHistory: async (
+    assetId: string,
+    params?: { offset?: number; limit?: number },
+    signal?: AbortSignal
+    ): Promise<AssetServiceHistoryOut> => {
+    const res = await apiClient.get<AssetServiceHistoryOut>(`/assets/${assetId}/history`, {
+        params,
+        signal,
+    });
+    return res.data;
+    },
+};
+
+export type RiskLevel = 'Low' | 'Medium' | 'High' | 'Critical';
+export type RiskSource = 'explicit' | 'inherited' | 'missing';
+
+export interface CategoryOut {
+    code: string;
+    name: string;
+    parent_code?: string | null;
+    default_risk?: RiskLevel | null;
+    effective_risk?: RiskLevel | null;
+    risk_source: RiskSource;
+    is_active: boolean;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface CategoryTreeNodeOut extends CategoryOut {
+    children: CategoryOut[];
+}
+
+export interface CategoryCreateInput {
+    code: string;
+    name: string;
+    parent_code?: string | null;
+    default_risk?: RiskLevel | null;
+}
+
+export interface CategoryUpdateInput {
+    name?: string;
+    parent_code?: string | null;
+    default_risk?: RiskLevel | null;
+    is_active?: boolean;
+}
+
+export interface CategoryEventOut {
+    id: string;
+    category_code: string;
+    actor_id?: string | null;
+    actor_name: string;
+    actor_role: string;
+    event_type: string;
+    changes: Record<string, unknown>;
+    created_at: string;
+}
+
+export const categoriesApi = {
+    listPublic: async (): Promise<CategoryTreeNodeOut[]> => {
+    const res = await apiClient.get<CategoryTreeNodeOut[]>('/categories/public');
+    return res.data;
+    },
+    getTree: async (includeInactive = false): Promise<CategoryTreeNodeOut[]> => {
+    const res = await apiClient.get<CategoryTreeNodeOut[]>('/categories/tree', {
+        params: { include_inactive: includeInactive },
+    });
+    return res.data;
+    },
+    list: async (params?: {
+    include_inactive?: boolean;
+    parent_code?: string;
+    top_level_only?: boolean;
+    }): Promise<CategoryOut[]> => {
+    const res = await apiClient.get<CategoryOut[]>('/categories', { params });
+    return res.data;
+    },
+    create: async (payload: CategoryCreateInput): Promise<CategoryOut> => {
+    const res = await apiClient.post<CategoryOut>('/categories', payload);
+    return res.data;
+    },
+    update: async (code: string, payload: CategoryUpdateInput): Promise<CategoryOut> => {
+    const res = await apiClient.patch<CategoryOut>(`/categories/${encodeURIComponent(code)}`, payload);
+    return res.data;
+    },
+    getAudit: async (
+    code: string,
+    params?: { offset?: number; limit?: number }
+    ): Promise<CategoryEventOut[]> => {
+    const res = await apiClient.get<CategoryEventOut[]>(
+        `/categories/${encodeURIComponent(code)}/audit`,
+        { params }
+    );
     return res.data;
     },
 };
@@ -565,6 +1102,170 @@ export interface ReportKPIs {
     sla_compliance_pct: number | null;
 }
 
+export interface ChronicLocationDepartmentGroup {
+    company_id: string;
+    company: string;
+    location_id: string;
+    location: string;
+    department_id: string;
+    department: string;
+    total_tickets: number;
+    repeat_incidents: number;
+    completed_tickets: number;
+    dominant_task: string;
+    remote_resolution_pct: number | null;
+}
+
+export interface ChronicRequesterPersonOut {
+    identity_key: string;
+    identity_kind: 'employee' | 'nonemployee' | 'legacy_unverified';
+    is_verified_identity: boolean;
+    requester_id?: string | null;
+    employee_id?: string | null;
+    requester_name: string;
+    total_tickets: number;
+    repeat_incidents: number;
+    dominant_task: string;
+    remote_resolution_pct: number | null;
+    training_suggestion: string;
+    location_departments: ChronicLocationDepartmentGroup[];
+}
+
+export interface ChronicRequesterDrilldownResponse {
+    date_from: string;
+    date_to: string;
+    all_time: boolean;
+    threshold: number;
+    total: number;
+    offset: number;
+    limit: number;
+    reconciled_total_tickets: number;
+    items: ChronicRequesterPersonOut[];
+}
+
+export interface ChronicRequesterTicketItem {
+    id: string;
+    ticket_code: string;
+    task_code: string;
+    status: string;
+    mode?: string | null;
+    date_started: string;
+    date_finished?: string | null;
+    duration?: string | number | null;
+    company_id: string;
+    company: string;
+    location_id: string;
+    location: string;
+    department_id: string;
+    department: string;
+    requester_id?: string | null;
+    employee_id?: string | null;
+    requester_name: string;
+    reporter_name?: string | null;
+    technician?: string | null;
+    confirmed_by_name?: string | null;
+    closure_reason?: string | null;
+    created_at: string;
+}
+
+export interface ChronicRequesterTicketPage {
+    identity_key: string;
+    date_from: string;
+    date_to: string;
+    all_time: boolean;
+    threshold: number;
+    total: number;
+    offset: number;
+    limit: number;
+    items: ChronicRequesterTicketItem[];
+}
+
+export interface AssetServiceAgeItemOut {
+    asset_id: string;
+    asset_tag: string;
+    serial_number?: string | null;
+    name: string;
+    asset_type: string;
+    status: AssetStatus;
+    company_id: string;
+    company_name?: string | null;
+    location_id: string;
+    location_name?: string | null;
+    department_id: string;
+    department_name?: string | null;
+    acquired_at?: string | null;
+    age_known: boolean;
+    age_days?: number | null;
+    age_months?: number | null;
+    acquisition_cost?: string | number | null;
+    ticket_count: number;
+    completed_ticket_count: number;
+    known_labor_hours?: string | number | null;
+    known_service_cost?: string | number | null;
+    known_cost_ticket_count: number;
+    missing_cost_ticket_count: number;
+    first_service_date?: string | null;
+    last_service_date?: string | null;
+    data_gaps: string[];
+}
+
+export interface AssetServiceAgeSummaryOut {
+    total_assets: number;
+    assets_with_known_age: number;
+    assets_with_unknown_age: number;
+    assets_with_tickets: number;
+    assets_without_tickets: number;
+    assets_with_known_acquisition_cost: number;
+    assets_with_unknown_acquisition_cost: number;
+    total_tickets: number;
+    total_completed_tickets: number;
+    unlinked_tickets_in_window: number;
+    total_known_labor_hours?: string | number | null;
+    total_known_service_cost?: string | number | null;
+    known_service_cost_tickets: number;
+    missing_service_cost_tickets: number;
+}
+
+export interface AssetServiceAgeReportResponse {
+    date_from: string;
+    date_to: string;
+    all_time: boolean;
+    as_of: string;
+    units: Record<string, string>;
+    total: number;
+    offset: number;
+    limit: number;
+    summary: AssetServiceAgeSummaryOut;
+    items: AssetServiceAgeItemOut[];
+}
+
+export interface ClassificationSubcategoryRow {
+    code: string;
+    name: string;
+    total_tickets: number;
+    risk_breakdown: Record<string, number>;
+}
+
+export interface ClassificationCategoryRow {
+    code: string;
+    name: string;
+    total_tickets: number;
+    direct_parent_tickets: number;
+    subcategory_tickets: number;
+    risk_breakdown: Record<string, number>;
+    subcategories: ClassificationSubcategoryRow[];
+}
+
+export interface ClassificationRiskReportResponse {
+    date_from: string;
+    date_to: string;
+    all_time: boolean;
+    total_tickets: number;
+    overridden_tickets: number;
+    risk_totals: Record<string, number>;
+    categories: ClassificationCategoryRow[];
+}
+
 export const reportsApi = {
     getKPIs: async (params?: {
     date_from?: string;
@@ -574,6 +1275,93 @@ export const reportsApi = {
     department_id?: string;
     }): Promise<ReportKPIs> => {
     const res = await apiClient.get<ReportKPIs>('/reports/kpis', { params });
+    return res.data;
+    },
+    getChronicRequestersDrilldown: async (
+    params?: {
+        date_from?: string;
+        date_to?: string;
+        all_time?: boolean;
+        company_id?: string;
+        location_id?: string;
+        department_id?: string;
+        min_tickets?: number;
+        include_legacy?: boolean;
+        offset?: number;
+        limit?: number;
+    },
+    signal?: AbortSignal
+    ): Promise<ChronicRequesterDrilldownResponse> => {
+    const res = await apiClient.get<ChronicRequesterDrilldownResponse>(
+        '/reports/chronic-requestors/drilldown',
+        { params, signal }
+    );
+    return res.data;
+    },
+    getChronicRequesterTickets: async (
+    params: {
+        identity_key: string;
+        date_from?: string;
+        date_to?: string;
+        all_time?: boolean;
+        company_id?: string;
+        location_id?: string;
+        department_id?: string;
+        group_company_id?: string;
+        group_location_id?: string;
+        group_department_id?: string;
+        min_tickets?: number;
+        offset?: number;
+        limit?: number;
+    },
+    signal?: AbortSignal
+    ): Promise<ChronicRequesterTicketPage> => {
+    const res = await apiClient.get<ChronicRequesterTicketPage>(
+        '/reports/chronic-requestors/tickets',
+        { params, signal }
+    );
+    return res.data;
+    },
+    getAssetServiceAgeReport: async (
+    params?: {
+        date_from?: string;
+        date_to?: string;
+        all_time?: boolean;
+        company_id?: string;
+        location_id?: string;
+        department_id?: string;
+        asset_type?: string;
+        status?: AssetStatus;
+        include_inactive?: boolean;
+        include_unserviced?: boolean;
+        offset?: number;
+        limit?: number;
+    },
+    signal?: AbortSignal
+    ): Promise<AssetServiceAgeReportResponse> => {
+    const res = await apiClient.get<AssetServiceAgeReportResponse>(
+        '/reports/asset-service-age',
+        { params, signal }
+    );
+    return res.data;
+    },
+    getClassificationRiskReport: async (
+    params?: {
+        date_from?: string;
+        date_to?: string;
+        all_time?: boolean;
+        company_id?: string;
+        location_id?: string;
+        department_id?: string;
+        risk?: RiskLevel | 'unknown';
+        category_code?: string;
+    },
+    signal?: AbortSignal
+    ): Promise<ClassificationRiskReportResponse> => {
+    const res = await apiClient.get<ClassificationRiskReportResponse>(
+        '/reports/classification-risk',
+        { params, signal }
+    );
     return res.data;
     },
     getReport: async (
@@ -637,6 +1425,8 @@ export interface BackendUser {
     email: string;
     full_name: string;
     role: StaffRole;
+    status?: string;
+    custom_permissions?: string[];
     is_active: boolean;
     location_id?: string | null;
     closed_repairs?: number;
@@ -644,6 +1434,11 @@ export interface BackendUser {
     avatar_url?: string | null;
     avatar_updated_at?: string | null;
     token_version?: number;
+    availability_status?: AvailabilityStatus;
+    availability_note?: string | null;
+    availability_updated_at?: string | null;
+    availability_updated_by_id?: string | null;
+    availability_updated_by_name?: string | null;
     created_at?: string;
     updated_at?: string;
 }
@@ -658,18 +1453,41 @@ export interface UserCreateInput {
 
 export interface UserUpdateInput {
     full_name?: string | null;
+    username?: string | null;
+    email?: string | null;
     role?: StaffRole | null;
+    staff_title?: string | null;
+    status?: string | null;
+    custom_permissions?: string[] | null;
+    location_id?: string | null;
     is_active?: boolean | null;
     password?: string | null;
+    acting_admin_password?: string | null;
+    confirm_password?: string | null;
 }
 
 export interface EmployeeCreateInput {
     employee_id: string;
     full_name: string;
-    email: string;
+    email?: string | null;
     company_id: string;
     location_id: string;
     department_id: string;
+}
+
+export interface PromoteRequesterInput {
+    employee_id: string;
+    full_name?: string | null;
+    email?: string | null;
+    company_id?: string | null;
+    location_id?: string | null;
+    department_id?: string | null;
+}
+
+export interface PromoteRequesterOut {
+    requester: RequesterItem;
+    employee_id_number: string;
+    backfilled_tickets: number;
 }
 
 export interface DictionaryItem {
@@ -741,12 +1559,45 @@ export const adminApi = {
         const res = await apiClient.patch<BackendUser>(`/admin/users/${userId}`, payload);
         return res.data;
     },
-    getEmployees: async (params?: { offset?: number; limit?: number }): Promise<EmployeeLookupResult[]> => {
+    resetUserPassword: async (
+        userId: string,
+        payload: {
+            admin_current_password: string;
+            new_password: string;
+            confirm_password: string;
+        }
+    ): Promise<{ message: string }> => {
+        const res = await apiClient.post<{ message: string }>(`/admin/users/${userId}/reset-password`, payload);
+        return res.data;
+    },
+    updateUsername: async (
+        userId: string,
+        payload: { username: string; acting_admin_password?: string }
+    ): Promise<{ username: string; next_eligible_at: string | null }> => {
+        const res = await apiClient.patch<{ username: string; next_eligible_at: string | null }>(`/admin/users/${userId}/username`, payload);
+        return res.data;
+    },
+    getEmployees: async (params?: {
+        offset?: number;
+        limit?: number;
+        missing_email?: boolean;
+        q?: string;
+    }): Promise<EmployeeLookupResult[]> => {
         const res = await apiClient.get<EmployeeLookupResult[]>('/admin/employees', { params });
         return res.data;
     },
     createEmployee: async (payload: EmployeeCreateInput): Promise<EmployeeLookupResult> => {
         const res = await apiClient.post<EmployeeLookupResult>('/admin/employees', payload);
+        return res.data;
+    },
+    promoteRequester: async (
+        requesterId: string,
+        payload: PromoteRequesterInput
+    ): Promise<PromoteRequesterOut> => {
+        const res = await apiClient.post<PromoteRequesterOut>(
+            `/admin/requesters/${requesterId}/promote`,
+            payload
+        );
         return res.data;
     },
     getDictionaries: async (): Promise<DictionariesResponse> => {
@@ -758,28 +1609,28 @@ export const adminApi = {
         name: string;
         address?: string;
     }): Promise<ServerDictionaryItem> => {
-        const res = await apiClient.post<ServerDictionaryItem>('/admin/locations', payload);
+        const res = await apiClient.post<ServerDictionaryItem>('/locations', payload);
         return res.data;
     },
     updateLocation: async (
         id: string,
         payload: { name?: string; address?: string; is_active?: boolean }
     ): Promise<ServerDictionaryItem> => {
-        const res = await apiClient.patch<ServerDictionaryItem>(`/admin/locations/${id}`, payload);
+        const res = await apiClient.patch<ServerDictionaryItem>(`/locations/${id}`, payload);
         return res.data;
     },
     createDepartment: async (payload: {
         code: string;
         name: string;
     }): Promise<ServerDictionaryItem> => {
-        const res = await apiClient.post<ServerDictionaryItem>('/admin/departments', payload);
+        const res = await apiClient.post<ServerDictionaryItem>('/departments', payload);
         return res.data;
     },
     updateDepartment: async (
         id: string,
         payload: { name?: string; is_active?: boolean }
     ): Promise<ServerDictionaryItem> => {
-        const res = await apiClient.patch<ServerDictionaryItem>(`/admin/departments/${id}`, payload);
+        const res = await apiClient.patch<ServerDictionaryItem>(`/departments/${id}`, payload);
         return res.data;
     },
     createCompany: async (payload: {
@@ -809,10 +1660,12 @@ export const adminApi = {
 };
 
 export interface AccountRequestCreateInput {
-    username: string;
-    email: string;
-    full_name: string;
-    role: 'intern' | 'it';
+    request_type?: 'create' | 'deactivate' | 'role_change';
+    target_user_id?: string | null;
+    username?: string;
+    email?: string;
+    full_name?: string;
+    role?: StaffRole;
     location_id?: string | null;
     department?: string | null;
 }
@@ -826,7 +1679,7 @@ export interface AccountRequestApprovalResult {
     role: string;
     is_active: boolean;
     };
-    temporary_password: string;
+    temporary_password: string | null;
 }
 
 export const accountRequestsApi = {
@@ -862,5 +1715,91 @@ export const usersApi = {
     },
     removeSelfPhoto: async (): Promise<void> => {
         await apiClient.delete('/users/me/photo');
+    },
+    getStaffAvailability: async (): Promise<StaffAvailabilityItem[]> => {
+        const res = await apiClient.get<StaffAvailabilityItem[]>('/users/availability');
+        return res.data;
+    },
+    updateStaffAvailability: async (
+        userId: string,
+        payload: {
+            availability_status: AvailabilityStatus;
+            availability_note?: string | null;
+            expected_updated_at?: string | null;
+        }
+    ): Promise<BackendUser> => {
+        const res = await apiClient.patch<BackendUser>(`/users/${userId}/availability`, payload);
+        return res.data;
+    },
+};
+
+export const calendarApi = {
+    getCalendar: async (params: {
+        date_from: string;
+        date_to: string;
+        include_undated?: boolean;
+    }): Promise<CalendarResponse> => {
+        const res = await apiClient.get<CalendarResponse>('/calendar', { params });
+        return res.data;
+    },
+    rescheduleAssignment: async (
+        ticketId: string,
+        payload: { proposed_date: string; reason?: string | null }
+    ): Promise<RescheduleActionResult> => {
+        const res = await apiClient.post<RescheduleActionResult>(
+            `/calendar/assignments/${ticketId}/reschedule`,
+            payload
+        );
+        return res.data;
+    },
+    listRescheduleRequests: async (
+        status?: RescheduleStatus
+    ): Promise<RescheduleRequestItem[]> => {
+        const res = await apiClient.get<RescheduleRequestItem[]>(
+            '/calendar/reschedule-requests',
+            { params: status ? { status } : undefined }
+        );
+        return res.data;
+    },
+    decideRescheduleRequest: async (
+        requestId: string,
+        payload: { decision: 'approve' | 'reject'; note?: string | null }
+    ): Promise<RescheduleRequestItem> => {
+        const res = await apiClient.post<RescheduleRequestItem>(
+            `/calendar/reschedule-requests/${requestId}/decision`,
+            payload
+        );
+        return res.data;
+    },
+    createBranchSchedule: async (
+        payload: BranchScheduleCreateInput
+    ): Promise<BranchScheduleItem> => {
+        const res = await apiClient.post<BranchScheduleItem>('/calendar/schedules', payload);
+        return res.data;
+    },
+    updateBranchSchedule: async (
+        scheduleId: string,
+        payload: {
+            technician_id?: string;
+            location_id?: string;
+            scheduled_date?: string;
+            visit_type?: string;
+            notes?: string | null;
+            status?: BranchScheduleStatus;
+        }
+    ): Promise<BranchScheduleItem> => {
+        const res = await apiClient.patch<BranchScheduleItem>(
+            `/calendar/schedules/${scheduleId}`,
+            payload
+        );
+        return res.data;
+    },
+    deleteBranchSchedule: async (
+        scheduleId: string
+    ): Promise<{ ok: boolean; id: string }> => {
+        const res = await apiClient.delete<{ ok: boolean; id: string }>(
+            `/calendar/schedules/${scheduleId}`
+        );
+        return res.data;
     },
 };

@@ -221,9 +221,12 @@ async def test_reports_endpoints_filters_and_authorization(client, accounts, tmp
         assert (await client.get(url, headers=accounts["tech"])).status_code == 403
         assert (await client.get(url, headers=accounts["admin"])).status_code == 200
         csv = await client.get(url + "&format=csv", headers=accounts["admin"])
-        assert csv.status_code == 200 and csv.headers["content-type"].startswith(
-            "text/csv"
-        )
+        if report == "hardware-vulnerability":
+            assert csv.status_code == 400
+        else:
+            assert csv.status_code == 200 and csv.headers["content-type"].startswith(
+                "text/csv"
+            )
     response = await client.get(
         "/api/v1/reports/kpis" + query, headers=accounts["tech"]
     )

@@ -1,18 +1,33 @@
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request
-from sqlalchemy import func, or_, select
-from starlette.concurrency import run_in_threadpool
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import Integer, cast, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 
-from app.api.deps import DB, Admin, CurrentUser, SupervisorOrAdmin
+from app.api.deps import (
+    DB,
+    CurrentUser,
+    SupervisorOrAdmin,
+    require_permission,
+    require_roles,
+)
 from app.core.cache import (
     check_session_cooldown,
     rate_limit,
     record_matching_attempt,
 )
-from app.core.security import digest, hash_password, issue_match_token
+from app.core.config import settings
+from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
+from app.core.security import (
+    digest,
+    encrypt,
+    hash_password,
+    issue_match_token,
+    verify_match_token,
+)
 from app.models import (
     Company,
     Department,
@@ -20,17 +35,24 @@ from app.models import (
     Location,
     LocationDepartment,
     MaintenancePlan,
+    Requester,
     TaskCategory,
     Ticket,
+    TicketCounter,
+    TicketTechnician,
     User,
     UserProfilePhoto,
 )
 from app.schemas import (
     AdminResetPasswordRequest,
     AdminUsernameUpdateRequest,
+    AvailabilityUpdate,
     CompanyCreate,
     CompanyOut,
     CompanyUpdate,
+    CompleteEmailInput,
+    CoworkerPreviewInput,
+    CoworkerPreviewOut,
     DepartmentCreate,
     DepartmentOut,
     DepartmentUpdate,
@@ -38,17 +60,30 @@ from app.schemas import (
     EmployeeMatchInput,
     EmployeeMatchOut,
     EmployeeScopeOut,
+    IncompleteEmailRecordOut,
+    IncompleteSummaryOut,
     LocationDepartmentOut,
     LocationDepartmentUpdate,
+    NonEmployeeRequesterCreate,
     PlanInput,
+    PromoteRequesterInput,
+    PromoteRequesterOut,
+    RequesterOut,
     ScopeInput,
+    StaffAvailabilityOut,
     StaffRole,
     UserCreate,
     UserOut,
     UserUpdate,
 )
-from app.services.directory import employee_view, find_employee, validate_scope
-from app.services.tickets import now
+from app.services.categories import build_category_views
+from app.services.directory import (
+    employee_view,
+    employee_views,
+    find_employee,
+    validate_scope,
+)
+from app.services.tickets import ensure_employee_requester, now
 
 router = APIRouter(tags=["Directory"])
 
@@ -67,39 +102,126 @@ async def match_employee(
     session_id = session_id.strip()
 
     client_ip = request.client.host if request.client else "unknown"
-    await rate_limit("match_ip:" + digest(client_ip), 60, 60)
-    await check_session_cooldown(session_id)
-
     clean_id = body.employee_id.strip()
     clean_email = str(body.email).strip().lower()
-
-    employee = await db.scalar(
-        select(Employee).where(
-            Employee.employee_id == clean_id,
-            func.lower(Employee.email) == clean_email,
-            Employee.is_active.is_(True),
-        )
+    ip_hash = digest(client_ip)
+    extra_buckets: tuple[tuple[str, int], ...] = (
+        (f"ip:{ip_hash}:id:{digest(clean_id)}", 3),
     )
+    # Behind Tailscale Funnel in production, all callers share 127.0.0.1.
+    if not (
+        settings.ENVIRONMENT == "production"
+        and client_ip in ("127.0.0.1", "::1", "unknown")
+    ):
+        extra_buckets = (*extra_buckets, (f"ip:{ip_hash}:spray", 9))
 
-    if not employee:
-        await record_matching_attempt(session_id, is_mismatch=True)
+    await rate_limit("match_ip:" + ip_hash, 60, 60)
+    await check_session_cooldown(session_id, extra_buckets=extra_buckets)
+
+    norm_id = clean_id.upper()
+    matched_subject: str | None = None
+    matched_record: Employee | Requester | None = None
+
+    if norm_id.isdigit():
+        emp = await db.scalar(
+            select(Employee).where(
+                Employee.employee_id == norm_id,
+                Employee.email.is_not(None),
+                func.lower(Employee.email) == clean_email,
+                Employee.is_active.is_(True),
+            )
+        )
+        if emp:
+            matched_record = emp
+            matched_subject = emp.employee_id
+    else:
+        req = await db.scalar(
+            select(Requester).where(
+                Requester.requester_type == "nonemployee",
+                Requester.external_ref.is_not(None),
+                func.upper(Requester.external_ref) == norm_id,
+                Requester.email.is_not(None),
+                func.lower(Requester.email) == clean_email,
+                Requester.is_active.is_(True),
+            )
+        )
+        if req and req.external_ref:
+            matched_record = req
+            matched_subject = req.external_ref.upper()
+
+    if not matched_record or not matched_subject:
+        await record_matching_attempt(
+            session_id, is_mismatch=True, extra_buckets=extra_buckets
+        )
         raise HTTPException(
             404, "Employee ID and email do not match an active employee record."
         )
 
-    await record_matching_attempt(session_id, is_mismatch=False)
+    await record_matching_attempt(
+        session_id, is_mismatch=False, extra_buckets=extra_buckets
+    )
 
-    company = await db.get(Company, employee.company_id)
-    location = await db.get(Location, employee.location_id)
-    department = await db.get(Department, employee.department_id)
+    company = await db.get(Company, matched_record.company_id)
+    location = await db.get(Location, matched_record.location_id)
+    department = await db.get(Department, matched_record.department_id)
 
-    token = issue_match_token(employee.employee_id, session_id)
+    token = issue_match_token(matched_subject, session_id)
 
     return EmployeeMatchOut(
         matched=True,
         match_token=token,
         employee=EmployeeScopeOut(
-            full_name=employee.full_name,
+            full_name=matched_record.full_name,
+            company_name=company.name if company else "",
+            location_name=location.name if location else "",
+            department_name=department.name if department else "",
+        ),
+    )
+
+
+@router.post("/employees/preview-coworker", response_model=CoworkerPreviewOut)
+async def preview_coworker(
+    body: CoworkerPreviewInput,
+    request: Request,
+    db: DB,
+):
+    session_id = request.headers.get("X-Kiosk-Session-ID") or request.headers.get(
+        "x-kiosk-session-id"
+    )
+    if not session_id or len(session_id.strip()) < 8:
+        raise HTTPException(400, "X-Kiosk-Session-ID header is required")
+    session_id = session_id.strip()
+
+    client_ip = request.client.host if request.client else "unknown"
+    await rate_limit("coworker_preview_ip:" + digest(client_ip), 30, 60)
+    await rate_limit("coworker_preview:" + digest(session_id), 20, 60)
+
+    try:
+        verify_match_token(body.match_token, session_id)
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            403, "Invalid or expired match token. Please re-verify your Employee ID."
+        )
+
+    clean_id = body.employee_id.strip()
+    coworker = await db.scalar(
+        select(Employee).where(
+            Employee.employee_id == clean_id,
+            Employee.is_active.is_(True),
+        )
+    )
+    if not coworker:
+        raise HTTPException(404, "Coworker Employee ID was not found or is inactive.")
+
+    company = await db.get(Company, coworker.company_id)
+    location = await db.get(Location, coworker.location_id)
+    department = await db.get(Department, coworker.department_id)
+
+    return CoworkerPreviewOut(
+        found=True,
+        employee_id=coworker.employee_id,
+        employee=EmployeeScopeOut(
+            full_name=coworker.full_name,
             company_name=company.name if company else "",
             location_name=location.name if location else "",
             department_name=department.name if department else "",
@@ -127,9 +249,10 @@ async def dictionaries(
     user: CurrentUser,
     include_inactive: bool = Query(False),
 ):
-    if include_inactive and user.role != "admin":
+    if include_inactive and user.role not in ("admin", "supervisor"):
         raise HTTPException(
-            403, "Only administrators can view inactive dictionary records"
+            403,
+            "Only administrators or supervisors can view inactive dictionary records",
         )
 
     result = {}
@@ -137,7 +260,6 @@ async def dictionaries(
         ("companies", Company),
         ("locations", Location),
         ("departments", Department),
-        ("tasks", TaskCategory),
     ):
         stmt = select(model).order_by(model.code)
         if hasattr(model, "is_active") and not include_inactive:
@@ -153,6 +275,14 @@ async def dictionaries(
             }
             for row in rows
         ]
+
+    task_stmt = select(TaskCategory).order_by(TaskCategory.code)
+    if not include_inactive:
+        task_stmt = task_stmt.where(TaskCategory.is_active.is_(True))
+    task_views = await build_category_views(
+        db, list((await db.scalars(task_stmt)).all())
+    )
+    result["tasks"] = [{"id": None, **v} for v in task_views]
 
     ld_stmt = select(LocationDepartment)
     if not include_inactive:
@@ -173,7 +303,7 @@ async def dictionaries(
 @router.get("/admin/users", response_model=list[UserOut])
 async def users(
     db: DB,
-    user: SupervisorOrAdmin,
+    user: Annotated[User, Depends(require_permission("team:manage"))],
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
     q: str | None = None,
@@ -205,21 +335,34 @@ async def users(
         return []
 
     user_ids = [u.id for u in users_list]
+    tech_tickets = (
+        select(
+            Ticket.id.label("ticket_id"),
+            Ticket.assigned_tech_id.label("tech_id"),
+        )
+        .where(Ticket.assigned_tech_id.in_(user_ids))
+        .union(
+            select(
+                TicketTechnician.ticket_id,
+                TicketTechnician.technician_id.label("tech_id"),
+            ).where(TicketTechnician.technician_id.in_(user_ids))
+        )
+        .subquery()
+    )
     stats_query = (
         select(
-            Ticket.assigned_tech_id,
+            tech_tickets.c.tech_id,
             func.count().filter(Ticket.status == "PROG").label("active_bench"),
             func.count()
             .filter(Ticket.status.in_(["CLSD", "RESL"]))
             .label("closed_repairs"),
         )
-        .where(Ticket.assigned_tech_id.in_(user_ids))
-        .group_by(Ticket.assigned_tech_id)
+        .join(Ticket, Ticket.id == tech_tickets.c.ticket_id)
+        .group_by(tech_tickets.c.tech_id)
     )
     stats_rows = (await db.execute(stats_query)).all()
     stats_map = {
-        row.assigned_tech_id: (row.active_bench, row.closed_repairs)
-        for row in stats_rows
+        row.tech_id: (row.active_bench, row.closed_repairs) for row in stats_rows
     }
 
     photo_rows = (
@@ -237,6 +380,14 @@ async def users(
         for row in photo_rows
     }
 
+    avail_ids = {
+        u.availability_updated_by_id for u in users_list if u.availability_updated_by_id
+    }
+    avail_names: dict[UUID, str] = {}
+    if avail_ids:
+        actors = (await db.scalars(select(User).where(User.id.in_(avail_ids)))).all()
+        avail_names = {a.id: a.full_name for a in actors}
+
     return [
         UserOut(
             id=u.id,
@@ -244,55 +395,197 @@ async def users(
             email=u.email,
             full_name=u.full_name,
             role=u.role,
+            staff_title=u.staff_title,
             is_active=u.is_active,
+            custom_permissions=list(u.custom_permissions or []),
+            effective_permissions=u.effective_permissions,
             active_bench=stats_map.get(u.id, (0, 0))[0],
             closed_repairs=stats_map.get(u.id, (0, 0))[1],
             avatar_url=photo_map.get(u.id, (None, None))[0],
             avatar_updated_at=photo_map.get(u.id, (None, None))[1],
+            availability_status=u.availability_status,  # type: ignore
+            availability_note=u.availability_note,
+            availability_updated_at=u.availability_updated_at,
+            availability_updated_by_id=u.availability_updated_by_id,
+            availability_updated_by_name=avail_names.get(u.availability_updated_by_id)
+            if u.availability_updated_by_id
+            else None,
         )
         for u in users_list
     ]
 
 
+@router.get("/users/availability", response_model=list[StaffAvailabilityOut])
+async def list_staff_availability(db: DB, user: CurrentUser):
+    staff = (
+        await db.scalars(
+            select(User).where(User.is_active.is_(True)).order_by(User.full_name)
+        )
+    ).all()
+    actor_ids = {
+        u.availability_updated_by_id for u in staff if u.availability_updated_by_id
+    }
+    actor_map: dict[UUID, str] = {}
+    if actor_ids:
+        actors = (await db.scalars(select(User).where(User.id.in_(actor_ids)))).all()
+        actor_map = {a.id: a.full_name for a in actors}
+    return [
+        StaffAvailabilityOut(
+            id=u.id,
+            full_name=u.full_name,
+            role=u.role,
+            staff_title=u.staff_title or DEFAULT_STAFF_TITLES.get(u.role, "IT Staff"),
+            location_id=u.location_id,
+            availability_status=u.availability_status,  # type: ignore
+            availability_note=u.availability_note,
+            availability_updated_at=u.availability_updated_at,
+            availability_updated_by_id=u.availability_updated_by_id,
+            availability_updated_by_name=actor_map.get(u.availability_updated_by_id)
+            if u.availability_updated_by_id
+            else None,
+        )
+        for u in staff
+    ]
+
+
+@router.patch("/users/{user_id}/availability", response_model=UserOut)
+async def update_staff_availability(
+    user_id: UUID,
+    body: AvailabilityUpdate,
+    db: DB,
+    actor: CurrentUser,
+):
+    target = await db.get(User, user_id, with_for_update=True)
+    if not target:
+        raise HTTPException(404, "User not found")
+    if target.id != actor.id and not user_has_permission(actor, "team:manage"):
+        raise HTTPException(
+            403, "You do not have permission to update another user's availability"
+        )
+    if not target.is_active:
+        raise HTTPException(409, "Cannot update availability for an inactive account")
+    if body.expected_updated_at is not None and (
+        target.availability_updated_at is None
+        or target.availability_updated_at != body.expected_updated_at
+    ):
+        raise HTTPException(
+            409, "Availability was modified concurrently; reload and retry"
+        )
+
+    target.availability_status = body.availability_status
+    target.availability_note = (
+        body.availability_note.strip() if body.availability_note else None
+    )
+    target.availability_updated_at = now()
+    target.availability_updated_by_id = actor.id
+    await db.commit()
+    await db.refresh(target)
+    return UserOut(
+        id=target.id,
+        username=target.username,
+        email=target.email,
+        full_name=target.full_name,
+        role=target.role,
+        staff_title=target.staff_title,
+        is_active=target.is_active,
+        custom_permissions=list(target.custom_permissions or []),
+        effective_permissions=target.effective_permissions,
+        availability_status=target.availability_status,  # type: ignore
+        availability_note=target.availability_note,
+        availability_updated_at=target.availability_updated_at,
+        availability_updated_by_id=target.availability_updated_by_id,
+        availability_updated_by_name=actor.full_name,
+    )
+
+
 @router.post("/admin/users", status_code=201, response_model=UserOut)
-async def create_user(body: UserCreate, db: DB, admin: Admin):
-    raise HTTPException(
-        403,
-        "Direct user creation is disabled. Propose account creation via /account-requests for Supervisor approval.",
-    )
+async def create_user(body: UserCreate, db: DB, actor: SupervisorOrAdmin):
+    if actor.role != "supervisor":
+        raise HTTPException(
+            403,
+            "Direct user creation is disabled. Propose account creation via /account-requests for Supervisor approval.",
+        )
+
+    clean_username = body.username.strip().lower()
+    clean_email = str(body.email).strip().lower()
+    if await db.scalar(
+        select(User.id).where(
+            (func.lower(User.username) == clean_username)
+            | (func.lower(User.email) == clean_email)
+        )
+    ):
+        raise HTTPException(409, "A user with this username or email already exists")
+
     user = User(
-        **body.model_dump(exclude={"password"}),
-        password_hash=await run_in_threadpool(hash_password, body.password),
+        username=clean_username,
+        email=clean_email,
+        full_name=body.full_name.strip(),
+        role=body.role,
+        password_hash=hash_password(body.password),
+        is_active=True,
     )
-    user.username = user.username.lower()
-    user.email = str(user.email).lower()
     db.add(user)
     await db.commit()
+    await db.refresh(user)
     return user
 
 
 @router.patch("/admin/users/{user_id}", response_model=UserOut)
-async def update_user(user_id: UUID, body: UserUpdate, db: DB, admin: Admin):
+async def update_user(
+    user_id: UUID, body: UserUpdate, db: DB, actor: SupervisorOrAdmin
+):
     user = await db.get(User, user_id, with_for_update=True)
     if not user:
         raise HTTPException(404, "User not found")
 
-    # Audit Finding 15 & B-03 Governance
-    if body.role is not None and body.role != user.role:
+    is_supervisor = actor.role == "supervisor"
+    # Audit Finding 15 & B-03 Governance (Supervisors act directly without separate approval)
+    if not is_supervisor and body.role is not None and body.role != user.role:
         raise HTTPException(
             403,
             "Direct role changes are disabled. Role changes require governed account proposals.",
         )
-    if body.is_active is False:
+    if not is_supervisor and body.is_active is False:
         raise HTTPException(
             403,
             "Direct deactivation is disabled. Submit a deactivation request via /account-requests.",
         )
 
+    if is_supervisor and (
+        (body.role is not None and body.role != user.role)
+        or (body.is_active is False and user.is_active)
+    ):
+        if user.role in ("admin", "supervisor"):
+            lead_count = await db.scalar(
+                select(func.count())
+                .select_from(User)
+                .where(User.role == user.role, User.is_active.is_(True))
+            )
+            if (lead_count or 0) <= 1:
+                label = "administrator" if user.role == "admin" else "supervisor"
+                raise HTTPException(409, f"Cannot modify the last active {label}")
+
+    if body.custom_permissions is not None:
+        from app.core.permissions import ALL_PERMISSIONS
+
+        invalid = set(body.custom_permissions) - set(ALL_PERMISSIONS)
+        if invalid:
+            raise HTTPException(422, f"Invalid permissions: {sorted(invalid)}")
+        user.custom_permissions = sorted(set(body.custom_permissions))
+
+    exclude_fields = {"password", "custom_permissions"}
+    if not is_supervisor:
+        exclude_fields.update({"role", "is_active"})
+
     for key, value in body.model_dump(
-        exclude_none=True, exclude={"password", "role", "is_active"}
+        exclude_none=True,
+        exclude=exclude_fields,
     ).items():
         setattr(user, key, value)
+    if is_supervisor and body.is_active is False:
+        from app.core.cache import cache
+
+        await cache.set(f"revoked-user:{user.id}", "1", ex=86400 * 7)
     user.token_version += 1
     await db.commit()
     return user
@@ -303,29 +596,12 @@ async def admin_reset_password(
     user_id: UUID,
     body: AdminResetPasswordRequest,
     db: DB,
-    acting_admin: Admin,
+    acting_admin: SupervisorOrAdmin,
 ):
-    from app.core.security import verify_password
-
-    valid_admin = await run_in_threadpool(
-        verify_password, body.admin_current_password, acting_admin.password_hash
+    raise HTTPException(
+        403,
+        "Administrator-selected password resets are disabled. Users must change or recover their own password.",
     )
-    if not valid_admin:
-        raise HTTPException(401, "Invalid administrator password")
-
-    if body.new_password != body.confirm_password:
-        raise HTTPException(422, "New password and confirmation do not match")
-
-    target_user = await db.get(User, user_id)
-    if not target_user:
-        raise HTTPException(404, "Target user not found")
-
-    target_user.password_hash = await run_in_threadpool(
-        hash_password, body.new_password
-    )
-    target_user.token_version += 1
-    await db.commit()
-    return {"message": "Password successfully reset and target sessions invalidated"}
 
 
 @router.patch("/admin/users/{user_id}/username")
@@ -333,7 +609,7 @@ async def admin_update_username(
     user_id: UUID,
     body: AdminUsernameUpdateRequest,
     db: DB,
-    acting_admin: Admin,
+    acting_admin: SupervisorOrAdmin,
 ):
     target = await db.get(User, user_id)
     if not target:
@@ -371,7 +647,7 @@ async def admin_update_username(
 @router.get("/admin/employees")
 async def employees(
     db: DB,
-    user: SupervisorOrAdmin,
+    user: Annotated[User, Depends(require_permission("team:manage"))],
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
     q: str | None = None,
@@ -379,6 +655,7 @@ async def employees(
     location_id: UUID | None = None,
     department_id: UUID | None = None,
     is_active: bool | None = None,
+    missing_email: bool | None = None,
 ):
     query = select(Employee)
     if q:
@@ -398,40 +675,62 @@ async def employees(
         query = query.where(Employee.department_id == department_id)
     if is_active is not None:
         query = query.where(Employee.is_active == is_active)
+    if missing_email is True:
+        query = query.where(Employee.email.is_(None))
+    elif missing_email is False:
+        query = query.where(Employee.email.is_not(None))
 
-    records = (
-        await db.scalars(
-            query.order_by(Employee.employee_id).offset(offset).limit(limit)
-        )
-    ).all()
-    return [await employee_view(db, row) for row in records]
+    records = list(
+        (
+            await db.scalars(
+                query.order_by(Employee.employee_id).offset(offset).limit(limit)
+            )
+        ).all()
+    )
+    return await employee_views(db, records)
 
 
 @router.post("/admin/employees", status_code=201)
-async def create_employee(body: EmployeeInput, db: DB, admin: Admin):
+async def create_employee(body: EmployeeInput, db: DB, admin: SupervisorOrAdmin):
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
     row = Employee(**body.model_dump())
-    row.email = str(row.email).lower()
+    row.email = str(row.email).strip().lower() if row.email else None
     db.add(row)
+    await db.flush()
+    await ensure_employee_requester(db, row)
     await db.commit()
     return await employee_view(db, row)
 
 
 @router.put("/admin/employees/{employee_id}")
-async def update_employee(employee_id: UUID, body: EmployeeInput, db: DB, admin: Admin):
+async def update_employee(
+    employee_id: UUID, body: EmployeeInput, db: DB, admin: SupervisorOrAdmin
+):
     row = await db.get(Employee, employee_id, with_for_update=True)
     if not row:
         raise HTTPException(404, "Employee not found")
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
     for key, value in body.model_dump().items():
         setattr(row, key, value)
-    row.email = str(row.email).lower()
+    row.email = str(row.email).strip().lower() if row.email else None
+    linked_req = await db.scalar(
+        select(Requester).where(Requester.employee_record_id == row.id)
+    )
+    if linked_req:
+        linked_req.full_name = row.full_name
+        linked_req.email = row.email
+        linked_req.company_id = row.company_id
+        linked_req.location_id = row.location_id
+        linked_req.department_id = row.department_id
+        linked_req.is_active = row.is_active
+    elif row.is_active:
+        await ensure_employee_requester(db, row)
     await db.commit()
     return await employee_view(db, row)
 
 
 @router.post("/admin/location-departments", status_code=201)
-async def create_scope(body: ScopeInput, db: DB, admin: Admin):
+async def create_scope(body: ScopeInput, db: DB, admin: SupervisorOrAdmin):
     for model, value in (
         (Location, body.location_id),
         (Department, body.department_id),
@@ -451,7 +750,7 @@ async def create_scope(body: ScopeInput, db: DB, admin: Admin):
 
 
 @router.post("/admin/maintenance-plans", status_code=201)
-async def create_plan(body: PlanInput, db: DB, admin: Admin):
+async def create_plan(body: PlanInput, db: DB, admin: SupervisorOrAdmin):
     await validate_scope(db, body.location_id, body.department_id)
     plan = MaintenancePlan(**body.model_dump())
     db.add(plan)
@@ -460,7 +759,7 @@ async def create_plan(body: PlanInput, db: DB, admin: Admin):
 
 
 @router.put("/admin/maintenance-plans/{plan_id}")
-async def update_plan(plan_id: UUID, body: PlanInput, db: DB, admin: Admin):
+async def update_plan(plan_id: UUID, body: PlanInput, db: DB, admin: SupervisorOrAdmin):
     plan = await db.get(MaintenancePlan, plan_id)
     if not plan:
         raise HTTPException(404, "Maintenance plan not found")
@@ -472,7 +771,7 @@ async def update_plan(plan_id: UUID, body: PlanInput, db: DB, admin: Admin):
 
 
 @router.post("/departments", status_code=201, response_model=DepartmentOut)
-async def create_department(body: DepartmentCreate, db: DB, admin: Admin):
+async def create_department(body: DepartmentCreate, db: DB, admin: SupervisorOrAdmin):
     clean_code = body.code.strip().upper()
     clean_name = body.name.strip()
 
@@ -498,7 +797,7 @@ async def create_department(body: DepartmentCreate, db: DB, admin: Admin):
 
 @router.patch("/departments/{department_id}", response_model=DepartmentOut)
 async def update_department(
-    department_id: UUID, body: DepartmentUpdate, db: DB, admin: Admin
+    department_id: UUID, body: DepartmentUpdate, db: DB, admin: SupervisorOrAdmin
 ):
     dept = await db.get(Department, department_id, with_for_update=True)
     if not dept:
@@ -572,7 +871,7 @@ async def update_location_department(
     department_id: UUID,
     body: LocationDepartmentUpdate,
     db: DB,
-    admin: Admin,
+    admin: SupervisorOrAdmin,
 ):
     loc_dept = await db.get(
         LocationDepartment, (location_id, department_id), with_for_update=True
@@ -623,7 +922,7 @@ async def update_location_department(
 
 @router.post("/companies", status_code=201, response_model=CompanyOut)
 @router.post("/admin/companies", status_code=201, response_model=CompanyOut)
-async def create_company(body: CompanyCreate, db: DB, admin: Admin):
+async def create_company(body: CompanyCreate, db: DB, admin: SupervisorOrAdmin):
     clean_code = body.code.strip().upper()
     clean_name = body.name.strip()
 
@@ -649,7 +948,9 @@ async def create_company(body: CompanyCreate, db: DB, admin: Admin):
 
 @router.patch("/companies/{company_id}", response_model=CompanyOut)
 @router.patch("/admin/companies/{company_id}", response_model=CompanyOut)
-async def update_company(company_id: UUID, body: CompanyUpdate, db: DB, admin: Admin):
+async def update_company(
+    company_id: UUID, body: CompanyUpdate, db: DB, admin: SupervisorOrAdmin
+):
     comp = await db.get(Company, company_id, with_for_update=True)
     if not comp:
         raise HTTPException(404, "Company not found")
@@ -709,3 +1010,427 @@ async def update_company(company_id: UUID, body: CompanyUpdate, db: DB, admin: A
     await db.commit()
     await db.refresh(comp)
     return comp
+
+
+async def _next_nonemployee_ref(db: DB) -> str:
+    await db.execute(
+        insert(TicketCounter)
+        .values(month="NE", value=0)
+        .on_conflict_do_nothing(index_elements=[TicketCounter.month])
+    )
+    counter = await db.scalar(
+        select(TicketCounter).where(TicketCounter.month == "NE").with_for_update()
+    )
+    highest = await db.scalar(
+        select(
+            func.max(cast(func.substring(Requester.external_ref, 4), Integer))
+        ).where(Requester.external_ref.op("~")("^NE-[0-9]{4,}$"))
+    )
+    counter.value = max(counter.value, highest or 0) + 1
+    await db.flush()
+    return f"NE-{counter.value:04d}"
+
+
+@router.post("/requesters/nonemployees", status_code=201, response_model=RequesterOut)
+async def register_nonemployee_requester(
+    body: NonEmployeeRequesterCreate,
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "admin", "supervisor"))],
+):
+    await validate_scope(db, body.location_id, body.department_id, body.company_id)
+    ext_ref = (
+        body.external_ref.strip()
+        if body.external_ref and body.external_ref.strip()
+        else None
+    )
+    if ext_ref is None:
+        ext_ref = await _next_nonemployee_ref(db)
+    elif ext_ref.upper().startswith("NE-"):
+        ext_ref = ext_ref.upper()
+    req = Requester(
+        requester_type="nonemployee",
+        full_name=body.full_name.strip(),
+        email=str(body.email).strip().lower() if body.email else None,
+        external_ref=ext_ref,
+        company_id=body.company_id,
+        location_id=body.location_id,
+        department_id=body.department_id,
+        is_active=True,
+        created_by_id=user.id,
+    )
+    db.add(req)
+    await db.commit()
+    await db.refresh(req)
+    return req
+
+
+@router.get("/requesters", response_model=list[RequesterOut])
+async def list_requesters(
+    db: DB,
+    user: CurrentUser,
+    q: str | None = None,
+    requester_type: Literal["employee", "nonemployee"] | None = None,
+    missing_email: bool | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    query = select(Requester).where(Requester.is_active.is_(True))
+    if requester_type:
+        query = query.where(Requester.requester_type == requester_type)
+    if missing_email is True:
+        query = query.where(Requester.email.is_(None))
+    elif missing_email is False:
+        query = query.where(Requester.email.is_not(None))
+    if q:
+        clean_q = f"%{q.strip().lower()}%"
+        query = query.where(
+            or_(
+                func.lower(Requester.full_name).like(clean_q),
+                func.lower(Requester.email).like(clean_q),
+                func.lower(Requester.external_ref).like(clean_q),
+            )
+        )
+    return (
+        await db.scalars(
+            query.order_by(Requester.full_name.asc(), Requester.id.asc())
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+
+
+@router.post(
+    "/admin/requesters/{requester_id}/promote",
+    response_model=PromoteRequesterOut,
+)
+async def promote_requester(
+    requester_id: UUID,
+    body: PromoteRequesterInput,
+    db: DB,
+    admin: SupervisorOrAdmin,
+):
+    req = await db.get(Requester, requester_id, with_for_update=True)
+    if not req:
+        raise HTTPException(404, "Requester not found")
+    if not req.is_active:
+        raise HTTPException(409, "Cannot promote an inactive requester")
+    if req.requester_type != "nonemployee" or req.employee_record_id is not None:
+        raise HTTPException(409, "Requester is already linked to an employee record")
+
+    clean_emp_id = body.employee_id.strip()
+    if await db.scalar(select(Employee.id).where(Employee.employee_id == clean_emp_id)):
+        raise HTTPException(409, "Employee ID already exists")
+
+    next_email = (
+        str(body.email).strip().lower()
+        if "email" in body.model_fields_set and body.email is not None
+        else (req.email.strip().lower() if req.email else None)
+    )
+    if next_email and await db.scalar(
+        select(Employee.id).where(func.lower(Employee.email) == next_email)
+    ):
+        raise HTTPException(409, "Email already belongs to another employee")
+
+    company_id = body.company_id or req.company_id
+    location_id = body.location_id or req.location_id
+    department_id = body.department_id or req.department_id
+    await validate_scope(db, location_id, department_id, company_id)
+
+    full_name = body.full_name.strip() if body.full_name else req.full_name
+    new_emp = Employee(
+        employee_id=clean_emp_id,
+        full_name=full_name,
+        email=next_email,
+        company_id=company_id,
+        location_id=location_id,
+        department_id=department_id,
+        is_active=True,
+    )
+    db.add(new_emp)
+    await db.flush()
+
+    req.requester_type = "employee"
+    req.employee_record_id = new_emp.id
+    req.full_name = full_name
+    req.email = next_email
+    req.company_id = company_id
+    req.location_id = location_id
+    req.department_id = department_id
+
+    backfill_res = await db.execute(
+        update(Ticket)
+        .where(Ticket.requester_id == req.id, Ticket.employee_id.is_(None))
+        .values(employee_id=new_emp.id)
+    )
+    if next_email:
+        await db.execute(
+            update(Ticket)
+            .where(
+                Ticket.requester_id == req.id,
+                Ticket.status.in_(["OPEN", "PROG", "RESL"]),
+                Ticket.requester_contact_enc.is_(None),
+            )
+            .values(requester_contact_enc=encrypt(next_email))
+        )
+
+    await db.commit()
+    await db.refresh(req)
+    return PromoteRequesterOut(
+        requester=RequesterOut.model_validate(req),
+        employee_id_number=new_emp.employee_id,
+        backfilled_tickets=backfill_res.rowcount or 0,
+    )
+
+
+@router.get("/directory/incomplete-summary", response_model=IncompleteSummaryOut)
+async def incomplete_summary(
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
+):
+    missing_emp = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Employee)
+            .where(Employee.is_active.is_(True), Employee.email.is_(None))
+        )
+        or 0
+    )
+    missing_req = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Requester)
+            .where(
+                Requester.is_active.is_(True),
+                Requester.requester_type == "nonemployee",
+                Requester.email.is_(None),
+            )
+        )
+        or 0
+    )
+    unlinked = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Ticket)
+            .where(Ticket.requester_id.is_(None))
+        )
+        or 0
+    )
+    unpromoted = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Requester)
+            .where(
+                Requester.is_active.is_(True),
+                Requester.requester_type == "nonemployee",
+            )
+        )
+        or 0
+    )
+    return IncompleteSummaryOut(
+        missing_email_employees=missing_emp,
+        missing_email_requesters=missing_req,
+        unlinked_tickets=unlinked,
+        unpromoted_nonemployees=unpromoted,
+    )
+
+
+@router.get(
+    "/directory/incomplete-emails",
+    response_model=list[IncompleteEmailRecordOut],
+)
+async def list_incomplete_emails(
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
+    kind: Literal["all", "employee", "nonemployee"] = "all",
+    q: str | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
+):
+    items: list[tuple[str, UUID, str | None, str, UUID, UUID, UUID]] = []
+    clean_q = f"%{q.strip().lower()}%" if q and q.strip() else None
+
+    if kind in ("all", "employee"):
+        eq = select(Employee).where(
+            Employee.is_active.is_(True), Employee.email.is_(None)
+        )
+        if clean_q:
+            eq = eq.where(
+                or_(
+                    func.lower(Employee.full_name).like(clean_q),
+                    func.lower(Employee.employee_id).like(clean_q),
+                )
+            )
+        for emp in (await db.scalars(eq.order_by(Employee.full_name))).all():
+            items.append(
+                (
+                    "employee",
+                    emp.id,
+                    emp.employee_id,
+                    emp.full_name,
+                    emp.company_id,
+                    emp.location_id,
+                    emp.department_id,
+                )
+            )
+
+    if kind in ("all", "nonemployee"):
+        rq = select(Requester).where(
+            Requester.is_active.is_(True),
+            Requester.requester_type == "nonemployee",
+            Requester.email.is_(None),
+        )
+        if clean_q:
+            rq = rq.where(
+                or_(
+                    func.lower(Requester.full_name).like(clean_q),
+                    func.lower(Requester.external_ref).like(clean_q),
+                )
+            )
+        for req in (await db.scalars(rq.order_by(Requester.full_name))).all():
+            items.append(
+                (
+                    "nonemployee",
+                    req.id,
+                    req.external_ref,
+                    req.full_name,
+                    req.company_id,
+                    req.location_id,
+                    req.department_id,
+                )
+            )
+
+    items.sort(key=lambda row: (row[3].casefold(), row[0], str(row[1])))
+    page = items[offset : offset + limit]
+    if not page:
+        return []
+
+    comp_map = {
+        c.id: c.name
+        for c in (
+            await db.scalars(
+                select(Company).where(Company.id.in_({r[4] for r in page}))
+            )
+        ).all()
+    }
+    loc_map = {
+        loc.id: loc.name
+        for loc in (
+            await db.scalars(
+                select(Location).where(Location.id.in_({r[5] for r in page}))
+            )
+        ).all()
+    }
+    dept_map = {
+        d.id: d.name
+        for d in (
+            await db.scalars(
+                select(Department).where(Department.id.in_({r[6] for r in page}))
+            )
+        ).all()
+    }
+    return [
+        IncompleteEmailRecordOut(
+            kind=row_kind,  # type: ignore[arg-type]
+            record_id=rec_id,
+            identifier=ident,
+            full_name=full_name,
+            company_name=comp_map.get(comp_id, ""),
+            location_name=loc_map.get(loc_id, ""),
+            department_name=dept_map.get(dept_id, ""),
+        )
+        for row_kind, rec_id, ident, full_name, comp_id, loc_id, dept_id in page
+    ]
+
+
+@router.patch("/directory/complete-email", response_model=IncompleteEmailRecordOut)
+async def complete_missing_email(
+    body: CompleteEmailInput,
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
+):
+    clean_email = str(body.email).strip().lower()
+
+    if body.kind == "employee":
+        emp = await db.get(Employee, body.record_id, with_for_update=True)
+        if not emp:
+            raise HTTPException(404, "Employee not found")
+        if not emp.is_active:
+            raise HTTPException(409, "Cannot update email for an inactive employee")
+        if emp.email is not None and user.role not in ("admin", "supervisor"):
+            raise HTTPException(
+                409,
+                "Email is already set; only administrators or supervisors may modify an existing email",
+            )
+        conflict = await db.scalar(
+            select(Employee.id).where(
+                func.lower(Employee.email) == clean_email,
+                Employee.id != emp.id,
+            )
+        )
+        if conflict:
+            raise HTTPException(409, "Email already belongs to another employee")
+        emp.email = clean_email
+        linked_req = await db.scalar(
+            select(Requester).where(Requester.employee_record_id == emp.id)
+        )
+        if linked_req:
+            linked_req.email = clean_email
+        await db.execute(
+            update(Ticket)
+            .where(
+                Ticket.employee_id == emp.id,
+                Ticket.status.in_(["OPEN", "PROG", "RESL"]),
+                Ticket.requester_contact_enc.is_(None),
+            )
+            .values(requester_contact_enc=encrypt(clean_email))
+        )
+        comp_id, loc_id, dept_id = emp.company_id, emp.location_id, emp.department_id
+        ident, full_name = emp.employee_id, emp.full_name
+    else:
+        req = await db.get(Requester, body.record_id, with_for_update=True)
+        if not req or req.requester_type != "nonemployee":
+            raise HTTPException(404, "Non-employee requester not found")
+        if not req.is_active:
+            raise HTTPException(409, "Cannot update email for an inactive requester")
+        if req.email is not None and user.role not in ("admin", "supervisor"):
+            raise HTTPException(
+                409,
+                "Email is already set; only administrators or supervisors may modify an existing email",
+            )
+        conflict = await db.scalar(
+            select(Requester.id).where(
+                Requester.requester_type == "nonemployee",
+                func.lower(Requester.email) == clean_email,
+                Requester.id != req.id,
+            )
+        )
+        if conflict:
+            raise HTTPException(
+                409, "Email already belongs to another non-employee requester"
+            )
+        req.email = clean_email
+        await db.execute(
+            update(Ticket)
+            .where(
+                Ticket.requester_id == req.id,
+                Ticket.status.in_(["OPEN", "PROG", "RESL"]),
+                Ticket.requester_contact_enc.is_(None),
+            )
+            .values(requester_contact_enc=encrypt(clean_email))
+        )
+        comp_id, loc_id, dept_id = req.company_id, req.location_id, req.department_id
+        ident, full_name = req.external_ref, req.full_name
+
+    await db.commit()
+    comp = await db.get(Company, comp_id)
+    loc = await db.get(Location, loc_id)
+    dept = await db.get(Department, dept_id)
+    return IncompleteEmailRecordOut(
+        kind=body.kind,
+        record_id=body.record_id,
+        identifier=ident,
+        full_name=full_name,
+        company_name=comp.name if comp else "",
+        location_name=loc.name if loc else "",
+        department_name=dept.name if dept else "",
+    )

@@ -2,15 +2,19 @@
 // @spec BF-01: Normalized toast payload to prevent unrenderable object crashes
 // @spec BF-02: URL-Aware Active View Synchronization
 import type { StateCreator } from 'zustand';
+import type { AvailabilityStatus } from '../../types/team';
 
 export type ActiveView =
   | 'overview' // IT Screen 1: Personal Technician KPI Overview
   | 'tickets' // Screen 2: Active Ticket Lists (Table View & 3-Col Kanban Board)
   | 'workbench' // IT Screen 3: My Active Workbench (Active Focus Repair & Live Chat)
+  | 'calendar' // Screen: Shared Operational Calendar & Approved Rescheduling
+  | 'assets' // Screen: Individual Asset Registry & Service History
   | 'notes' // Screen 4: Saved Repair Notes Library
   | 'joblogs' // Screen 5: 15-Column Master Job Log Spreadsheet & AI Importer
   | 'terminals' // Screen 6: 15 Bus Terminal Hubs Monitor
   | 'team' // Admin Screen: IT Team Roster & Governance
+  | 'categories' // Admin Screen: Hierarchical Category Catalog & Default Risks
   | 'analytics' // Admin Screen: Executive Analytics Overview
   | 'reports'; // Admin Screen: Dedicated 8 Standardized Reports Suite
 
@@ -26,6 +30,13 @@ export interface AuthenticatedUser {
   avatar: string;
   avatarUrl?: string | null;
   username?: string;
+  status?: string;
+  custom_permissions?: string[];
+  effectivePermissions?: string[];
+  availabilityStatus?: AvailabilityStatus;
+  availabilityNote?: string | null;
+  availabilityUpdatedAt?: string | null;
+  availabilityUpdatedByName?: string | null;
 }
 
 export interface ToastItem {
@@ -40,8 +51,13 @@ export interface UISlice {
   setActiveView: (view: ActiveView) => void;
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
+  mobileSidebarOpen: boolean;
+  setMobileSidebarOpen: (open: boolean) => void;
+  toggleMobileSidebar: () => void;
   activeOfficeLocationCode: string;
   setActiveOfficeLocationCode: (code: string) => void;
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
   toasts: ToastItem[];
   addToast: (title: string, description?: any, type?: 'success' | 'info' | 'warning') => void;
   removeToast: (id: string) => void;
@@ -66,9 +82,26 @@ export const createUISlice: StateCreator<any, [], [], UISlice> = (set, get) => (
 
   sidebarCollapsed: false,
   toggleSidebar: () => set((state: any) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
+  mobileSidebarOpen: false,
+  setMobileSidebarOpen: (open: boolean) => set({ mobileSidebarOpen: open }),
+  toggleMobileSidebar: () => set((state: any) => ({ mobileSidebarOpen: !state.mobileSidebarOpen })),
 
   activeOfficeLocationCode: 'CMA',
   setActiveOfficeLocationCode: (code) => set({ activeOfficeLocationCode: code }),
+
+  theme:
+    typeof window !== 'undefined' && localStorage.getItem('tiketa_theme') === 'dark'
+      ? 'dark'
+      : 'light',
+  toggleTheme: () =>
+    set((state: any) => {
+      const next = state.theme === 'dark' ? 'light' : 'dark';
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('tiketa_theme', next);
+        document.documentElement.classList.toggle('dark', next === 'dark');
+      }
+      return { theme: next };
+    }),
 
   toasts: [],
   addToast: (title, description, type = 'success') => {

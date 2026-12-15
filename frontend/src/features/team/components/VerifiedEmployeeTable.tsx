@@ -1,5 +1,5 @@
 import React from 'react';
-import { Building2, Plus, Trash2, Pencil, Search, RotateCcw } from 'lucide-react';
+import { Building2, Plus, Trash2, Pencil, RotateCcw } from 'lucide-react';
 import type { EmployeeProfile } from '../../../types';
 
 export interface VerifiedEmployeeTableProps {
@@ -17,6 +17,9 @@ export interface VerifiedEmployeeTableProps {
   onLocationFilterChange?: (val: string) => void;
   statusFilter?: 'ALL' | 'ACTIVE' | 'INACTIVE';
   onStatusFilterChange?: (val: 'ALL' | 'ACTIVE' | 'INACTIVE') => void;
+  missingEmailOnly?: boolean;
+  onMissingEmailOnlyChange?: (val: boolean) => void;
+  missingEmailCount?: number;
   companiesList?: string[];
   departmentsList?: string[];
   locationsList?: string[];
@@ -29,8 +32,6 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
   onOpenAddModal,
   onEditEmployee,
   onDeleteEmployee,
-  employeeSearch = '',
-  onSearchChange,
   companyFilter = 'ALL',
   onCompanyFilterChange,
   departmentFilter = 'ALL',
@@ -39,6 +40,9 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
   onLocationFilterChange,
   statusFilter = 'ALL',
   onStatusFilterChange,
+  missingEmailOnly = false,
+  onMissingEmailOnlyChange,
+  missingEmailCount = 0,
   companiesList = [],
   departmentsList = [],
   locationsList = [],
@@ -54,7 +58,7 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             Verified Company Employee Directory ({employees.length})
           </h2>
           <p className="text-xs text-zinc-500">
-            Authorized staff profiles recognized by the employee kiosk intake for automated company &amp; terminal binding.
+            Authorized staff profiles for automated kiosk binding
           </p>
         </div>
 
@@ -95,38 +99,43 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
               className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-400"
               aria-label="Filter by Location"
             >
-              <option value="ALL">All Terminal Hubs</option>
+              <option value="ALL">All Locations</option>
               {locationsList.map((l) => (
                 <option key={l} value={l}>{l}</option>
               ))}
             </select>
           )}
 
-          {onStatusFilterChange && (
-            <select
-              value={statusFilter}
-              onChange={(e) => onStatusFilterChange(e.target.value as any)}
-              className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-400"
-              aria-label="Filter by Status"
+              {onStatusFilterChange && (
+                <select
+                  value={statusFilter}
+                  onChange={(e) => onStatusFilterChange(e.target.value as any)}
+                  className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none
+                  focus:border-orange-400"
+                  aria-label="Filter by Status"
+                >
+                  <option value="ALL">All Status</option>
+                  <option value="ACTIVE">Active Only</option>
+                  <option value="INACTIVE">Inactive Only</option>
+                </select>
+              )}
+
+          {onMissingEmailOnlyChange && (
+            <button
+              type="button"
+              onClick={() => onMissingEmailOnlyChange(!missingEmailOnly)}
+              className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border transition-colors press-fx ${
+                missingEmailOnly
+                  ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                  : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+              }`}
+              aria-pressed={missingEmailOnly}
             >
-              <option value="ALL">All Status</option>
-              <option value="ACTIVE">Active Only</option>
-              <option value="INACTIVE">Inactive Only</option>
-            </select>
+              Missing Email Only ({missingEmailCount})
+            </button>
           )}
 
-          {onSearchChange && (
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={employeeSearch}
-                onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search name, ID..."
-                className="pl-8 pr-3 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-400 w-36 sm:w-44"
-              />
-            </div>
-          )}
+       
 
           {hasActiveFilters && onResetFilters && (
             <button
@@ -159,7 +168,7 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
               <th className="py-2.5 px-3">Full Name</th>
               <th className="py-2.5 px-3">Email</th>
               <th className="py-2.5 px-3">Company</th>
-              <th className="py-2.5 px-3">Assigned Terminal Hub</th>
+              <th className="py-2.5 px-3">Assigned Location</th>
               <th className="py-2.5 px-3">Department</th>
               <th className="py-2.5 px-3">Status</th>
               <th className="py-2.5 px-3 text-right">Actions</th>
@@ -200,7 +209,16 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
                       </span>
                     </td>
                     <td className="py-3 px-3 font-bold text-ink">{emp.full_name}</td>
-                    <td className="py-3 px-3 font-mono text-zinc-500">{emp.email}</td>
+                    <td className="py-3 px-3">
+                      {emp.email ? (
+                        <span className="font-mono text-zinc-500">{emp.email}</span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border
+                        border-amber-200">
+                          Missing email
+                        </span>
+                      )}
+                    </td>
                     <td className="py-3 px-3 text-zinc-700">{emp.company_name}</td>
                     <td className="py-3 px-3">
                       <span className="inline-flex items-center gap-1 text-zinc-600 font-medium">

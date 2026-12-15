@@ -283,7 +283,7 @@ describe('Employee Tickets Screen Bug Remediations', () => {
         RECENT_EMPLOYEE_TICKETS_KEY,
         JSON.stringify([persistedTicket])
       );
-      localStorage.setItem(EMPLOYEE_MATCH_TOKEN_KEY, 'match-token-persisted');
+      sessionStorage.setItem(EMPLOYEE_MATCH_TOKEN_KEY, 'match-token-persisted');
 
       // Server now has updated status: PROG (Technician claimed it)
       vi.spyOn(ticketsApi, 'trackTicket').mockResolvedValue({

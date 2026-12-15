@@ -1,18 +1,18 @@
-// @spec UI-SHELL-01: Role-Separated Application Flow (Employee Screen -> Staff Login -> Role-Isolated Workspace)
-// @spec BF-02: URL-Aware Employee and Staff Routing, Deep Links & Public Page Preservation
-// @spec FR-VERIF-02: Interactive Closure Verification Modal Mount
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
-import { ITOverviewDashboard } from './features/overview/ITOverviewDashboard';
-import { TicketListsView } from './features/tickets/TicketListsView';
-import { ITWorkbenchBoardView } from './features/workbench/ITWorkbenchBoardView';
-import { RepairNotesLibraryView } from './features/notes/RepairNotesLibraryView';
-import { JobLogSheetView } from './features/joblogs/JobLogSheetView';
-import { TerminalHubsView } from './features/terminals/TerminalHubsView';
-import { TeamWorkbenchView } from './features/workbench/TeamWorkbenchView';
-import { ExecutiveAnalyticsView } from './features/analytics/ExecutiveAnalyticsView';
-import { StandardizedReportsView } from './features/reports/StandardizedReportsView';
+
+const ITOverviewDashboard = lazy(() => import('./features/overview/ITOverviewDashboard').then(m => ({ default: m.ITOverviewDashboard })));
+const TicketListsView = lazy(() => import('./features/tickets/TicketListsView').then(m => ({ default: m.TicketListsView })));
+const ITWorkbenchBoardView = lazy(() => import('./features/workbench/ITWorkbenchBoardView').then(m => ({ default: m.ITWorkbenchBoardView })));
+const RepairNotesLibraryView = lazy(() => import('./features/notes/RepairNotesLibraryView').then(m => ({ default: m.RepairNotesLibraryView })));
+const JobLogSheetView = lazy(() => import('./features/joblogs/JobLogSheetView').then(m => ({ default: m.JobLogSheetView })));
+const TerminalHubsView = lazy(() => import('./features/terminals/TerminalHubsView').then(m => ({ default: m.TerminalHubsView })));
+const TeamWorkbenchView = lazy(() => import('./features/workbench/TeamWorkbenchView').then(m => ({ default: m.TeamWorkbenchView })));
+const StandardizedReportsView = lazy(() => import('./features/reports/StandardizedReportsView').then(m => ({ default: m.StandardizedReportsView })));
+const SharedCalendarView = lazy(() => import('./features/calendar/SharedCalendarView').then(m => ({ default: m.SharedCalendarView })));
+const AssetRegistryView = lazy(() => import('./features/assets/AssetRegistryView').then(m => ({ default: m.AssetRegistryView })));
+const CategoryCatalogView = lazy(() => import('./features/categories/CategoryCatalogView').then(m => ({ default: m.CategoryCatalogView })));
 import { EmployeeTicketScreen } from './features/kiosk/EmployeeTicketScreen';
 import { StaffLoginModal } from './features/auth/StaffLoginModal';
 import { LogoutConfirmationModal } from './features/auth/LogoutConfirmationModal';
@@ -23,23 +23,9 @@ import { ToastContainer } from './components/common/ToastContainer';
 import { useAppStore } from './store/useAppStore';
 import type { StaffRole, ActiveView } from './store/slices/uiSlice';
 import { resolvePathToView, viewToCanonicalPath, getDefaultHomeForRole } from './utils/routeUtils';
+import { ROLE_ALLOWED_VIEWS, getAllowedViewsForUser, hasPermission } from './utils/permissions';
 
-export const ROLE_ALLOWED_VIEWS: Record<StaffRole, ActiveView[]> = {
-  intern: ['overview', 'workbench', 'notes', 'joblogs'],
-  it: ['overview', 'tickets', 'workbench', 'notes', 'joblogs', 'terminals'],
-  supervisor: ['analytics', 'reports', 'team', 'joblogs', 'terminals'],
-  admin: [
-    'overview',
-    'tickets',
-    'workbench',
-    'notes',
-    'joblogs',
-    'terminals',
-    'analytics',
-    'reports',
-    'team',
-  ],
-};
+export { ROLE_ALLOWED_VIEWS };
 
 // getDefaultHomeForRole imported from routeUtils
 
@@ -47,7 +33,14 @@ export default function App() {
   const currentUser = useAppStore((state) => state.currentUser);
   const activeView = useAppStore((state) => state.activeView);
   const setActiveView = useAppStore((state) => state.setActiveView);
+  const theme = useAppStore((state) => state.theme);
   const verifyTicketCode = useAppStore((state) => state.verifyTicketCode);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+    }
+  }, [theme]);
   const isHydratingAuth = useAppStore((state) => state.isHydratingAuth);
   const fetchQueueApi = useAppStore((state) => state.fetchQueueApi);
   const hydrateAuthApi = useAppStore((state) => state.hydrateAuthApi);
@@ -71,7 +64,26 @@ export default function App() {
     hydrateKioskEmployeeTickets?.();
   }, [hydrateAuthApi, hydrateKioskEmployeeTickets]);
 
-  // BF-02: Handle browser back/forward and external URL navigation with strict RBAC guards
+  useEffect(() => {
+    const apiBase = import.meta.env.VITE_API_BASE_URL;
+    let healthUrl: string;
+    try {
+      if (apiBase) {
+        healthUrl = new URL('/health', apiBase).href;
+      } else {
+        healthUrl = '/health';
+      }
+    } catch {
+      healthUrl = '/health';
+    }
+
+    const keepAlive = setInterval(() => {
+      fetch(healthUrl, { mode: 'cors' }).catch(() => {});
+    }, 14000);
+
+    return () => clearInterval(keepAlive);
+  }, []);
+
   useEffect(() => {
     const onPopState = () => {
       const path = window.location.pathname;
@@ -96,7 +108,18 @@ export default function App() {
   }, [currentUser, setActiveView]);
 
   useEffect(() => {
-    if (!currentUser || currentUser.role === 'supervisor') return;
+    const handleSessionExpired = () => {
+      if (currentUser) {
+        useAppStore.getState().logoutToKiosk?.({ rememberProfile: false });
+      }
+    };
+    window.addEventListener('tiketa:session-expired', handleSessionExpired);
+    return () => window.removeEventListener('tiketa:session-expired', handleSessionExpired);
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (!hasPermission(currentUser, 'tickets:view') && !hasPermission(currentUser, 'workbench:access')) return;
     fetchQueueApi();
 
     const onFocus = () => {
@@ -118,7 +141,7 @@ export default function App() {
 
   if (isHydratingAuth) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-[#F4F6F9]">
+      <div className="flex h-screen w-full max-w-full items-center justify-center bg-[#F4F6F9]">
         <div className="flex flex-col items-center gap-3">
           <div className="w-16 h-16 flex items-center justify-center animate-pulse">
             <img src="/logo-mark.svg" alt="Tiketa" className="w-16 h-16 object-contain drop-shadow" />
@@ -136,7 +159,6 @@ export default function App() {
   const currentRoute = resolvePathToView(currentPathStr);
   const isPublicPage = currentRoute === 'public';
 
-  // BF-02: If unauthenticated, on public /report or /kiosk page, or verification link override is active, render Employee Helpdesk
   if (!currentUser || verifyTicketCode || isPublicPage) {
     return (
       <>
@@ -148,40 +170,49 @@ export default function App() {
     );
   }
 
-  // Enforce strict 4-tier role isolation so unauthorized views redirect cleanly to default home
   const userRole: StaffRole = currentUser.role ?? 'it';
-  const allowedViews = ROLE_ALLOWED_VIEWS[userRole] ?? ['overview'];
+  const allowedViews = getAllowedViewsForUser(currentUser);
   const resolvedView: ActiveView = allowedViews.includes(activeView)
     ? activeView
-    : getDefaultHomeForRole(userRole);
+    : (allowedViews[0] ?? getDefaultHomeForRole(userRole));
 
-  // Authenticated Staff Workspace: Nexora Categorized Dark Sidebar + Role-Isolated Screens
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F4F6F9] text-ink font-sans">
+    <div className="flex h-[100dvh] w-full max-w-full overflow-hidden bg-canvas text-ink font-sans transition-colors duration-200">
       <Sidebar />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <TopHeader />
 
-        <main className="flex-1 overflow-y-auto px-6 py-5">
-          <div className="max-w-[1440px] mx-auto">
-            {resolvedView === 'overview' && <ITOverviewDashboard />}
-            {resolvedView === 'tickets' && <TicketListsView />}
-            {resolvedView === 'workbench' && <ITWorkbenchBoardView />}
-            {resolvedView === 'notes' && <RepairNotesLibraryView />}
-            {resolvedView === 'joblogs' && <JobLogSheetView />}
-            {resolvedView === 'terminals' && <TerminalHubsView />}
-            {resolvedView === 'analytics' && <ExecutiveAnalyticsView />}
-            {resolvedView === 'reports' && <StandardizedReportsView />}
-            {resolvedView === 'team' && <TeamWorkbenchView />}
+        <main className="flex-1 overflow-y-auto px-3 sm:px-5 py-3.5 sm:py-4 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:pb-6">
+          <div className="max-w-[1600px] mx-auto">
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center min-h-[350px]">
+                  <div className="w-6 h-6 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
+                </div>
+              }
+            >
+              {resolvedView === 'overview' && <ITOverviewDashboard />}
+              {resolvedView === 'tickets' && <TicketListsView />}
+              {resolvedView === 'workbench' && <ITWorkbenchBoardView />}
+              {resolvedView === 'calendar' && <SharedCalendarView />}
+              {resolvedView === 'assets' && <AssetRegistryView />}
+              {resolvedView === 'notes' && <RepairNotesLibraryView />}
+              {resolvedView === 'joblogs' && <JobLogSheetView />}
+              {resolvedView === 'terminals' && <TerminalHubsView />}
+              {(resolvedView === 'analytics' || resolvedView === 'reports') && (
+                <StandardizedReportsView />
+              )}
+              {resolvedView === 'team' && <TeamWorkbenchView />}
+              {resolvedView === 'categories' && <CategoryCatalogView />}
+            </Suspense>
           </div>
         </main>
       </div>
 
-      {/* Global Slide-Out 15-Column Job Log & Live Chat Drawer */}
       <JobLogDrawer />
 
-      {/* Global Walk-In & Viber Quick Intake Modal */}
+      {/* Global Walk-In & Viber Quck Intake Modal */}
       <QuickIntakeModal />
 
       {/* Interactive Ticket Verification & Closure Confirmation Modal */}

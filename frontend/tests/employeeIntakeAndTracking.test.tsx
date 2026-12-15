@@ -2,6 +2,8 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { KioskTrackLookupTab } from '../src/features/kiosk/components/KioskTrackLookupTab';
 import { EmployeeTicketScreen } from '../src/features/kiosk/EmployeeTicketScreen';
+import { TicketSubmissionReceipt } from '../src/features/kiosk/components/TicketSubmissionReceipt';
+import { EmployeeTicketsPanel } from '../src/features/kiosk/components/EmployeeTicketsPanel';
 import { useAppStore } from '../src/store/useAppStore';
 import { ticketsApi, directoryApi, type EmployeeMatchOut } from '../src/api/client';
 import { mapStaffTicket } from '../src/utils/mapStaffTicket';
@@ -332,6 +334,98 @@ describe('Employee Intake & Public Tracking Experience', () => {
         expect(callArgs.description.length).toBeGreaterThanOrEqual(10);
         expect(callArgs.description).toContain('Jam');
       });
+    });
+  });
+
+  describe('Kiosk receipt & My Tickets date/time presentation', () => {
+    it('TicketSubmissionReceipt displays Manila date and time submitted', () => {
+      render(
+        <TicketSubmissionReceipt
+          ticket={{
+            id: 't-rcpt-1',
+            ticketCode: 'T-2612-0005',
+            company: 'Five Star Bus',
+            companyCode: 'FS',
+            location: 'Pasay',
+            locationCode: 'PSY',
+            department: 'Cash Management',
+            departmentCode: 'CASH',
+            requestor: 'Maria Santos',
+            task: 'NET-CFG-OUT',
+            taskCode: 'NET-CFG',
+            description: 'No internet',
+            mode: 'SITE',
+            month: 'December 2026',
+            dateStarted: '2026-12-11',
+            timeStarted: '09:35:00',
+            status: 'OPEN',
+            priority: 'High',
+            createdAt: '2026-12-11T01:35:00Z',
+          }}
+          onReset={vi.fn()}
+          onViewTickets={vi.fn()}
+        />
+      );
+
+      expect(screen.getByText(/Date & Time Submitted:/i)).toBeTruthy();
+      expect(screen.getByText('Dec 11, 2026 • 09:35 AM')).toBeTruthy();
+    });
+
+    it('EmployeeTicketsPanel separates tickets by Manila creation date and displays creation time (AM/PM)', () => {
+      const base = {
+        company: 'Five Star Bus',
+        companyCode: 'FS',
+        location: 'Pasay',
+        locationCode: 'PSY',
+        department: 'Operations',
+        departmentCode: 'OPS',
+        requestor: 'Maria Santos',
+        employeeId: '1042',
+        task: 'Printer Troubleshoot',
+        taskCode: 'PRN-TS' as const,
+        description: 'Paper jam',
+        mode: 'SITE' as const,
+        month: 'December 2026',
+        status: 'OPEN' as const,
+        priority: 'Medium' as const,
+      };
+      render(
+        <EmployeeTicketsPanel
+          tickets={[
+            {
+              ...base,
+              id: 't-dec09',
+              ticketCode: 'T-2612-0001',
+              dateStarted: '2026-12-09',
+              timeStarted: '14:15:00',
+              createdAt: '2026-12-09T06:15:00Z',
+            },
+            {
+              ...base,
+              id: 't-dec10',
+              ticketCode: 'T-2612-0002',
+              dateStarted: '2026-12-10',
+              timeStarted: '08:45:00',
+              createdAt: '2026-12-10T00:45:00Z',
+            },
+          ]}
+          currentEmployeeId="1042"
+          onSelectTicket={vi.fn()}
+          onCopyLink={vi.fn()}
+          copiedId={null}
+        />
+      );
+
+      const dec10Heading = screen.getByRole('heading', { name: /Tickets created on Dec 10, 2026/i });
+      const dec09Heading = screen.getByRole('heading', { name: /Tickets created on Dec 09, 2026/i });
+      expect(dec10Heading).toBeTruthy();
+      expect(dec09Heading).toBeTruthy();
+      // Dec 10 group renders before Dec 09 (newest date first)
+      expect(
+        dec10Heading.compareDocumentPosition(dec09Heading) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(screen.getByText('08:45 AM')).toBeTruthy();
+      expect(screen.getByText('02:15 PM')).toBeTruthy();
     });
   });
 });

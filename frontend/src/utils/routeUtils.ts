@@ -42,12 +42,15 @@ export function resolvePathToView(pathname: string): AppRoute {
     'overview',
     'tickets',
     'workbench',
+    'calendar',
+    'assets',
     'notes',
     'joblogs',
     'terminals',
     'analytics',
     'reports',
     'team',
+    'categories',
   ];
 
   if (staffViews.includes(clean as ActiveView)) {

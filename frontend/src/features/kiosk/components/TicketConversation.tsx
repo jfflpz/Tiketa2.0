@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Send, MessageSquare, AlertCircle, Loader2 } from 'lucide-react';
 import type { Ticket, TicketChatMessage } from '../../../types/ticket';
 import { ticketsApi, extractApiErrorMessage } from '../../../api/client';
@@ -17,14 +17,23 @@ const QUICK_REPLIES = [
 
 export const TicketConversation: React.FC<TicketConversationProps> = ({ ticket }) => {
   const addToast = useAppStore((state) => state.addToast);
+  const currentUser = useAppStore((state) => state.currentUser);
+  const employeeMatchToken = useAppStore((state) => state.employeeMatchToken);
+  const verifyToken = useAppStore((state) => state.verifyToken);
+
+  // Closure-scoped JWTs are prohibited by the backend from accessing conversation endpoints
+  const isClosureOnly = Boolean(verifyToken && !currentUser && !employeeMatchToken);
+
   const [chatInput, setChatInput] = useState('');
   const [comments, setComments] = useState<TicketChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [quickReplyPulse, setQuickReplyPulse] = useState(false);
+  const composerInputRef = useRef<HTMLInputElement | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
 
   const loadComments = useCallback(async () => {
-    if (!ticket.id || ticket.id.startsWith('t-') || ticket.id.startsWith('tracked-')) {
+    if (isClosureOnly || !ticket.id || ticket.id.startsWith('t-') || ticket.id.startsWith('tracked-')) {
       setComments((ticket.messages || []).filter((m) => !m.isInternal));
       return;
     }
@@ -53,11 +62,15 @@ export const TicketConversation: React.FC<TicketConversationProps> = ({ ticket }
   }, [ticket.id, ticket.messages]);
 
   useEffect(() => {
+    if (isClosureOnly) {
+      setComments((ticket.messages || []).filter((m) => !m.isInternal));
+      return;
+    }
     setIsLoading(true);
     loadComments().finally(() => setIsLoading(false));
     const interval = setInterval(loadComments, 5000);
     return () => clearInterval(interval);
-  }, [loadComments]);
+  }, [loadComments, isClosureOnly, ticket.messages]);
 
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
@@ -101,6 +114,9 @@ export const TicketConversation: React.FC<TicketConversationProps> = ({ ticket }
 
   const handleQuickReply = (text: string) => {
     sendMessage(text);
+    composerInputRef.current?.focus();
+    setQuickReplyPulse(true);
+    window.setTimeout(() => setQuickReplyPulse(false), 450);
   };
 
   return (
@@ -181,6 +197,7 @@ export const TicketConversation: React.FC<TicketConversationProps> = ({ ticket }
       {/* Chat Composer */}
       <form onSubmit={handleSend} className="p-3 bg-canvas border-t border-line flex items-center gap-2">
         <input
+          ref={composerInputRef}
           type="text"
           value={chatInput}
           onChange={(e) => {
@@ -189,7 +206,11 @@ export const TicketConversation: React.FC<TicketConversationProps> = ({ ticket }
           }}
           disabled={isSending}
           placeholder="Reply to IT specialist..."
-          className="flex-1 px-3.5 py-2 bg-surface border border-line rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-zinc-500"
+          className={`flex-1 px-3.5 py-2 bg-surface border rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none transition-all duration-150 ${
+            quickReplyPulse
+              ? 'border-orange-500 ring-2 ring-orange-400/60'
+              : 'border-line focus:border-zinc-500'
+          }`}
         />
         <button
           type="submit"

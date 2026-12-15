@@ -3,6 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     Date,
@@ -16,7 +17,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
@@ -34,10 +37,29 @@ class LocationDepartment(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
-class TaskCategory(Base):
+class TaskCategory(Base, TimestampMixin):
     __tablename__ = "task_categories"
+    __table_args__ = (
+        CheckConstraint(
+            "default_risk IS NULL OR default_risk IN ('Low', 'Medium', 'High', 'Critical')",
+            name="ck_task_categories_default_risk",
+        ),
+        CheckConstraint(
+            "parent_code IS NULL OR parent_code <> code",
+            name="ck_task_categories_not_self_parent",
+        ),
+        Index("ix_task_categories_parent_code", "parent_code"),
+    )
+
     code: Mapped[str] = mapped_column(String(50), primary_key=True)
     name: Mapped[str] = mapped_column(String(100), unique=True)
+    parent_code: Mapped[str | None] = mapped_column(
+        ForeignKey("task_categories.code", ondelete="RESTRICT"), nullable=True
+    )
+    default_risk: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
 
 
 class TicketCounter(Base):
@@ -75,6 +97,18 @@ class Ticket(Base, TimestampMixin):
             "status NOT IN ('RESL','CLSD') OR (resolved_at IS NOT NULL AND duration IS NOT NULL AND mode IS NOT NULL AND date_finished IS NOT NULL)",
             name="ck_tickets_resolved",
         ),
+        CheckConstraint(
+            "service_cost IS NULL OR service_cost >= 0",
+            name="ck_tickets_service_cost",
+        ),
+        CheckConstraint(
+            "resolved_risk IS NULL OR resolved_risk IN ('Low', 'Medium', 'High', 'Critical')",
+            name="ck_tickets_resolved_risk",
+        ),
+        CheckConstraint(
+            "risk_source IS NULL OR risk_source IN ('explicit', 'inherited', 'missing', 'override')",
+            name="ck_tickets_risk_source",
+        ),
         ForeignKeyConstraint(
             ["location_id", "department_id"],
             ["location_departments.location_id", "location_departments.department_id"],
@@ -82,10 +116,26 @@ class Ticket(Base, TimestampMixin):
         Index("ix_tickets_status_created", "status", "created_at"),
         Index("ix_tickets_date_scope", "date_started", "company_id", "location_id"),
         Index("ix_tickets_task_finished", "task_code", "date_finished"),
+        Index("ix_tickets_requester_id", "requester_id"),
+        Index("ix_tickets_asset_id", "asset_id"),
+        Index("ix_tickets_resolved_risk", "resolved_risk"),
+        Index(
+            "ix_tickets_auto_close_pending",
+            "auto_close_at",
+            postgresql_where=text("status = 'RESL' AND auto_close_at IS NOT NULL"),
+        ),
+        Index("ix_tickets_scheduled_date", "scheduled_date"),
     )
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     ticket_code: Mapped[str] = mapped_column(String(30), unique=True)
     employee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("employees.id"))
+    requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requesters.id"), nullable=True
+    )
+    reporter_employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id"), nullable=True
+    )
+    reporter_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     creator_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id"))
     location_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("locations.id"))
@@ -113,7 +163,51 @@ class Ticket(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
     user_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     historical_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    is_paused: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    paused_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    repair_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    active_labor_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    elapsed_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    auto_close_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    closure_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    confirmed_by_employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+    confirmed_by_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    confirmed_via_delegation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "ticket_delegations.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="tickets_confirmed_via_delegation_id_fkey",
+        ),
+        nullable=True,
+    )
+    asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("assets.id", ondelete="SET NULL"), nullable=True
+    )
+    service_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    resolved_risk: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    risk_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    risk_overridden_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    risk_overridden_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class TicketTechnician(Base):
@@ -181,3 +275,224 @@ class MaintenancePlan(Base, TimestampMixin):
     month_start: Mapped[date] = mapped_column(Date)
     due_date: Mapped[date] = mapped_column(Date)
     expected_services: Mapped[int] = mapped_column(Integer)
+
+
+class TicketEvent(Base):
+    __tablename__ = "ticket_events"
+    __table_args__ = (
+        Index("ix_ticket_events_ticket_created", "ticket_id", "created_at", "id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    actor_role: Mapped[str] = mapped_column(String(30), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    changes: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+        default=dict,
+        server_default="{}",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class TicketWorkInterval(Base):
+    __tablename__ = "ticket_work_intervals"
+    __table_args__ = (
+        Index("ix_ticket_work_intervals_ticket", "ticket_id", "started_at"),
+        Index(
+            "uq_ticket_open_interval",
+            "ticket_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    technician_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    pause_reason: Mapped[str | None] = mapped_column(String(250), nullable=True)
+
+
+class RescheduleRequest(Base):
+    __tablename__ = "reschedule_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'cancelled')",
+            name="ck_reschedule_requests_status",
+        ),
+        Index("ix_reschedule_requests_status_created", "status", "created_at"),
+        Index(
+            "uq_reschedule_pending_ticket",
+            "ticket_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    requester_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    assignee_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    original_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    proposed_date: Mapped[date] = mapped_column(Date, nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    decision_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    decision_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    decision_note: Mapped[str | None] = mapped_column(String(250), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class TicketDelegation(Base):
+    __tablename__ = "ticket_delegations"
+    __table_args__ = (
+        CheckConstraint(
+            "can_track = true OR can_confirm = true",
+            name="ck_ticket_delegations_permission",
+        ),
+        Index(
+            "ix_ticket_delegations_ticket_delegate",
+            "ticket_id",
+            "delegate_employee_id",
+        ),
+        Index(
+            "ix_ticket_delegations_delegate",
+            "delegate_employee_id",
+            "revoked_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    ticket_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requesters.id", ondelete="SET NULL"), nullable=True
+    )
+    delegate_employee_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    )
+    can_track: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    can_confirm: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    granted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    granted_by_employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class TaskCategoryEvent(Base):
+    __tablename__ = "task_category_events"
+    __table_args__ = (
+        Index(
+            "ix_task_category_events_code_created",
+            "category_code",
+            "created_at",
+            "id",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    category_code: Mapped[str] = mapped_column(
+        ForeignKey("task_categories.code", ondelete="CASCADE"), nullable=False
+    )
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    actor_role: Mapped[str] = mapped_column(String(30), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    changes: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+        default=dict,
+        server_default="{}",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class TechnicianSchedule(Base, TimestampMixin):
+    __tablename__ = "technician_schedules"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('scheduled', 'completed', 'cancelled')",
+            name="ck_technician_schedules_status",
+        ),
+        Index("ix_technician_schedules_date_status", "scheduled_date", "status"),
+        Index("ix_technician_schedules_tech_date", "technician_id", "scheduled_date"),
+        Index("ix_technician_schedules_ticket_id", "ticket_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    technician_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("locations.id", ondelete="CASCADE"), nullable=False
+    )
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tickets.id", ondelete="SET NULL"), nullable=True
+    )
+    scheduled_date: Mapped[date] = mapped_column(Date, nullable=False)
+    visit_type: Mapped[str] = mapped_column(
+        String(40),
+        nullable=False,
+        default="Branch Visit",
+        server_default="Branch Visit",
+    )
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="scheduled", server_default="scheduled"
+    )
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )

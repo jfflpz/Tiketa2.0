@@ -117,6 +117,7 @@ export interface Ticket {
   workedBy?: string; // 15. Worked by (Technician name)
   workedById?: string; // Assigned tech UUID
   assigned_tech_id?: string; // Backend direct assignee UUID
+  collaborator_ids?: string[];
 
   // Additional metadata, Closure Verification, Two-Way Chat & Editable Checklist
   priority: 'Low' | 'Medium' | 'High' | 'Critical';
@@ -127,9 +128,35 @@ export interface Ticket {
   resolutionNotes?: string;
   closureTokenHash?: string;
   closureUrl?: string; // Viber / direct verification link returned by backend
+  closureDeadlineAt?: string;
+  closureReason?: string;
+  autoClosedAt?: string;
+  confirmedBy?: string;
+  confirmedByEmployeeId?: string | null;
+  confirmedViaDelegationId?: string | null;
   userConfirmedAt?: string;
   validationRequested?: boolean;
   validationRequestedAt?: string;
+  isPaused?: boolean;
+  pausedAt?: string;
+  claimedAt?: string;
+  closedAt?: string;
+  repairStartedAt?: string;
+  activeLaborSeconds?: number;
+  currentIntervalStartedAt?: string;
+  activeMinutes?: number;
+  elapsedMinutes?: number;
+  scheduledDate?: string | null;
+  assetId?: string | null;
+  serviceCost?: number | null;
+  parentCategoryCode?: string | null;
+  resolvedRisk?: 'Low' | 'Medium' | 'High' | 'Critical' | null;
+  riskSource?: 'explicit' | 'inherited' | 'missing' | 'override' | null;
+  riskOverriddenById?: string | null;
+  riskOverriddenAt?: string | null;
+  requesterId?: string | null;
+  reporterEmployeeId?: string | null;
+  reporterName?: string | null;
   createdAt: string;
   messages?: TicketChatMessage[];
   checklist?: ChecklistStep[];

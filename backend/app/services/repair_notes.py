@@ -34,6 +34,10 @@ def now():
 
 
 def check_guide_edit_permission(user: User, note: RepairNote):
+    from app.core.permissions import user_has_permission
+
+    if not user_has_permission(user, "notes:edit"):
+        return False
     if user.role == "admin":
         return True
     return note.author_id == user.id
@@ -211,6 +215,11 @@ async def get_repair_note(db, note_id: uuid.UUID, user: User) -> RepairNoteOut:
 async def create_repair_note(
     db, payload: RepairNoteCreate, user: User
 ) -> RepairNoteOut:
+    from app.core.permissions import user_has_permission
+
+    if not user_has_permission(user, "notes:edit"):
+        raise HTTPException(403, "You do not have permission to create repair guides")
+
     category = await db.get(TaskCategory, payload.task_code)
     if not category:
         raise HTTPException(422, f"Invalid task_code '{payload.task_code}'")

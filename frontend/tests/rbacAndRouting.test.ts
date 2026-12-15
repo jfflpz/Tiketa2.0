@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { resolvePathToView, viewToCanonicalPath } from '../src/utils/routeUtils';
 import { ROLE_ALLOWED_VIEWS } from '../src/App';
+import { getAllowedViewsForUser, getEffectivePermissions, hasPermission } from '../src/utils/permissions';
 import type { ActiveView } from '../src/store/slices/uiSlice';
 
 describe('Route Utils & Canonical Paths', () => {
@@ -21,6 +22,7 @@ describe('Route Utils & Canonical Paths', () => {
       'overview',
       'tickets',
       'workbench',
+      'calendar',
       'notes',
       'joblogs',
       'terminals',
@@ -44,9 +46,9 @@ describe('Route Utils & Canonical Paths', () => {
 });
 
 describe('Role-Based Access Control (RBAC) Matrix', () => {
-  it('intern has access ONLY to overview, workbench, notes, joblogs', () => {
+  it('intern has access ONLY to overview, workbench, calendar, assets, notes, joblogs', () => {
     const allowed = ROLE_ALLOWED_VIEWS.intern;
-    expect(allowed).toEqual(['overview', 'workbench', 'notes', 'joblogs']);
+    expect(allowed).toEqual(['overview', 'workbench', 'calendar', 'assets', 'notes', 'joblogs']);
     expect(allowed).not.toContain('tickets');
     expect(allowed).not.toContain('terminals');
     expect(allowed).not.toContain('analytics');
@@ -56,7 +58,7 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
 
   it('it role has access to operational fleet views', () => {
     const allowed = ROLE_ALLOWED_VIEWS.it;
-    expect(allowed).toEqual(['overview', 'tickets', 'workbench', 'notes', 'joblogs', 'terminals']);
+    expect(allowed).toEqual(['overview', 'tickets', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'terminals']);
     expect(allowed).toContain('tickets');
     expect(allowed).toContain('terminals');
     expect(allowed).not.toContain('analytics');
@@ -64,28 +66,60 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     expect(allowed).not.toContain('team');
   });
 
-  it('supervisor role has access to analytics and governance views with zero queue operational views', () => {
+  it('supervisor role has full admin parity across all 12 views', () => {
     const allowed = ROLE_ALLOWED_VIEWS.supervisor;
-    expect(allowed).toEqual(['analytics', 'reports', 'team', 'joblogs', 'terminals']);
-    expect(allowed).not.toContain('overview');
-    expect(allowed).not.toContain('tickets');
-    expect(allowed).not.toContain('workbench');
-    expect(allowed).toContain('terminals');
-  });
-
-  it('admin role has full access to all 9 views without omission', () => {
-    const allowed = ROLE_ALLOWED_VIEWS.admin;
-    expect(allowed).toHaveLength(9);
+    expect(allowed).toHaveLength(12);
     expect(allowed).toEqual([
       'overview',
       'tickets',
       'workbench',
+      'calendar',
+      'assets',
       'notes',
       'joblogs',
       'terminals',
       'analytics',
       'reports',
       'team',
+      'categories',
     ]);
+  });
+
+  it('admin role has full access to all 12 views without omission', () => {
+    const allowed = ROLE_ALLOWED_VIEWS.admin;
+    expect(allowed).toHaveLength(12);
+    expect(allowed).toEqual([
+      'overview',
+      'tickets',
+      'workbench',
+      'calendar',
+      'assets',
+      'notes',
+      'joblogs',
+      'terminals',
+      'analytics',
+      'reports',
+      'team',
+      'categories',
+    ]);
+  });
+
+  it('derives views and actions from effectivePermissions independently of staff title (F-B1)', () => {
+    const partTimer = {
+      role: 'it' as const,
+      title: 'IT Part-Timer',
+      effectivePermissions: ['workbench:access', 'notes:view'],
+    };
+    expect(getEffectivePermissions(partTimer)).toEqual(['workbench:access', 'notes:view']);
+    expect(hasPermission(partTimer, 'tickets:claim')).toBe(false);
+    expect(getAllowedViewsForUser(partTimer)).toEqual(['calendar', 'assets', 'overview', 'workbench', 'joblogs', 'notes']);
+
+    const promotedIntern = {
+      role: 'intern' as const,
+      title: 'Senior IT Analyst',
+      effectivePermissions: ['workbench:access', 'notes:view', 'tickets:view', 'tickets:claim'],
+    };
+    expect(hasPermission(promotedIntern, 'tickets:claim')).toBe(true);
+    expect(getAllowedViewsForUser(promotedIntern)).toContain('tickets');
   });
 });

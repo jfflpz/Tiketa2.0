@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Fingerprint, X, AlertCircle, Loader2, Building2, Briefcase } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
 import type { EmployeeCreateInput } from '../../../api/client';
@@ -94,8 +95,8 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
       return;
     }
 
-    if (!cleanEmail) {
-      setFormError('Email address is required.');
+    if (cleanEmail && !cleanEmail.includes('@')) {
+      setFormError('Please enter a valid email address or leave blank.');
       return;
     }
 
@@ -109,7 +110,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
       const success = await onSubmit({
         employee_id: cleanEmpId,
         full_name: cleanName,
-        email: cleanEmail,
+        email: cleanEmail || null,
         company_id: companyId,
         location_id: locationId,
         department_id: deptId,
@@ -131,7 +132,10 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
     }
   };
 
-  return (
+  if (!isOpen) return null;
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fade-in">
       <div className="fixed inset-0" onClick={isSubmitting ? undefined : onClose} aria-hidden="true" />
       <div className="relative z-10 w-full max-w-md bg-white border border-[#ECEEF2] rounded-3xl shadow-2xl overflow-hidden p-6 space-y-4 max-h-[90vh] overflow-y-auto">
@@ -212,18 +216,18 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
             />
           </div>
 
-          {/* Email Address */}
+          {/* Email Address (Optional for imported / unverified staff) */}
           <div>
             <label className="font-semibold text-zinc-700 block mb-1">
-              Email Address <span className="text-rose-500">*</span>
+              Email Address <span className="text-zinc-400 font-normal">(Optional)</span>
             </label>
             <input
               type="email"
-              required
-              placeholder="e.bautista@fivestarbus.com"
+              placeholder="e.bautista@fivestarbus.com (leave blank if missing)"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
+              className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+              focus:border-orange-500"
             />
           </div>
 
@@ -249,7 +253,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
           {/* Location & Department */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="font-semibold text-zinc-700 block mb-1">Terminal Hub</label>
+              <label className="font-semibold text-zinc-700 block mb-1">Location</label>
               <select
                 value={locationId}
                 onChange={(e) => setLocationId(e.target.value)}
@@ -303,6 +307,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

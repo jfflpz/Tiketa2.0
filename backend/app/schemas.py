@@ -16,7 +16,8 @@ class Login(Input):
 
 
 StaffRole = Literal["intern", "it", "admin", "supervisor"]
-RequestableRole = Literal["intern", "it"]
+RequestableRole = Literal["intern", "it", "supervisor", "admin"]
+AvailabilityStatus = Literal["available", "busy", "on_leave", "off_duty"]
 
 
 class UserCreate(Input):
@@ -31,13 +32,40 @@ class UserUpdate(Input):
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
     email: EmailStr | None = Field(default=None, max_length=150)
     role: StaffRole | None = None
+    staff_title: str | None = Field(default=None, min_length=2, max_length=80)
     location_id: UUID | None = None
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=12, max_length=128)
+    custom_permissions: list[str] | None = Field(default=None)
 
 
 class AdminResetPasswordRequest(Input):
     admin_current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=12, max_length=128)
+    confirm_password: str = Field(min_length=12, max_length=128)
+
+
+class ChangePasswordRequest(Input):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+    confirm_password: str = Field(min_length=12, max_length=128)
+
+
+class EmailChangeRequest(Input):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_email: EmailStr = Field(max_length=150)
+
+
+class EmailChangeConfirm(Input):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class PasswordRecoveryRequest(Input):
+    identifier: str = Field(min_length=1, max_length=150)
+
+
+class PasswordRecoveryConfirm(Input):
+    token: str = Field(min_length=16, max_length=256)
     new_password: str = Field(min_length=12, max_length=128)
     confirm_password: str = Field(min_length=12, max_length=128)
 
@@ -53,11 +81,48 @@ class UserOut(BaseModel):
     email: str
     full_name: str
     role: StaffRole
+    staff_title: str | None = None
     is_active: bool
     closed_repairs: int = 0
     active_bench: int = 0
     avatar_url: str | None = None
     avatar_updated_at: datetime | None = None
+    custom_permissions: list[str] = Field(default_factory=list)
+    effective_permissions: list[str] = Field(default_factory=list)
+    availability_status: AvailabilityStatus = "available"
+    availability_note: str | None = None
+    availability_updated_at: datetime | None = None
+    availability_updated_by_id: UUID | None = None
+    availability_updated_by_name: str | None = None
+    avatar_url: str | None = None
+
+    @model_validator(mode="after")
+    def fill_default_staff_title(self):
+        if not self.staff_title:
+            from app.core.permissions import DEFAULT_STAFF_TITLES
+
+            self.staff_title = DEFAULT_STAFF_TITLES.get(self.role, "IT Staff")
+        return self
+
+
+class AvailabilityUpdate(Input):
+    availability_status: AvailabilityStatus
+    availability_note: str | None = Field(default=None, max_length=250)
+    expected_updated_at: datetime | None = None
+
+
+class StaffAvailabilityOut(BaseModel):
+    id: UUID
+    full_name: str
+    role: StaffRole
+    staff_title: str | None = None
+    location_id: UUID | None = None
+    availability_status: AvailabilityStatus = "available"
+    availability_note: str | None = None
+    availability_updated_at: datetime | None = None
+    availability_updated_by_id: UUID | None = None
+    availability_updated_by_name: str | None = None
+    avatar_url: str | None = None
 
 
 class TokenOut(BaseModel):
@@ -69,7 +134,7 @@ class TokenOut(BaseModel):
 class EmployeeInput(Input):
     employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
     full_name: str = Field(min_length=2, max_length=150)
-    email: EmailStr = Field(max_length=150)
+    email: EmailStr | None = Field(default=None, max_length=150)
     company_id: UUID
     location_id: UUID
     department_id: UUID
@@ -77,7 +142,11 @@ class EmployeeInput(Input):
 
 
 class EmployeeMatchInput(Input):
-    employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
+    employee_id: str = Field(
+        min_length=1,
+        max_length=50,
+        pattern=r"^([0-9]{1,50}|[Nn][Ee]-[0-9]{4,})$",
+    )
     email: EmailStr = Field(max_length=150)
 
 
@@ -91,6 +160,17 @@ class EmployeeScopeOut(BaseModel):
 class EmployeeMatchOut(BaseModel):
     matched: bool = True
     match_token: str
+    employee: EmployeeScopeOut
+
+
+class CoworkerPreviewInput(Input):
+    employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
+    match_token: str = Field(min_length=10, max_length=2048)
+
+
+class CoworkerPreviewOut(BaseModel):
+    found: bool = True
+    employee_id: str
     employee: EmployeeScopeOut
 
 
@@ -139,26 +219,41 @@ class TicketInput(Input):
     employee_id: str | None = Field(
         default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
     )
+    requester_id: UUID | None = None
+    actual_requester_employee_id: str | None = Field(
+        default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
+    )
     match_token: str | None = Field(default=None, max_length=1000)
     task_code: str = Field(min_length=1, max_length=50)
+    subcategory_code: str | None = Field(default=None, max_length=50)
     reported_issue_code: str | None = Field(default=None, max_length=50)
     description: str = Field(min_length=10, max_length=20000)
     observation_id: UUID | None = Field(default=None)
+    asset_id: UUID | None = Field(default=None)
 
 
 class QuickIntakeInput(TicketInput):
     mode: Literal["REM", "SITE"] | None = None
+    reporter_employee_id: str | None = Field(
+        default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
+    )
 
 
 class ServiceRecordUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     task_code: str | None = Field(default=None, max_length=50)
+    subcategory_code: str | None = Field(default=None, max_length=50)
+    resolved_risk: Literal["Low", "Medium", "High", "Critical"] | None = None
     diagnosis: str | None = Field(default=None, max_length=20000)
     resolution_notes: str | None = Field(default=None, max_length=20000)
     company_id: UUID | None = Field(default=None)
     location_id: UUID | None = Field(default=None)
     department_id: UUID | None = Field(default=None)
     requester_name: str | None = Field(default=None, max_length=150)
+    asset_id: UUID | None = Field(default=None)
+    service_cost: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
 
     @model_validator(mode="after")
     def check_at_least_one_field_present(self):
@@ -167,7 +262,13 @@ class ServiceRecordUpdate(BaseModel):
         if "task_code" in self.model_fields_set:
             if self.task_code is None or not self.task_code.strip():
                 raise ValueError("task_code cannot be null or empty")
-            self.task_code = self.task_code.strip()
+            self.task_code = self.task_code.strip().upper()
+        if (
+            "subcategory_code" in self.model_fields_set
+            and self.subcategory_code is not None
+        ):
+            cleaned_sub = self.subcategory_code.strip().upper()
+            self.subcategory_code = cleaned_sub if cleaned_sub else None
         if "diagnosis" in self.model_fields_set:
             if self.diagnosis is not None:
                 cleaned = self.diagnosis.strip()
@@ -199,6 +300,7 @@ class StatusInput(Input):
     status: Literal["PROG", "RESL", "CLSD"]
     mode: Literal["REM", "SITE"] | None = None
     task_code: str | None = None
+    subcategory_code: str | None = None
 
 
 class ClosureInput(Input):
@@ -245,6 +347,9 @@ class TicketOut(PublicTicket):
     id: UUID
     employee_id: UUID | None
     employee_id_number: str | None = None
+    requester_id: UUID | None = None
+    reporter_employee_id: UUID | None = None
+    reporter_name: str | None = None
     creator_id: UUID | None
     company_id: UUID
     location_id: UUID
@@ -266,10 +371,40 @@ class TicketOut(PublicTicket):
     duration: Decimal | None
     assigned_tech_id: UUID | None
     technician_name: str | None = None
+    collaborator_ids: list[UUID] = []
     updated_at: datetime
     user_confirmed_at: datetime | None
     transit_lag_days: float | None
     closure_url: str | None = None
+    is_paused: bool = False
+    paused_at: datetime | None = None
+    active_labor_minutes: float | None = None
+    elapsed_minutes: float | None = None
+    auto_close_at: datetime | None = None
+    closure_reason: str | None = None
+    scheduled_date: date | None = None
+    confirmed_by_employee_id: UUID | None = None
+    confirmed_by_name: str | None = None
+    confirmed_via_delegation_id: UUID | None = None
+    asset_id: UUID | None = None
+    service_cost: Decimal | None = None
+    parent_category_code: str | None = None
+    resolved_risk: Literal["Low", "Medium", "High", "Critical"] | None = None
+    risk_source: Literal["explicit", "inherited", "missing", "override"] | None = None
+    risk_overridden_by_id: UUID | None = None
+    risk_overridden_at: datetime | None = None
+    claimed_at: datetime | None = None
+    closed_at: datetime | None = None
+    repair_started_at: datetime | None = None
+    active_labor_seconds: int | None = None
+    current_interval_started_at: datetime | None = None
+    notification_status: (
+        Literal["sent", "skipped_no_email", "delivery_failed"] | None
+    ) = None
+
+
+class PauseInput(Input):
+    reason: str | None = Field(default=None, max_length=250)
 
 
 class TicketVerifyAccessOut(BaseModel):
@@ -407,11 +542,11 @@ class TicketChecklistOut(BaseModel):
     steps: list[TicketChecklistStepOut] = []
 
 
-RequestableRole = Literal["intern", "it", "supervisor"]
+RequestableRole = Literal["intern", "it", "supervisor", "admin"]
 
 
 class AccountRequestCreate(Input):
-    request_type: Literal["create", "deactivate"] = "create"
+    request_type: Literal["create", "deactivate", "role_change"] = "create"
     target_user_id: UUID | None = None
     username: str | None = Field(
         default=None, min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$"
@@ -419,24 +554,25 @@ class AccountRequestCreate(Input):
     email: EmailStr | None = Field(default=None, max_length=150)
     full_name: str | None = Field(default=None, min_length=2, max_length=150)
     role: RequestableRole | None = None
+    staff_title: str | None = Field(default=None, min_length=2, max_length=80)
     location_id: UUID | None = None
     department: str | None = Field(default=None, max_length=100)
 
     @model_validator(mode="after")
     def validate_type_fields(self):
         if self.request_type == "create":
-            if (
-                not self.username
-                or not self.email
-                or not self.full_name
-                or not self.role
-            ):
+            if not self.email or not self.full_name or not self.role:
                 raise ValueError(
-                    "username, email, full_name, and role are required for create requests"
+                    "email, full_name, and role are required for create requests"
                 )
         elif self.request_type == "deactivate":
             if not self.target_user_id:
                 raise ValueError("target_user_id is required for deactivate requests")
+        elif self.request_type == "role_change":
+            if not self.target_user_id or not self.role:
+                raise ValueError(
+                    "target_user_id and role are required for role_change requests"
+                )
         return self
 
 
@@ -446,12 +582,13 @@ class AccountRequestRejectInput(Input):
 
 class AccountRequestOut(BaseModel):
     id: UUID
-    request_type: Literal["create", "deactivate"] = "create"
+    request_type: Literal["create", "deactivate", "role_change"] = "create"
     target_user_id: UUID | None = None
     username: str
     email: str
     full_name: str
     role: str
+    staff_title: str | None = None
     department: str | None = None
     location_id: UUID | None = None
     location_name: str | None = None
@@ -463,10 +600,11 @@ class AccountRequestOut(BaseModel):
     reviewer_name: str | None = None
     reviewed_at: datetime | None = None
     created_at: datetime
+    temporary_password: str | None = None
 
 
 class AccountRequestApprovalOut(BaseModel):
-    request_type: Literal["create", "deactivate"] = "create"
+    request_type: Literal["create", "deactivate", "role_change"] = "create"
     user: UserOut
     temporary_password: str | None = None
 
@@ -542,8 +680,634 @@ class LocationDepartmentUpdate(Input):
     is_default: bool | None = None
 
 
+class TicketActivityOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    ticket_id: UUID
+    actor_id: UUID | None = None
+    actor_name: str
+    actor_role: str
+    event_type: str
+    changes: dict = Field(default_factory=dict)
+    created_at: datetime
+
+
+class TicketActivityPage(BaseModel):
+    total: int
+    offset: int
+    limit: int
+    items: list[TicketActivityOut]
+
+
 class LocationDepartmentOut(BaseModel):
     location_id: UUID
     department_id: UUID
     is_default: bool
     is_active: bool
+
+
+class RescheduleRequestCreate(Input):
+    proposed_date: date
+    reason: str | None = Field(default=None, max_length=250)
+
+
+class RescheduleDecisionInput(Input):
+    decision: Literal["approve", "reject"]
+    note: str | None = Field(default=None, max_length=250)
+
+
+class RescheduleRequestOut(BaseModel):
+    id: UUID
+    ticket_id: UUID
+    ticket_code: str
+    requester_id: UUID
+    requester_name: str
+    assignee_id: UUID
+    assignee_name: str
+    original_date: date | None = None
+    proposed_date: date
+    reason: str | None = None
+    status: Literal["pending", "approved", "rejected", "cancelled"]
+    decision_by_id: UUID | None = None
+    decision_by_name: str | None = None
+    decision_at: datetime | None = None
+    decision_note: str | None = None
+    created_at: datetime
+
+
+class RescheduleActionOut(BaseModel):
+    mode: Literal["applied", "pending"]
+    ticket_id: UUID
+    scheduled_date: date | None = None
+    request: RescheduleRequestOut | None = None
+
+
+class CalendarAssignmentOut(BaseModel):
+    ticket_id: UUID
+    ticket_code: str
+    status: str
+    scheduled_date: date | None = None
+    assignee_id: UUID
+    assignee_name: str
+    assignee_avatar: str | None = None
+    assignee_staff_title: str | None = None
+    assignee_availability_status: AvailabilityStatus = "available"
+    location_id: UUID
+    location_name: str | None = None
+    department_name: str | None = None
+    company_name: str | None = None
+    requestor_name: str | None = None
+    task_code: str | None = None
+    task_name: str | None = None
+    mode: Literal["REM", "SITE"] | None = None
+    resolved_risk: Literal["Low", "Medium", "High", "Critical"] | None = None
+    date_started: date | None = None
+    date_finished: date | None = None
+    duration: float | None = None
+    pending_reschedule_id: UUID | None = None
+    pending_proposed_date: date | None = None
+
+
+BranchScheduleStatus = Literal["scheduled", "completed", "cancelled"]
+
+
+class BranchScheduleCreate(Input):
+    technician_id: UUID
+    location_id: UUID
+    scheduled_date: date
+    visit_type: str = Field(default="Branch Visit", min_length=2, max_length=40)
+    notes: str | None = Field(default=None, max_length=500)
+    company_id: UUID | None = None
+    department_id: UUID | None = None
+    employee_id: str | None = Field(
+        default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
+    )
+    requester_id: UUID | None = None
+    reporter_employee_id: str | None = Field(
+        default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
+    )
+    requester_name: str | None = Field(default=None, max_length=150)
+    task_code: str = Field(default="PC-PMS", min_length=1, max_length=50)
+    subcategory_code: str | None = Field(default=None, max_length=50)
+    mode: Literal["REM", "SITE"] = "SITE"
+    description: str | None = Field(default=None, min_length=10, max_length=20000)
+    asset_id: UUID | None = None
+    create_ticket: bool = True
+
+
+class BranchScheduleUpdate(Input):
+    technician_id: UUID | None = None
+    location_id: UUID | None = None
+    scheduled_date: date | None = None
+    visit_type: str | None = Field(default=None, min_length=2, max_length=40)
+    notes: str | None = Field(default=None, max_length=500)
+    status: BranchScheduleStatus | None = None
+
+
+class BranchScheduleOut(BaseModel):
+    id: UUID
+    technician_id: UUID
+    technician_name: str
+    technician_avatar: str | None = None
+    technician_staff_title: str | None = None
+    technician_availability_status: AvailabilityStatus = "available"
+    location_id: UUID
+    location_name: str | None = None
+    scheduled_date: date
+    visit_type: str
+    notes: str | None = None
+    status: BranchScheduleStatus
+    ticket_id: UUID | None = None
+    ticket_code: str | None = None
+    task_code: str | None = None
+    task_name: str | None = None
+    mode: Literal["REM", "SITE"] | None = None
+    created_by_id: UUID | None = None
+    created_by_name: str | None = None
+    created_at: datetime
+
+
+class CalendarResponse(BaseModel):
+    date_from: date
+    date_to: date
+    undated_count: int
+    assignments: list[CalendarAssignmentOut]
+    staff: list[StaffAvailabilityOut]
+    schedules: list[BranchScheduleOut] = Field(default_factory=list)
+
+
+class NonEmployeeRequesterCreate(Input):
+    full_name: str = Field(min_length=2, max_length=150)
+    email: EmailStr | None = Field(default=None, max_length=150)
+    external_ref: str | None = Field(default=None, max_length=80)
+    company_id: UUID
+    location_id: UUID
+    department_id: UUID
+
+
+class RequesterOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    requester_type: Literal["employee", "nonemployee"]
+    employee_record_id: UUID | None = None
+    external_ref: str | None = None
+    full_name: str
+    email: str | None = None
+    company_id: UUID
+    location_id: UUID
+    department_id: UUID
+    is_active: bool
+
+
+class PromoteRequesterInput(Input):
+    employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    email: EmailStr | None = Field(default=None, max_length=150)
+    company_id: UUID | None = None
+    location_id: UUID | None = None
+    department_id: UUID | None = None
+
+
+class PromoteRequesterOut(BaseModel):
+    requester: RequesterOut
+    employee_id_number: str
+    backfilled_tickets: int
+
+
+class IncompleteSummaryOut(BaseModel):
+    missing_email_employees: int
+    missing_email_requesters: int
+    unlinked_tickets: int
+    unpromoted_nonemployees: int
+
+
+class IncompleteEmailRecordOut(BaseModel):
+    kind: Literal["employee", "nonemployee"]
+    record_id: UUID
+    identifier: str | None = None
+    full_name: str
+    company_name: str
+    location_name: str
+    department_name: str
+
+
+class CompleteEmailInput(Input):
+    kind: Literal["employee", "nonemployee"]
+    record_id: UUID
+    email: EmailStr = Field(max_length=150)
+
+
+class LinkTicketRequesterInput(Input):
+    ticket_id: UUID
+    target_kind: Literal["employee", "requester"]
+    target_id: UUID
+    batch_matching_scope: bool = False
+
+
+class LinkTicketRequesterOut(BaseModel):
+    linked_count: int
+    ticket_ids: list[UUID]
+    requester_id: UUID
+    employee_id: UUID | None = None
+    requester_name: str
+
+
+class DelegationCreate(Input):
+    delegate_employee_id: UUID | None = None
+    delegate_employee_number: str | None = Field(default=None, max_length=50)
+    can_track: bool = True
+    can_confirm: bool = False
+    expires_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_delegation(self):
+        if not self.delegate_employee_id and not self.delegate_employee_number:
+            raise ValueError(
+                "delegate_employee_id or delegate_employee_number is required"
+            )
+        if not self.can_track and not self.can_confirm:
+            raise ValueError("At least one of can_track or can_confirm must be true")
+        return self
+
+
+class DelegationOut(BaseModel):
+    id: UUID
+    ticket_id: UUID
+    requester_id: UUID | None = None
+    delegate_employee_id: UUID
+    delegate_employee_number: str | None = None
+    delegate_name: str | None = None
+    can_track: bool
+    can_confirm: bool
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+    granted_by_user_id: UUID | None = None
+    granted_by_employee_id: UUID | None = None
+    created_at: datetime
+
+
+class ChronicLocationDepartmentGroup(BaseModel):
+    company_id: UUID
+    company: str
+    location_id: UUID
+    location: str
+    department_id: UUID
+    department: str
+    total_tickets: int
+    repeat_incidents: int
+    completed_tickets: int
+    dominant_task: str
+    remote_resolution_pct: float | None = None
+
+
+class ChronicRequesterPersonOut(BaseModel):
+    identity_key: str
+    identity_kind: Literal["employee", "nonemployee", "legacy_unverified"]
+    is_verified_identity: bool
+    requester_id: UUID | None = None
+    employee_id: UUID | None = None
+    requester_name: str
+    total_tickets: int
+    repeat_incidents: int
+    dominant_task: str
+    remote_resolution_pct: float | None = None
+    training_suggestion: str
+    location_departments: list[ChronicLocationDepartmentGroup]
+
+
+class ChronicRequesterDrilldownResponse(BaseModel):
+    date_from: date
+    date_to: date
+    all_time: bool
+    threshold: int
+    total: int
+    offset: int
+    limit: int
+    reconciled_total_tickets: int
+    items: list[ChronicRequesterPersonOut]
+
+
+class ChronicRequesterTicketItem(BaseModel):
+    id: UUID
+    ticket_code: str
+    task_code: str
+    status: str
+    mode: str | None = None
+    date_started: date
+    date_finished: date | None = None
+    duration: Decimal | None = None
+    company_id: UUID
+    company: str
+    location_id: UUID
+    location: str
+    department_id: UUID
+    department: str
+    requester_id: UUID | None = None
+    employee_id: UUID | None = None
+    requester_name: str
+    reporter_name: str | None = None
+    technician: str | None = None
+    confirmed_by_name: str | None = None
+    closure_reason: str | None = None
+    created_at: datetime
+
+
+class ChronicRequesterTicketPage(BaseModel):
+    identity_key: str
+    date_from: date
+    date_to: date
+    all_time: bool
+    threshold: int
+    total: int
+    offset: int
+    limit: int
+    items: list[ChronicRequesterTicketItem]
+
+
+AssetStatus = Literal["active", "maintenance", "retired"]
+
+
+class AssetCreate(Input):
+    asset_tag: str = Field(min_length=2, max_length=64)
+    serial_number: str | None = Field(default=None, max_length=100)
+    name: str = Field(min_length=2, max_length=150)
+    asset_type: str = Field(min_length=2, max_length=50)
+    manufacturer: str | None = Field(default=None, max_length=100)
+    model: str | None = Field(default=None, max_length=120)
+    company_id: UUID
+    location_id: UUID
+    department_id: UUID
+    assigned_requester_id: UUID | None = None
+    acquired_at: date | None = None
+    acquisition_cost: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
+    warranty_expires_at: date | None = None
+    status: AssetStatus = "active"
+
+    @model_validator(mode="after")
+    def normalize_and_validate(self):
+        self.asset_tag = self.asset_tag.upper()
+        self.asset_type = self.asset_type.lower()
+        if self.serial_number is not None:
+            self.serial_number = self.serial_number.upper() or None
+        if (
+            self.acquired_at is not None
+            and self.warranty_expires_at is not None
+            and self.warranty_expires_at < self.acquired_at
+        ):
+            raise ValueError("warranty_expires_at cannot precede acquired_at")
+        return self
+
+
+class AssetUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    asset_tag: str | None = Field(default=None, min_length=2, max_length=64)
+    serial_number: str | None = Field(default=None, max_length=100)
+    name: str | None = Field(default=None, min_length=2, max_length=150)
+    asset_type: str | None = Field(default=None, min_length=2, max_length=50)
+    manufacturer: str | None = Field(default=None, max_length=100)
+    model: str | None = Field(default=None, max_length=120)
+    company_id: UUID | None = None
+    location_id: UUID | None = None
+    department_id: UUID | None = None
+    assigned_requester_id: UUID | None = None
+    acquired_at: date | None = None
+    acquisition_cost: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
+    warranty_expires_at: date | None = None
+    status: AssetStatus | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_fields(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one asset field must be provided")
+        for req_field in (
+            "asset_tag",
+            "name",
+            "asset_type",
+            "company_id",
+            "location_id",
+            "department_id",
+            "status",
+            "is_active",
+        ):
+            if req_field in self.model_fields_set and getattr(self, req_field) is None:
+                raise ValueError(f"{req_field} cannot be null")
+        if self.asset_tag is not None:
+            self.asset_tag = self.asset_tag.upper()
+        if self.asset_type is not None:
+            self.asset_type = self.asset_type.lower()
+        if "serial_number" in self.model_fields_set and self.serial_number is not None:
+            self.serial_number = self.serial_number.upper() or None
+        return self
+
+
+class AssetOut(BaseModel):
+    id: UUID
+    asset_tag: str
+    serial_number: str | None = None
+    name: str
+    asset_type: str
+    manufacturer: str | None = None
+    model: str | None = None
+    company_id: UUID
+    company_name: str | None = None
+    location_id: UUID
+    location_name: str | None = None
+    department_id: UUID
+    department_name: str | None = None
+    assigned_requester_id: UUID | None = None
+    assigned_requester_name: str | None = None
+    acquired_at: date | None = None
+    acquisition_cost: Decimal | None = None
+    warranty_expires_at: date | None = None
+    status: AssetStatus
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class AssetServiceRecordOut(BaseModel):
+    ticket_id: UUID
+    ticket_code: str
+    task_code: str
+    reported_issue_code: str | None = None
+    status: str
+    mode: str | None = None
+    date_started: date
+    date_finished: date | None = None
+    duration: Decimal | None = None
+    service_cost: Decimal | None = None
+    requester_name: str
+    technician_name: str | None = None
+    created_at: datetime
+
+
+class AssetServiceHistoryOut(BaseModel):
+    asset: AssetOut
+    total_tickets: int
+    completed_tickets: int
+    known_cost_ticket_count: int
+    total_known_service_cost: Decimal | None = None
+    total_labor_hours: Decimal | None = None
+    offset: int
+    limit: int
+    items: list[AssetServiceRecordOut]
+
+
+class AssetServiceAgeItemOut(BaseModel):
+    asset_id: UUID
+    asset_tag: str
+    serial_number: str | None = None
+    name: str
+    asset_type: str
+    status: AssetStatus
+    company_id: UUID
+    company_name: str | None = None
+    location_id: UUID
+    location_name: str | None = None
+    department_id: UUID
+    department_name: str | None = None
+    acquired_at: date | None = None
+    age_known: bool
+    age_days: int | None = None
+    age_months: float | None = None
+    acquisition_cost: Decimal | None = None
+    ticket_count: int
+    completed_ticket_count: int
+    known_labor_hours: Decimal | None = None
+    known_service_cost: Decimal | None = None
+    known_cost_ticket_count: int
+    missing_cost_ticket_count: int
+    first_service_date: date | None = None
+    last_service_date: date | None = None
+    data_gaps: list[str]
+
+
+class AssetServiceAgeSummaryOut(BaseModel):
+    total_assets: int
+    assets_with_known_age: int
+    assets_with_unknown_age: int
+    assets_with_tickets: int
+    assets_without_tickets: int
+    assets_with_known_acquisition_cost: int
+    assets_with_unknown_acquisition_cost: int
+    total_tickets: int
+    total_completed_tickets: int
+    unlinked_tickets_in_window: int
+    total_known_labor_hours: Decimal | None = None
+    total_known_service_cost: Decimal | None = None
+    known_service_cost_tickets: int
+    missing_service_cost_tickets: int
+
+
+class AssetServiceAgeReportResponse(BaseModel):
+    date_from: date
+    date_to: date
+    all_time: bool
+    as_of: date
+    units: dict[str, str]
+    total: int
+    offset: int
+    limit: int
+    summary: AssetServiceAgeSummaryOut
+    items: list[AssetServiceAgeItemOut]
+
+
+RiskLevel = Literal["Low", "Medium", "High", "Critical"]
+RiskSource = Literal["explicit", "inherited", "missing"]
+
+
+class CategoryCreate(Input):
+    code: str = Field(min_length=2, max_length=50, pattern=r"^[A-Za-z0-9-]+$")
+    name: str = Field(min_length=2, max_length=100)
+    parent_code: str | None = Field(
+        default=None, min_length=2, max_length=50, pattern=r"^[A-Za-z0-9-]+$"
+    )
+    default_risk: RiskLevel | None = None
+
+    @model_validator(mode="after")
+    def normalize_codes(self):
+        self.code = self.code.upper()
+        if self.parent_code is not None:
+            self.parent_code = self.parent_code.upper()
+        return self
+
+
+class CategoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    parent_code: str | None = Field(
+        default=None, min_length=2, max_length=50, pattern=r"^[A-Za-z0-9-]+$"
+    )
+    default_risk: RiskLevel | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_fields(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one category field must be provided")
+        for req_field in ("name", "is_active"):
+            if req_field in self.model_fields_set and getattr(self, req_field) is None:
+                raise ValueError(f"{req_field} cannot be null")
+        if "parent_code" in self.model_fields_set and self.parent_code is not None:
+            self.parent_code = self.parent_code.upper()
+        return self
+
+
+class CategoryOut(BaseModel):
+    code: str
+    name: str
+    parent_code: str | None = None
+    default_risk: RiskLevel | None = None
+    effective_risk: RiskLevel | None = None
+    risk_source: RiskSource
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class CategoryTreeNodeOut(CategoryOut):
+    children: list[CategoryOut] = []
+
+
+class CategoryEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    category_code: str
+    actor_id: UUID | None = None
+    actor_name: str
+    actor_role: str
+    event_type: str
+    changes: dict
+    created_at: datetime
+
+
+class ClassificationSubcategoryRow(BaseModel):
+    code: str
+    name: str
+    total_tickets: int
+    risk_breakdown: dict[str, int]
+
+
+class ClassificationCategoryRow(BaseModel):
+    code: str
+    name: str
+    total_tickets: int
+    direct_parent_tickets: int
+    subcategory_tickets: int
+    risk_breakdown: dict[str, int]
+    subcategories: list[ClassificationSubcategoryRow]
+
+
+class ClassificationRiskReportResponse(BaseModel):
+    date_from: date
+    date_to: date
+    all_time: bool
+    total_tickets: int
+    overridden_tickets: int
+    risk_totals: dict[str, int]
+    categories: list[ClassificationCategoryRow]

@@ -18,7 +18,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'md' })
     PROG: {
       bg: 'bg-lav border-indigo-200/80',
       text: 'text-lav-text',
-      dot: 'bg-indigo-600',
+      dot: 'bg-indigo-600 animate-pulse',
       label: 'In Progress',
     },
     RESL: {

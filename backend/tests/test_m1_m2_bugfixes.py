@@ -186,13 +186,13 @@ async def test_service_record_update_and_permissions(client, accounts):
         )
         assert decrypt(t.resolution_notes_enc) == "Completed firmware calibration"
 
-    # Unassigned admin denied direct update without explicit reassignment (Sprint 5 B-01)
-    admin_denied = await client.patch(
+    # Admin has fleet override for service record updates (continuation)
+    admin_override = await client.patch(
         f"/api/v1/tickets/{ticket_id}/service-record",
         json={"resolution_notes": "Administrator verified service notes"},
         headers=accounts["admin"],
     )
-    assert admin_denied.status_code == 403
+    assert admin_override.status_code == 200
 
     # Assigned tech updates resolution notes
     tech_update = await client.patch(
@@ -321,14 +321,14 @@ async def test_admin_authoritative_dispatch(client, accounts):
     )
     assert noop_res.status_code == 200
 
-    # Cannot assign to admin role (must be active IT technician)
-    assert (
-        await client.patch(
-            f"/api/v1/tickets/{ticket_id}/assign",
-            json={"technician_id": str(admin_user.id)},
-            headers=accounts["admin"],
-        )
-    ).status_code == 422
+    # Admin role can also be assigned as technician (continuation)
+    admin_assign = await client.patch(
+        f"/api/v1/tickets/{ticket_id}/assign",
+        json={"technician_id": str(admin_user.id)},
+        headers=accounts["admin"],
+    )
+    assert admin_assign.status_code == 200
+    assert admin_assign.json()["assigned_tech_id"] == str(admin_user.id)
 
 
 async def test_queue_filters_status_and_technician(client, accounts):

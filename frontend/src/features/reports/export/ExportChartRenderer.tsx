@@ -2,6 +2,7 @@ import React from 'react';
 import {
   BarChart,
   Bar,
+  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -10,6 +11,7 @@ import {
   ResponsiveContainer,
   Text as ChartText,
 } from 'recharts';
+import { BP_COLORS, BP_TYPOGRAPHY } from './bpPresentationStandards';
 import type {
   MonthlySlaRow,
   StaffUtilizationRow,
@@ -26,11 +28,13 @@ export interface ExportChartRendererProps {
   data: any[];
 }
 
-const COLOR_BLUE = '#156082';
-const COLOR_ORANGE = '#E97132';
-const COLOR_TEXT = '#333333';
-const COLOR_GRID = '#D9D9D9';
-const COLOR_BORDER = '#7F7F7F';
+const COLOR_SEQUENCE = BP_COLORS.SEQUENCE;
+const COLOR_BLUE = BP_COLORS.SEQUENCE[0];   // #246FF0 (1. Vibrant Blue)
+const COLOR_ORANGE = BP_COLORS.SEQUENCE[1]; // #FF3F3D (2. Vivid Red-Orange)
+const COLOR_GREEN = BP_COLORS.SEQUENCE[2];  // #76BA1B (3. Bright Lime Green)
+const COLOR_TEXT = BP_COLORS.TEXT;          // #333333 (Dark Charcoal / Gray20)
+const COLOR_GRID = BP_COLORS.GRID;          // #E8E8E8
+const COLOR_BORDER = BP_COLORS.BORDER;      // #333333 (Mandatory Graph Border)
 
 interface ExportTickProps {
   x?: number;
@@ -60,14 +64,137 @@ const WrappedTick: React.FC<ExportTickProps> = ({
     textAnchor="middle"
     verticalAnchor="start"
     style={{
-      fontFamily: 'Verdana, sans-serif',
+      fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
       fontSize: 18,
+      fontFeatureSettings: 'normal',
+      fontVariant: 'normal',
     }}
     fill={COLOR_TEXT}
   >
     {String(payload?.value ?? '')}
   </ChartText>
 );
+
+// Clean two-line tick for Report 6 (Dual Panel: ~75px per bar)
+const DualPanelTick: React.FC<ExportTickProps> = ({ x = 0, y = 0, payload }) => {
+  const raw = String(payload?.value ?? '');
+  const parts = raw.includes('•') ? raw.split('•').map((s) => s.trim()) : [raw];
+  const line1 = parts[0] || '';
+  const line2 = parts[1] || '';
+
+  return (
+    <g transform={`translate(${x},${y + 8})`}>
+      <text
+        x={0}
+        y={0}
+        textAnchor="middle"
+        fill={COLOR_TEXT}
+        style={{
+          fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
+          fontSize: '12px',
+          fontWeight: 600,
+        }}
+      >
+        {line1.length > 14 ? `${line1.slice(0, 13)}…` : line1}
+      </text>
+      {line2 && (
+        <text
+          x={0}
+          y={15}
+          textAnchor="middle"
+          fill="#4B5563"
+          style={{
+            fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
+            fontSize: '11px',
+            fontWeight: 500,
+          }}
+        >
+          {line2}
+        </text>
+      )}
+    </g>
+  );
+};
+
+// Month tick for Report 1 with auto-abbreviation and rotation for large ranges (>12 months)
+const MonthExportTick: React.FC<ExportTickProps & { totalCount?: number }> = ({
+  x = 0,
+  y = 0,
+  payload,
+  totalCount = 12,
+}) => {
+  const val = String(payload?.value ?? '');
+  const isCrowded = totalCount > 12;
+
+  let display = val;
+  if (isCrowded) {
+    const parts = val.split(' ');
+    if (parts.length === 2) {
+      display = `${parts[0].slice(0, 3)} '${parts[1].slice(2)}`;
+    }
+  }
+
+  return (
+    <g transform={`translate(${x},${y + (isCrowded ? 12 : 6)})`}>
+      <text
+        x={0}
+        y={0}
+        transform={isCrowded ? 'rotate(-35)' : undefined}
+        textAnchor={isCrowded ? 'end' : 'middle'}
+        fill={COLOR_TEXT}
+        style={{
+          fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
+          fontSize: isCrowded ? '12px' : '15px',
+          fontWeight: 500,
+        }}
+      >
+        {display}
+      </text>
+    </g>
+  );
+};
+
+// Two-line split tick for full-width Reports 7 & 8
+const TwoLineExportTick: React.FC<ExportTickProps> = ({ x = 0, y = 0, payload }) => {
+  const raw = String(payload?.value ?? '');
+  const parts = raw.includes('•')
+    ? raw.split('•').map((s) => s.trim())
+    : raw.includes('(')
+    ? [raw.slice(0, raw.indexOf('(')).trim(), raw.slice(raw.indexOf('(')).trim()]
+    : [raw];
+
+  return (
+    <g transform={`translate(${x},${y + 8})`}>
+      <text
+        x={0}
+        y={0}
+        textAnchor="middle"
+        fill={COLOR_TEXT}
+        style={{
+          fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
+          fontSize: '13px',
+          fontWeight: 600,
+        }}
+      >
+        {parts[0].length > 20 ? `${parts[0].slice(0, 19)}…` : parts[0]}
+      </text>
+      {parts[1] && (
+        <text
+          x={0}
+          y={16}
+          textAnchor="middle"
+          fill="#4B5563"
+          style={{
+            fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
+            fontSize: '12px',
+          }}
+        >
+          {parts[1].length > 22 ? `${parts[1].slice(0, 21)}…` : parts[1]}
+        </text>
+      )}
+    </g>
+  );
+};
 
 const DepartmentExportTick: React.FC<ExportTickProps> = ({
   x = 0,
@@ -84,8 +211,10 @@ const DepartmentExportTick: React.FC<ExportTickProps> = ({
     textAnchor="end"
     verticalAnchor="middle"
     style={{
-      fontFamily: 'Verdana, sans-serif',
+      fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
       fontSize: 18,
+      fontFeatureSettings: 'normal',
+      fontVariant: 'normal',
     }}
     fill={COLOR_TEXT}
   >
@@ -109,7 +238,7 @@ export const ExportChartRenderer: React.FC<ExportChartRendererProps> = ({ report
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          fontFamily: 'Verdana, sans-serif',
+          fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
           color: COLOR_TEXT,
         }}
       >
@@ -133,32 +262,55 @@ export const ExportChartRenderer: React.FC<ExportChartRendererProps> = ({ report
         padding: '16px 24px',
         display: 'flex',
         flexDirection: 'column',
-        fontFamily: 'Verdana, sans-serif',
+        fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
+        fontFeatureSettings: 'normal',
+        fontVariant: 'normal',
       }}
     >
-      {/* Report 1: Monthly SLA (Volume & 48h Resolution SLA) */}
-      {reportId === 1 && (
+    {/* Report 1: Monthly SLA (Volume & 48h Resolution SLA) */}
+    {reportId === 1 && (() => {
+      const rows = data as MonthlySlaRow[];
+      const showLabels = rows.length <= 4;
+      return (
         <div style={{ width: '100%', height: '100%' }}>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data as MonthlySlaRow[]} margin={{ top: 35, right: 30, left: 20, bottom: 30 }}>
+            <BarChart data={rows} margin={{ top: 35, right: 30, left: 20, bottom: 45 }}>
               <CartesianGrid stroke={COLOR_GRID} vertical={false} />
-              <XAxis dataKey="month" height={100} tick={<WrappedTick />} interval={0} stroke={COLOR_TEXT} />
-              <YAxis tick={{ fill: COLOR_TEXT, fontSize: 18 }} stroke={COLOR_TEXT} />
-              <Legend verticalAlign="bottom" align="center" wrapperStyle={{ paddingTop: 12, fontSize: '18px' }} />
+              <XAxis
+                dataKey="month"
+                height={70}
+                tick={<MonthExportTick totalCount={rows.length} />}
+                interval={0}
+                stroke={COLOR_TEXT}
+              />
+              <YAxis
+                domain={showLabels ? [0, (dataMax: number) => Math.ceil(dataMax * 1.15)] : [0, 'auto']}
+                tick={{ fill: COLOR_TEXT, fontSize: 16 }}
+                stroke={COLOR_TEXT}
+              />
+              <Legend verticalAlign="bottom" align="center" wrapperStyle={{ paddingTop: 16, fontSize: '16px' }} />
               <Bar dataKey="totalRequests" name="Total Requests" fill={COLOR_BLUE} radius={[0, 0, 0, 0]} isAnimationActive={false}>
-                <LabelList dataKey="totalRequests" position="top" fill={COLOR_TEXT} fontSize={18} />
+                {showLabels && <LabelList dataKey="totalRequests" position="top" fill={COLOR_TEXT} fontSize={18} />}
               </Bar>
               <Bar dataKey="completed" name="Completed Tickets" fill={COLOR_ORANGE} radius={[0, 0, 0, 0]} isAnimationActive={false}>
-                <LabelList dataKey="completed" position="top" fill={COLOR_TEXT} fontSize={18} />
+                {showLabels && <LabelList dataKey="completed" position="top" fill={COLOR_TEXT} fontSize={18} />}
+              </Bar>
+              <Bar dataKey="pending" name="Pending Tickets" fill={COLOR_GREEN} radius={[0, 0, 0, 0]} isAnimationActive={false}>
+                {showLabels && <LabelList dataKey="pending" position="top" fill={COLOR_TEXT} fontSize={18} />}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
-      )}
+      );
+    })()}
 
-      {/* Report 2: Staff Productivity (Horizontal Ticket and Labor Panels) */}
       {reportId === 2 && (() => {
         const top10 = ([...data] as StaffUtilizationRow[])
+          .filter(
+            (r) =>
+              !r.technician.toLowerCase().includes('unassigned') &&
+              !r.technician.toLowerCase().includes('general it pool')
+          )
           .sort(
             (a, b) =>
               (b.completed || 0) - (a.completed || 0) ||
@@ -181,8 +333,10 @@ export const ExportChartRenderer: React.FC<ExportChartRendererProps> = ({ report
             textAnchor="end"
             verticalAnchor="middle"
             style={{
-              fontFamily: 'Verdana, sans-serif',
+              fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
               fontSize: 18,
+              fontFeatureSettings: 'normal',
+              fontVariant: 'normal',
             }}
             fill={COLOR_TEXT}
           >
@@ -306,6 +460,13 @@ export const ExportChartRenderer: React.FC<ExportChartRendererProps> = ({ report
                           fill={series.color}
                           isAnimationActive={false}
                         >
+                          {panel.hours &&
+                            top10.map((_, index) => (
+                              <Cell
+                                key={`cell-hours-${index}`}
+                                fill={COLOR_SEQUENCE[index % COLOR_SEQUENCE.length]}
+                              />
+                            ))}
                           <LabelList
                             dataKey={series.key}
                             position="right"
@@ -435,6 +596,12 @@ export const ExportChartRenderer: React.FC<ExportChartRendererProps> = ({ report
                         fill={panel.color}
                         isAnimationActive={false}
                       >
+                        {top10.map((_, index) => (
+                          <Cell
+                            key={`cell-dept-${panel.dataKey}-${index}`}
+                            fill={COLOR_SEQUENCE[index % COLOR_SEQUENCE.length]}
+                          />
+                        ))}
                         <LabelList
                           dataKey={panel.dataKey}
                           position="right"
@@ -473,9 +640,14 @@ export const ExportChartRenderer: React.FC<ExportChartRendererProps> = ({ report
               <BarChart data={top10} margin={{ top: 35, right: 30, left: 20, bottom: 30 }}>
                 <CartesianGrid stroke={COLOR_GRID} vertical={false} />
                 <XAxis dataKey="ticketLabel" height={100} tick={<WrappedTick />} interval={0} />
-                <YAxis tick={{ fill: COLOR_TEXT, fontSize: 18 }} stroke={COLOR_TEXT} label={{ value: 'Days Stagnant', angle: -90, position: 'insideLeft', fill: COLOR_TEXT, fontSize: 18 }} />
-                <Legend verticalAlign="bottom" align="center" wrapperStyle={{ paddingTop: 12, fontSize: '18px' }} />
+                <YAxis domain={[0, (dataMax: number) => Math.ceil(dataMax * 1.15)]} tick={{ fill: COLOR_TEXT, fontSize: 18 }} stroke={COLOR_TEXT} label={{ value: 'Days Stagnant', angle: -90, position: 'insideLeft', fill: COLOR_TEXT, fontSize: 18 }} />                <Legend verticalAlign="bottom" align="center" wrapperStyle={{ paddingTop: 12, fontSize: '18px' }} />
                 <Bar dataKey="daysOpen" name="Dwell Time (>48h SLA Days)" fill={COLOR_ORANGE} radius={[0, 0, 0, 0]} isAnimationActive={false}>
+                  {top10.map((_, index) => (
+                    <Cell
+                      key={`cell-aging-${index}`}
+                      fill={COLOR_SEQUENCE[index % COLOR_SEQUENCE.length]}
+                    />
+                  ))}
                   <LabelList dataKey="daysOpen" position="top" fill={COLOR_TEXT} fontSize={18} />
                 </Bar>
               </BarChart>
@@ -529,12 +701,18 @@ export const ExportChartRenderer: React.FC<ExportChartRendererProps> = ({ report
                 Hardware Breakdown Incidents Logged
               </div>
               <ResponsiveContainer width="100%" height="88%">
-                <BarChart data={top10} margin={{ top: 30, right: 15, left: 10, bottom: 25 }}>
+                <BarChart data={top10} margin={{ top: 30, right: 15, left: 10, bottom: 45 }}>
                   <CartesianGrid stroke={COLOR_GRID} vertical={false} />
-                  <XAxis dataKey="vulnLabel" tick={<WrappedTick />} interval={0} stroke={COLOR_TEXT} />
+                  <XAxis dataKey="vulnLabel" height={60} tick={<DualPanelTick />} interval={0} stroke={COLOR_TEXT} />
                   <YAxis tick={{ fill: COLOR_TEXT, fontSize: 17 }} stroke={COLOR_TEXT} />
-                  <Legend verticalAlign="bottom" align="center" wrapperStyle={{ fontSize: '17px' }} />
+                  <Legend verticalAlign="bottom" align="center" wrapperStyle={{ paddingTop: 14, fontSize: '14px' }} />
                   <Bar dataKey="incidentsLogged" name="Incidents Logged" fill={COLOR_BLUE} radius={[0, 0, 0, 0]} isAnimationActive={false}>
+                    {top10.map((_, index) => (
+                      <Cell
+                        key={`cell-vuln-inc-${index}`}
+                        fill={COLOR_SEQUENCE[index % COLOR_SEQUENCE.length]}
+                      />
+                    ))}
                     <LabelList dataKey="incidentsLogged" position="top" fill={COLOR_TEXT} fontSize={16} />
                   </Bar>
                 </BarChart>
@@ -545,12 +723,18 @@ export const ExportChartRenderer: React.FC<ExportChartRendererProps> = ({ report
                 Severity Risk Score (Max 10.0)
               </div>
               <ResponsiveContainer width="100%" height="88%">
-                <BarChart data={top10} margin={{ top: 30, right: 15, left: 10, bottom: 25 }}>
+                <BarChart data={top10} margin={{ top: 30, right: 15, left: 10, bottom: 45 }}>
                   <CartesianGrid stroke={COLOR_GRID} vertical={false} />
-                  <XAxis dataKey="vulnLabel" tick={<WrappedTick />} interval={0} stroke={COLOR_TEXT} />
+                  <XAxis dataKey="vulnLabel" height={60} tick={<DualPanelTick />} interval={0} stroke={COLOR_TEXT} />
                   <YAxis domain={[0, 10]} tick={{ fill: COLOR_TEXT, fontSize: 17 }} stroke={COLOR_TEXT} />
-                  <Legend verticalAlign="bottom" align="center" wrapperStyle={{ fontSize: '17px' }} />
+                  <Legend verticalAlign="bottom" align="center" wrapperStyle={{ paddingTop: 14, fontSize: '14px' }} />
                   <Bar dataKey="severityRiskScore" name="Severity Risk (/10)" fill={COLOR_ORANGE} radius={[0, 0, 0, 0]} isAnimationActive={false}>
+                    {top10.map((_, index) => (
+                      <Cell
+                        key={`cell-vuln-sev-${index}`}
+                        fill={COLOR_SEQUENCE[index % COLOR_SEQUENCE.length]}
+                      />
+                    ))}
                     <LabelList dataKey="severityRiskScore" position="top" fill={COLOR_TEXT} fontSize={16} />
                   </Bar>
                 </BarChart>
@@ -572,11 +756,11 @@ export const ExportChartRenderer: React.FC<ExportChartRendererProps> = ({ report
         return (
           <div style={{ width: '100%', height: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={top10} margin={{ top: 35, right: 30, left: 20, bottom: 30 }}>
+              <BarChart data={top10} margin={{ top: 35, right: 30, left: 20, bottom: 45 }}>
                 <CartesianGrid stroke={COLOR_GRID} vertical={false} />
-                <XAxis dataKey="pmsLabel" tick={<WrappedTick />} interval={0} stroke={COLOR_TEXT} />
+                <XAxis dataKey="pmsLabel" height={70} tick={<TwoLineExportTick />} interval={0} stroke={COLOR_TEXT} />
                 <YAxis tick={{ fill: COLOR_TEXT, fontSize: 18 }} stroke={COLOR_TEXT} label={{ value: 'Service Count', angle: -90, position: 'insideLeft', fill: COLOR_TEXT, fontSize: 18 }} />
-                <Legend verticalAlign="bottom" align="center" wrapperStyle={{ paddingTop: 12, fontSize: '18px' }} />
+                <Legend verticalAlign="bottom" align="center" wrapperStyle={{ paddingTop: 16, fontSize: '15px' }} />
                 <Bar dataKey="expectedServices" name="Expected Services" fill={COLOR_BLUE} radius={[0, 0, 0, 0]} isAnimationActive={false}>
                   <LabelList dataKey="expectedServices" position="top" fill={COLOR_TEXT} fontSize={18} />
                 </Bar>
@@ -601,12 +785,18 @@ export const ExportChartRenderer: React.FC<ExportChartRendererProps> = ({ report
         return (
           <div style={{ width: '100%', height: '100%' }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={top10} margin={{ top: 35, right: 30, left: 20, bottom: 30 }}>
+              <BarChart data={top10} margin={{ top: 35, right: 30, left: 20, bottom: 45 }}>
                 <CartesianGrid stroke={COLOR_GRID} vertical={false} />
-                <XAxis dataKey="staffLabel" tick={<WrappedTick />} interval={0} stroke={COLOR_TEXT} />
-                <YAxis tick={{ fill: COLOR_TEXT, fontSize: 18 }} stroke={COLOR_TEXT} label={{ value: 'Repeat Tickets (Count - 1)', angle: -90, position: 'insideLeft', fill: COLOR_TEXT, fontSize: 18 }} />
-                <Legend verticalAlign="bottom" align="center" wrapperStyle={{ paddingTop: 12, fontSize: '18px' }} />
+                <XAxis dataKey="staffLabel" height={70} tick={<TwoLineExportTick />} interval={0} stroke={COLOR_TEXT} />
+                <YAxis domain={[0, (dataMax: number) => Math.ceil(dataMax * 1.15)]} tick={{ fill: COLOR_TEXT, fontSize: 18 }} stroke={COLOR_TEXT} label={{ value: 'Repeat Tickets (Count - 1)', angle: -90, position: 'insideLeft', fill: COLOR_TEXT, fontSize: 18 }} />
+                <Legend verticalAlign="bottom" align="center" wrapperStyle={{ paddingTop: 16, fontSize: '15px' }} />
                 <Bar dataKey="repeatIncidents" name="Repeat Incidents (Count - 1)" fill={COLOR_ORANGE} radius={[0, 0, 0, 0]} isAnimationActive={false}>
+                  {top10.map((_, index) => (
+                    <Cell
+                      key={`cell-chronic-${index}`}
+                      fill={COLOR_SEQUENCE[index % COLOR_SEQUENCE.length]}
+                    />
+                  ))}
                   <LabelList dataKey="repeatIncidents" position="top" fill={COLOR_TEXT} fontSize={18} />
                 </Bar>
               </BarChart>

@@ -1,18 +1,40 @@
 from datetime import UTC, date, timedelta
 from types import SimpleNamespace
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, func, select
 
-from app.api.deps import DB, CurrentUser, SupervisorOrAdmin
+from app.api.deps import DB, CurrentUser, require_permission
 from app.core.config import settings
-from app.models import Company, Department, Location, MaintenancePlan, Ticket, User
+from app.core.permissions import user_has_permission
+from app.models import (
+    Company,
+    Department,
+    Location,
+    MaintenancePlan,
+    Requester,
+    TaskCategory,
+    Ticket,
+    TicketTechnician,
+    User,
+)
+from app.schemas import (
+    AssetServiceAgeReportResponse,
+    AssetStatus,
+    ChronicRequesterDrilldownResponse,
+    ChronicRequesterTicketPage,
+    ClassificationRiskReportResponse,
+)
+from app.services.assets import build_asset_service_age_report
 from app.services.reports import (
     REPORT_COLUMNS,
+    build_chronic_requester_drilldown,
+    build_chronic_requester_tickets,
+    build_classification_risk_report,
     build_report,
     csv_chunks,
     percentage,
@@ -81,11 +103,16 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
             Location.name.label("location"),
             Department.name.label("department"),
             User.full_name.label("technician"),
+            Requester.employee_record_id.label("requester_employee_record_id"),
+            Requester.requester_type.label("requester_type"),
+            TaskCategory.parent_code.label("parent_category_code"),
         )
         .join(Company, Ticket.company_id == Company.id)
         .join(Location, Ticket.location_id == Location.id)
         .join(Department, Ticket.department_id == Department.id)
         .outerjoin(User, Ticket.assigned_tech_id == User.id)
+        .outerjoin(Requester, Ticket.requester_id == Requester.id)
+        .outerjoin(TaskCategory, Ticket.task_code == TaskCategory.code)
     )
     field = Ticket.date_finished if pms else Ticket.date_started
     query = query.where(field.between(start, end))
@@ -99,6 +126,23 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
         if value:
             query = query.where(column == value)
     records = (await db.execute(query)).all()
+    ticket_ids = [row[0].id for row in records]
+    collab_map: dict[UUID, list[tuple[UUID, str]]] = {}
+    if ticket_ids:
+        tech_rows = (
+            await db.execute(
+                select(TicketTechnician.ticket_id, User.id, User.full_name)
+                .join(User, User.id == TicketTechnician.technician_id)
+                .where(TicketTechnician.ticket_id.in_(ticket_ids))
+                .order_by(
+                    TicketTechnician.ticket_id,
+                    TicketTechnician.is_primary.desc(),
+                    TicketTechnician.assigned_at.asc(),
+                )
+            )
+        ).all()
+        for tid, uid, full_name in tech_rows:
+            collab_map.setdefault(tid, []).append((uid, full_name))
     return [
         SimpleNamespace(
             **{
@@ -109,6 +153,10 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
             location=row.location,
             department=row.department,
             technician=row.technician,
+            collaborators=collab_map.get(row[0].id, []),
+            requester_employee_record_id=row.requester_employee_record_id,
+            requester_type=row.requester_type,
+            parent_category_code=row.parent_category_code,
         )
         for row in records
     ]
@@ -172,7 +220,7 @@ async def kpis(
 @router.get("/hourly-demand")
 async def hourly_demand(
     db: DB,
-    user: SupervisorOrAdmin,
+    user: Annotated[User, Depends(require_permission("analytics:view"))],
     date_from: date | None = None,
     date_to: date | None = None,
     company_id: UUID | None = None,
@@ -214,11 +262,181 @@ async def hourly_demand(
     }
 
 
+@router.get(
+    "/chronic-requestors/drilldown",
+    response_model=ChronicRequesterDrilldownResponse,
+)
+async def chronic_requestors_drilldown(
+    db: DB,
+    user: Annotated[User, Depends(require_permission("reports:export"))],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    all_time: bool = False,
+    company_id: UUID | None = None,
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+    min_tickets: int = Query(3, ge=3, le=1000),
+    include_legacy: bool = True,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    start, end = await report_window(db, date_from, date_to, all_time)
+    rows = await load_rows(db, start, end, company_id, location_id, department_id)
+    persons = build_chronic_requester_drilldown(
+        rows, min_tickets=min_tickets, include_legacy=include_legacy
+    )
+    return {
+        "date_from": start,
+        "date_to": end,
+        "all_time": all_time,
+        "threshold": min_tickets,
+        "total": len(persons),
+        "offset": offset,
+        "limit": limit,
+        "reconciled_total_tickets": sum(p["total_tickets"] for p in persons),
+        "items": persons[offset : offset + limit],
+    }
+
+
+@router.get(
+    "/chronic-requestors/tickets",
+    response_model=ChronicRequesterTicketPage,
+)
+async def chronic_requestors_tickets(
+    db: DB,
+    user: Annotated[User, Depends(require_permission("reports:export"))],
+    identity_key: str = Query(min_length=1, max_length=300),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    all_time: bool = False,
+    company_id: UUID | None = None,
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+    group_company_id: UUID | None = None,
+    group_location_id: UUID | None = None,
+    group_department_id: UUID | None = None,
+    min_tickets: int = Query(3, ge=3, le=1000),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(20, ge=1, le=200),
+):
+    if not user_has_permission(user, "tickets:view"):
+        raise HTTPException(
+            403, "Ticket view permission required for requester drilldown"
+        )
+    start, end = await report_window(db, date_from, date_to, all_time)
+    rows = await load_rows(db, start, end, company_id, location_id, department_id)
+    items = build_chronic_requester_tickets(
+        rows,
+        identity_key=identity_key,
+        min_tickets=min_tickets,
+        group_company_id=group_company_id,
+        group_location_id=group_location_id,
+        group_department_id=group_department_id,
+    )
+    return {
+        "identity_key": identity_key,
+        "date_from": start,
+        "date_to": end,
+        "all_time": all_time,
+        "threshold": min_tickets,
+        "total": len(items),
+        "offset": offset,
+        "limit": limit,
+        "items": items[offset : offset + limit],
+    }
+
+
+@router.get("/asset-service-age", response_model=AssetServiceAgeReportResponse)
+async def asset_service_age_report(
+    db: DB,
+    user: Annotated[User, Depends(require_permission("analytics:view"))],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    all_time: bool = False,
+    company_id: UUID | None = None,
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+    asset_type: str | None = None,
+    status: AssetStatus | None = None,
+    include_inactive: bool = False,
+    include_unserviced: bool = True,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+):
+    start, end = await report_window(db, date_from, date_to, all_time)
+    as_of = local(now()).date()
+    summary, items = await build_asset_service_age_report(
+        db,
+        start=start,
+        end=end,
+        as_of=as_of,
+        company_id=company_id,
+        location_id=location_id,
+        department_id=department_id,
+        asset_type=asset_type,
+        status=status,
+        include_inactive=include_inactive,
+        include_unserviced=include_unserviced,
+    )
+    return {
+        "date_from": start,
+        "date_to": end,
+        "all_time": all_time,
+        "as_of": as_of,
+        "units": {
+            "age": "months",
+            "age_days": "days",
+            "service_count": "tickets",
+            "labor": "hours",
+            "service_cost": "currency",
+            "acquisition_cost": "currency",
+        },
+        "total": len(items),
+        "offset": offset,
+        "limit": limit,
+        "summary": summary,
+        "items": items[offset : offset + limit],
+    }
+
+
+@router.get(
+    "/classification-risk",
+    response_model=ClassificationRiskReportResponse,
+)
+async def classification_risk_report(
+    db: DB,
+    user: Annotated[User, Depends(require_permission("analytics:view"))],
+    date_from: date | None = None,
+    date_to: date | None = None,
+    all_time: bool = False,
+    company_id: UUID | None = None,
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+    risk: Literal["Low", "Medium", "High", "Critical", "unknown"] | None = None,
+    category_code: str | None = None,
+):
+    start, end = await report_window(db, date_from, date_to, all_time)
+    rows = await load_rows(db, start, end, company_id, location_id, department_id)
+    cat_names = {c.code: c.name for c in (await db.scalars(select(TaskCategory))).all()}
+    data = build_classification_risk_report(
+        rows,
+        cat_names,
+        risk_filter=risk,
+        category_code_filter=category_code,
+    )
+    return {
+        "date_from": start,
+        "date_to": end,
+        "all_time": all_time,
+        **data,
+    }
+
+
 @router.get("/{report_name}")
 async def report(
     report_name: REPORTS,
     db: DB,
-    user: SupervisorOrAdmin,
+    user: Annotated[User, Depends(require_permission("reports:export"))],
     date_from: date | None = None,
     date_to: date | None = None,
     all_time: bool = False,
@@ -253,11 +471,22 @@ async def report(
             if value:
                 query = query.where(column == value)
         plans = (await db.scalars(query)).all()
-        data = pms_report(rows, plans, local(now()).date(), bool(company_id))
+        loc_map = {
+            loc.id: loc.name for loc in (await db.scalars(select(Location))).all()
+        }
+        dept_map = {d.id: d.name for d in (await db.scalars(select(Department))).all()}
+        data = pms_report(
+            rows, plans, local(now()).date(), bool(company_id), loc_map, dept_map
+        )
     else:
         data = build_report(report_name, rows, now())
 
     if format in ("csv", "xlsx"):
+        if report_name == "hardware-vulnerability":
+            raise HTTPException(
+                400,
+                "Hardware Hotspots export has been removed; JSON data remains available.",
+            )
         columns = REPORT_COLUMNS[report_name]
         if format == "xlsx":
             import io

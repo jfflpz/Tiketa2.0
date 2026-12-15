@@ -10,6 +10,7 @@ import {
   WifiOff,
   ArrowLeft,
   RotateCcw,
+  Sparkles,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { useEmployeeIntake } from './hooks/useEmployeeIntake';
@@ -32,11 +33,13 @@ export const EmployeeTicketScreen: React.FC = () => {
   const clearVerificationContext = useAppStore((state) => state.clearVerificationContext);
   const copyTicketShareLink = useAppStore((state) => state.copyTicketShareLink);
   const fetchMyEmployeeTickets = useAppStore((state) => state.fetchMyEmployeeTickets);
-  // Check if URL has a tracking code without a token (?track= or ?verifyTicket= without ?token=)
+  const verifyTicketWithMatchSession = useAppStore((state) => state.verifyTicketWithMatchSession);
+  const employeeProfile = useAppStore((state) => state.employeeProfile);
+
   const initialTrackCode = React.useMemo(() => {
     if (typeof window === 'undefined') return '';
     const params = new URLSearchParams(window.location.search);
-    if (params.get('token')) return ''; // Has token -> closure verification, not public tracking
+    if (params.get('token')) return '';
     return params.get('track') || params.get('verifyTicket') || params.get('ticket') || '';
   }, []);
 
@@ -55,7 +58,7 @@ export const EmployeeTicketScreen: React.FC = () => {
   }, [verifyTicketCode, verifyToken, verificationStatus, initiateVerificationFlow]);
 
   const handleCopyLink = async (ticketCode: string, id: string) => {
-    const res = await copyTicketShareLink(ticketCode, id);
+    const res = await copyTicketShareLink(ticketCode, id, { mode: 'tracking' });
     if (res.success) {
       setCopiedTicketId(id);
       setTimeout(() => setCopiedTicketId(null), 2200);
@@ -73,28 +76,25 @@ export const EmployeeTicketScreen: React.FC = () => {
     null;
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col justify-between">
-      {/* 1. Header Bar */}
-      <KioskTopBar hubName={intake.activeHub.name} />
+    <div className="min-h-screen bg-canvas text-ink flex flex-col justify-between w-full max-w-full overflow-x-clip">
+      <KioskTopBar />
 
-      {/* 2. Main Content Area */}
-      <main className="max-w-4xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex-1 space-y-6">
-        {/* Verification Flow Branches when arriving with ?verifyTicket= */}
+      <main className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex-1 space-y-6">
         {verifyTicketCode ? (
           <div className="space-y-4">
             {verificationStatus === 'loading' && (
               <div className="bg-surface border border-line rounded-3xl p-10 text-center space-y-3 shadow-card max-w-md mx-auto animate-fade-in">
-                <Loader2 className="w-8 h-8 animate-spin text-zinc-900 mx-auto" />
+                <Loader2 className="w-8 h-8 animate-spin text-orange-500 mx-auto" />
                 <h3 className="font-bold text-sm text-ink">Verifying Ticket Access</h3>
                 <p className="text-xs text-ink-subtle">
-                  Validating security token for ticket <strong>{verifyTicketCode}</strong> with central IT server...
+                  Checking your link for ticket <strong>{verifyTicketCode}</strong>...
                 </p>
               </div>
             )}
 
             {verificationStatus === 'not_found' && (
               <div className="bg-surface border border-line rounded-3xl p-8 text-center space-y-4 shadow-card max-w-md mx-auto animate-fade-in">
-                <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-600 flex items-center justify-center mx-auto">
                   <AlertTriangle className="w-6 h-6" />
                 </div>
                 <div className="space-y-1">
@@ -116,7 +116,7 @@ export const EmployeeTicketScreen: React.FC = () => {
 
             {verificationStatus === 'expired' && (
               <div className="bg-surface border border-line rounded-3xl p-8 text-center space-y-4 shadow-card max-w-md mx-auto animate-fade-in">
-                <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-600 flex items-center justify-center mx-auto">
                   <Clock className="w-6 h-6" />
                 </div>
                 <div className="space-y-1">
@@ -139,7 +139,7 @@ export const EmployeeTicketScreen: React.FC = () => {
 
             {verificationStatus === 'forbidden' && (
               <div className="bg-surface border border-line rounded-3xl p-8 text-center space-y-4 shadow-card max-w-md mx-auto animate-fade-in">
-                <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-600 flex items-center justify-center mx-auto">
                   <ShieldAlert className="w-6 h-6" />
                 </div>
                 <div className="space-y-1">
@@ -162,7 +162,7 @@ export const EmployeeTicketScreen: React.FC = () => {
 
             {verificationStatus === 'network_error' && (
               <div className="bg-surface border border-line rounded-3xl p-8 text-center space-y-4 shadow-card max-w-md mx-auto animate-fade-in">
-                <div className="w-12 h-12 rounded-2xl bg-zinc-100 border border-zinc-200 text-zinc-600 flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-canvas border border-line text-ink-subtle flex items-center justify-center mx-auto">
                   <WifiOff className="w-6 h-6" />
                 </div>
                 <div className="space-y-1">
@@ -184,7 +184,7 @@ export const EmployeeTicketScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={clearVerificationContext}
-                    className="flex-1 py-2.5 px-4 bg-surface border border-line text-ink font-bold text-xs rounded-xl flex items-center justify-center gap-2 press-fx hover:bg-zinc-100"
+                    className="flex-1 py-2.5 px-4 bg-surface border border-line text-ink font-bold text-xs rounded-xl flex items-center justify-center gap-2 press-fx hover:bg-canvas"
                   >
                     <span>Back to Intake</span>
                   </button>
@@ -196,9 +196,7 @@ export const EmployeeTicketScreen: React.FC = () => {
               <div className="space-y-4">
                 <KioskVerifyCodeCard
                   ticketCode={verifyTicketCode}
-                  onUnlocked={() => {
-                    // Handled internally in verification slice
-                  }}
+                  onUnlocked={() => {}}
                 />
                 <div className="text-center">
                   <button
@@ -221,7 +219,6 @@ export const EmployeeTicketScreen: React.FC = () => {
             )}
           </div>
         ) : intake.submittedTicket ? (
-          /* Post-Submit Confirmation Receipt */
           <TicketSubmissionReceipt
             ticket={intake.submittedTicket}
             onReset={intake.resetIntake}
@@ -235,70 +232,83 @@ export const EmployeeTicketScreen: React.FC = () => {
           />
         ) : (
           <>
-            {/* Header Greeting & 3-Tab Selector */}
-            <div className="text-center space-y-3 pt-2">
-              <h1 className="text-2xl sm:text-3xl font-black text-ink tracking-tight">
-                How can IT Support assist you today?
-              </h1>
-              <p className="text-xs sm:text-sm text-ink-subtle max-w-lg mx-auto leading-relaxed">
-                Report workstation, ticketing, network, or hardware issues across Five Star terminals in under 30 seconds.
-              </p>
+            {/* Friendly Hero Greeting + Tab Bar */}
+            <div className="bg-surface border border-line rounded-3xl p-5 sm:p-6 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-5 animate-card-in stagger-1">
+              <div className="space-y-1.5 text-center lg:text-left">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-orange-50 dark:bg-orange-500/15 border border-orange-200 dark:border-orange-500/30 text-[11px] font-bold text-orange-700 dark:text-orange-300">
+                  <Sparkles className="w-3 h-3" />
+                  <span>Quick Help • Takes Under 30 Seconds</span>
+                </div>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-ink tracking-tight">
+                  How can IT Support assist you today?
+                </h1>
+                <p className="text-xs sm:text-sm text-ink-subtle max-w-xl leading-relaxed">
+                  Having trouble with a printer, internet, POS, or computer? Let us know in 3 easy steps and we&apos;ll send help to your station.
+                </p>
+              </div>
 
-              <div className="inline-flex items-center gap-1.5 p-1 bg-surface border border-line rounded-2xl shadow-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('create');
-                    setDetailTicketId(null);
-                  }}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-1.5 ${
-                    tab === 'create'
-                      ? 'bg-zinc-900 text-white shadow-xs'
-                      : 'text-ink-subtle hover:text-ink'
-                  }`}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Create Ticket</span>
-                </button>
+              <div className="flex justify-center lg:justify-end shrink-0">
+                <div className="inline-flex max-w-full overflow-x-auto items-center gap-1 p-1.5 bg-canvas border border-line rounded-2xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('create');
+                      setDetailTicketId(null);
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
+                      tab === 'create'
+                        ? 'bg-zinc-900 text-white shadow-xs'
+                        : 'text-ink-subtle hover:text-ink'
+                    }`}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Create Ticket</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('my_tickets');
-                    fetchMyEmployeeTickets();
-                  }}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-1.5 ${
-                    tab === 'my_tickets'
-                      ? 'bg-zinc-900 text-white shadow-xs'
-                      : 'text-ink-subtle hover:text-ink'
-                  }`}
-                >
-                  <ListFilter className="w-3.5 h-3.5" />
-                  <span>My Tickets</span>
-                  <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-canvas text-ink-subtle ml-1">
-                    {employeeTickets.length}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('my_tickets');
+                      fetchMyEmployeeTickets();
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
+                      tab === 'my_tickets'
+                        ? 'bg-zinc-900 text-white shadow-xs'
+                        : 'text-ink-subtle hover:text-ink'
+                    }`}
+                  >
+                    <ListFilter className="w-3.5 h-3.5" />
+                    <span>My Tickets</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono tabular-nums ${
+                        tab === 'my_tickets'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-surface border border-line text-ink-subtle'
+                      }`}
+                    >
+                      {employeeTickets.length}
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('lookup');
-                    setDetailTicketId(null);
-                  }}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-1.5 ${
-                    tab === 'lookup'
-                      ? 'bg-zinc-900 text-white shadow-xs'
-                      : 'text-ink-subtle hover:text-ink'
-                  }`}
-                >
-                  <Search className="w-3.5 h-3.5" />
-                  <span>Track Code</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('lookup');
+                      setDetailTicketId(null);
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
+                      tab === 'lookup'
+                        ? 'bg-zinc-900 text-white shadow-xs'
+                        : 'text-ink-subtle hover:text-ink'
+                    }`}
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>Track Code</span>
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* TAB 1: CREATE TICKET */}
             {tab === 'create' && (
               <KioskIntakeForm
                 employeeId={intake.employeeId}
@@ -318,12 +328,25 @@ export const EmployeeTicketScreen: React.FC = () => {
                 onSelectTask={intake.setSelectedTask}
                 description={intake.description}
                 onDescriptionChange={intake.setDescription}
+                isReportingOnBehalf={intake.isReportingOnBehalf}
+                onToggleReportingOnBehalf={intake.setIsReportingOnBehalf}
+                actualRequesterEmployeeId={intake.actualRequesterEmployeeId}
+                onActualRequesterEmployeeIdChange={intake.setActualRequesterEmployeeId}
+                coworkerProfile={intake.coworkerProfile}
+                isCheckingCoworker={intake.isCheckingCoworker}
+                coworkerError={intake.coworkerError}
+                onPreviewCoworker={() => {
+                  void intake.handlePreviewCoworker();
+                }}
                 isSubmitting={intake.isSubmitting}
                 onSubmit={intake.handleSubmit}
+                onGoToTrack={() => {
+                  setTab('lookup');
+                  setDetailTicketId(null);
+                }}
               />
             )}
 
-            {/* TAB 2: MY TICKETS (LIST vs EXPANDED DETAIL) */}
             {tab === 'my_tickets' && (
               selectedEmployeeTicket ? (
                 <EmployeeTicketDetails
@@ -333,14 +356,21 @@ export const EmployeeTicketScreen: React.FC = () => {
               ) : (
                 <EmployeeTicketsPanel
                   tickets={employeeTickets}
-                  onSelectTicket={(id) => setDetailTicketId(id)}
+                  currentEmployeeId={employeeProfile?.employeeId}
+                  currentEmployeeName={employeeProfile?.fullName}
+                  onSelectTicket={(id) => {
+                    setDetailTicketId(id);
+                    const found = employeeTickets.find((t) => t.id === id || t.ticketCode === id);
+                    if (found) {
+                      void verifyTicketWithMatchSession(found.ticketCode);
+                    }
+                  }}
                   onCopyLink={handleCopyLink}
                   copiedId={copiedTicketId}
                 />
               )
             )}
 
-            {/* TAB 3: LOOKUP CODE */}
             {tab === 'lookup' && (
               <KioskTrackLookupTab initialCode={initialTrackCode} />
             )}
@@ -348,9 +378,8 @@ export const EmployeeTicketScreen: React.FC = () => {
         )}
       </main>
 
-      {/* 3. Footer */}
-      <footer className="border-t border-line/60 bg-surface/50 py-4 text-center text-xs text-ink-subtle">
-        <p>© 2026 Pangasinan Five Star Bus Co., Inc. • Central IT Operations System</p>
+      <footer className="border-t border-line bg-surface/60 py-4 text-center text-xs text-ink-subtle">
+        <p>© 2026 Central IT Operations System • Employee Self-Service Help Desk</p>
       </footer>
     </div>
   );
