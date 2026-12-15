@@ -4,6 +4,7 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import Integer, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -16,6 +17,7 @@ from app.api.deps import (
 )
 from app.core.cache import (
     check_session_cooldown,
+    invalidate_queue_version,
     rate_limit,
     record_matching_attempt,
 )
@@ -27,6 +29,7 @@ from app.core.security import (
     hash_password,
     issue_match_token,
     verify_match_token,
+    verify_password,
 )
 from app.models import (
     Company,
@@ -396,6 +399,8 @@ async def users(
             full_name=u.full_name,
             role=u.role,
             staff_title=u.staff_title,
+            department=u.department,
+            location_id=u.location_id,
             is_active=u.is_active,
             custom_permissions=list(u.custom_permissions or []),
             effective_permissions=u.effective_permissions,
@@ -487,6 +492,8 @@ async def update_staff_availability(
         full_name=target.full_name,
         role=target.role,
         staff_title=target.staff_title,
+        department=target.department,
+        location_id=target.location_id,
         is_active=target.is_active,
         custom_permissions=list(target.custom_permissions or []),
         effective_permissions=target.effective_permissions,
@@ -516,12 +523,20 @@ async def create_user(body: UserCreate, db: DB, actor: SupervisorOrAdmin):
     ):
         raise HTTPException(409, "A user with this username or email already exists")
 
+    if body.location_id is not None:
+        loc = await db.get(Location, body.location_id)
+        if not loc:
+            raise HTTPException(422, "Invalid location_id")
+
     user = User(
         username=clean_username,
         email=clean_email,
         full_name=body.full_name.strip(),
         role=body.role,
-        password_hash=hash_password(body.password),
+        staff_title=body.staff_title.strip() if body.staff_title else None,
+        department=body.department.strip() if body.department else None,
+        location_id=body.location_id,
+        password_hash=await run_in_threadpool(hash_password, body.password),
         is_active=True,
     )
     db.add(user)
@@ -565,15 +580,66 @@ async def update_user(
                 label = "administrator" if user.role == "admin" else "supervisor"
                 raise HTTPException(409, f"Cannot modify the last active {label}")
 
+    security_changed = (
+        (is_supervisor and body.role is not None and body.role != user.role)
+        or (
+            is_supervisor
+            and body.is_active is not None
+            and body.is_active != user.is_active
+        )
+        or (not is_supervisor and body.is_active is True and not user.is_active)
+    )
+
+    if body.email is not None:
+        clean_email = str(body.email).strip().lower()
+        current_email = (user.email or "").strip().lower()
+        if clean_email != current_email:
+            if current_email:
+                raise HTTPException(
+                    403,
+                    "Existing account email can only be changed by the account owner via My Profile verification.",
+                )
+            if await db.scalar(
+                select(User.id).where(
+                    func.lower(User.email) == clean_email, User.id != user.id
+                )
+            ):
+                raise HTTPException(409, "A user with this email already exists")
+            security_changed = True
+
+    if "location_id" in body.model_fields_set:
+        if body.location_id is not None:
+            loc = await db.get(Location, body.location_id)
+            if not loc:
+                raise HTTPException(422, "Invalid location_id")
+        user.location_id = body.location_id
+
+    if "staff_title" in body.model_fields_set:
+        clean_title = body.staff_title.strip() if body.staff_title else None
+        user.staff_title = clean_title or None
+
+    if "department" in body.model_fields_set:
+        clean_dept = body.department.strip() if body.department else None
+        user.department = clean_dept or None
+
     if body.custom_permissions is not None:
         from app.core.permissions import ALL_PERMISSIONS
 
         invalid = set(body.custom_permissions) - set(ALL_PERMISSIONS)
         if invalid:
             raise HTTPException(422, f"Invalid permissions: {sorted(invalid)}")
-        user.custom_permissions = sorted(set(body.custom_permissions))
+        next_perms = sorted(set(body.custom_permissions))
+        if next_perms != sorted(set(user.custom_permissions or [])):
+            security_changed = True
+        user.custom_permissions = next_perms
 
-    exclude_fields = {"password", "custom_permissions"}
+    exclude_fields = {
+        "password",
+        "custom_permissions",
+        "location_id",
+        "staff_title",
+        "department",
+    }
     if not is_supervisor:
         exclude_fields.update({"role", "is_active"})
 
@@ -582,13 +648,34 @@ async def update_user(
         exclude=exclude_fields,
     ).items():
         setattr(user, key, value)
-    if is_supervisor and body.is_active is False:
-        from app.core.cache import cache
-
-        await cache.set(f"revoked-user:{user.id}", "1", ex=86400 * 7)
-    user.token_version += 1
+    if security_changed:
+        user.token_version += 1
     await db.commit()
     return user
+
+
+@router.post("/admin/users/{user_id}/unlock-login")
+async def admin_unlock_user_login(
+    user_id: UUID,
+    db: DB,
+    acting_lead: SupervisorOrAdmin,
+):
+    target = await db.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "Target user not found")
+
+    from app.core.cache import cache
+
+    patterns = [f"login:ip:*:{digest(target.username.lower())}"]
+    if target.email:
+        patterns.append(f"login:ip:*:{digest(target.email.lower())}")
+    keys_to_clear: list[str] = []
+    for pat in patterns:
+        keys_to_clear.extend(await cache.keys(pat))
+    keys_to_clear = list(dict.fromkeys(keys_to_clear))
+    if keys_to_clear:
+        await cache.delete(*keys_to_clear)
+    return {"cleared": len(keys_to_clear), "username": target.username}
 
 
 @router.post("/admin/users/{user_id}/reset-password")
@@ -611,6 +698,13 @@ async def admin_update_username(
     db: DB,
     acting_admin: SupervisorOrAdmin,
 ):
+    if body.acting_admin_password is not None:
+        valid_pw = await run_in_threadpool(
+            verify_password, body.acting_admin_password, acting_admin.password_hash
+        )
+        if not valid_pw:
+            raise HTTPException(403, "Invalid administrator or supervisor password")
+
     target = await db.get(User, user_id)
     if not target:
         raise HTTPException(404, "Target user not found")
@@ -755,6 +849,7 @@ async def create_plan(body: PlanInput, db: DB, admin: SupervisorOrAdmin):
     plan = MaintenancePlan(**body.model_dump())
     db.add(plan)
     await db.commit()
+    await invalidate_queue_version()
     return {"id": plan.id, **body.model_dump()}
 
 
@@ -767,6 +862,7 @@ async def update_plan(plan_id: UUID, body: PlanInput, db: DB, admin: SupervisorO
     for key, value in body.model_dump().items():
         setattr(plan, key, value)
     await db.commit()
+    await invalidate_queue_version()
     return {"id": plan.id, **body.model_dump()}
 
 

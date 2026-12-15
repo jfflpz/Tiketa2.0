@@ -188,9 +188,8 @@ describe('F-03 Two-Man Rule & Supervisor Approval Queue Suite', () => {
       />
     );
 
-    // Fill form (F-B2: username placeholder is 'Auto-generated if blank'; password is required)
+    // Fill form (F-B2: username placeholder is 'Auto-generated if blank'; server generates password)
     fireEvent.change(screen.getByPlaceholderText('Auto-generated if blank'), { target: { value: 'r.cadiente' } });
-    fireEvent.change(screen.getByPlaceholderText('Min. 12 characters'), { target: { value: 'ValidPassword123!' } });
     fireEvent.change(screen.getByPlaceholderText('e.g. Angelo P. Cruz'), { target: { value: 'Rafael Cadiente' } });
     fireEvent.change(screen.getByPlaceholderText('a.cruz@fivestar.com.ph'), { target: { value: 'r.cadiente@fivestar.com.ph' } });
 

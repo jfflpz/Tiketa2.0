@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { EditITStaffModal } from '../src/features/team/components/EditITStaffModal';
+import { CreateITStaffModal } from '../src/features/team/components/CreateITStaffModal';
 import { PendingApprovalsQueue } from '../src/features/team/components/PendingApprovalsQueue';
 import { accountRequestsApi, adminApi } from '../src/api/client';
 import { useAppStore } from '../src/store/useAppStore';
@@ -21,6 +22,7 @@ vi.mock('../src/api/client', async () => {
       getUsers: vi.fn().mockResolvedValue([]),
       updateUsername: vi.fn(),
       resetUserPassword: vi.fn(),
+      unlockUserLogin: vi.fn(),
     },
   };
 });
@@ -45,6 +47,10 @@ const baseMember: TeamMember = {
 };
 
 describe('Role Change Governance & Supervisor Full Parity', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     useAppStore.setState({
@@ -223,5 +229,74 @@ describe('Role Change Governance & Supervisor Full Parity', () => {
       expect(accountRequestsApi.approve).toHaveBeenCalledWith('req-rc-2');
     });
     expect(screen.queryByRole('dialog', { name: /Temporary Account Credentials/i })).toBeNull();
+  });
+
+  it('locks existing email in EditITStaffModal, edits title/dept/location, and triggers Unlock Login', async () => {
+    vi.mocked(adminApi.unlockUserLogin).mockResolvedValue({ cleared: 2, username: 'stephen' });
+    useAppStore.setState({
+      serverDictionaries: {
+        companies: [],
+        locations: [{ id: 'loc-cma', code: 'CMA', name: 'Cubao Maya' }],
+        departments: [],
+        tasks: [],
+        location_departments: [],
+      },
+      currentUser: {
+        id: 'u-sup',
+        name: 'Supervisor User',
+        username: 'supervisor',
+        email: 'sup@fivestarbus.com',
+        role: 'supervisor',
+        title: 'Supervisor',
+        avatar: 'SU',
+      },
+    });
+
+    const onSubmit = vi.fn().mockResolvedValue(true);
+    render(
+      <EditITStaffModal isOpen={true} onClose={vi.fn()} member={baseMember} onSubmit={onSubmit} />
+    );
+
+    const emailInput = screen.getByPlaceholderText('specialist@fivestar.com.ph') as HTMLInputElement;
+    expect(emailInput.disabled).toBe(true);
+
+    fireEvent.change(screen.getByPlaceholderText('e.g. IT Supervisor'), {
+      target: { value: 'Senior IT Supervisor' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('e.g. IT Operations'), {
+      target: { value: 'Network & Depot Systems' },
+    });
+    fireEvent.change(screen.getByLabelText('Primary Location Hub'), {
+      target: { value: 'loc-cma' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Unlock Login/i }));
+    await waitFor(() => {
+      expect(adminApi.unlockUserLogin).toHaveBeenCalledWith(baseMember.id);
+    });
+
+    fireEvent.click(screen.getByText('Save Account Changes'));
+    expect(screen.getByText('Supervisor Authorization')).toBeTruthy();
+    const passInputs = screen.getAllByPlaceholderText('Enter your current supervisor password');
+    fireEvent.change(passInputs[passInputs.length - 1], { target: { value: 'SupSecret123!' } });
+    fireEvent.click(screen.getByText('Authorize & Save'));
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        baseMember.id,
+        expect.objectContaining({
+          staffTitle: 'Senior IT Supervisor',
+          department: 'Network & Depot Systems',
+          locationId: 'loc-cma',
+        })
+      );
+    });
+  });
+
+  it('omits unused password input from CreateITStaffModal', () => {
+    render(
+      <CreateITStaffModal isOpen={true} onClose={vi.fn()} onSubmit={vi.fn().mockResolvedValue(true)} />
+    );
+    expect(screen.queryByPlaceholderText('Min. 12 characters')).toBeNull();
   });
 });

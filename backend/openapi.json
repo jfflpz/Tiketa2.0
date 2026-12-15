@@ -396,6 +396,19 @@
       "AdminUsernameUpdateRequest": {
         "additionalProperties": false,
         "properties": {
+          "acting_admin_password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acting Admin Password"
+          },
           "username": {
             "maxLength": 50,
             "minLength": 3,
@@ -7427,6 +7440,18 @@
       "UserCreate": {
         "additionalProperties": false,
         "properties": {
+          "department": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
           "email": {
             "format": "email",
             "maxLength": 150,
@@ -7438,6 +7463,18 @@
             "minLength": 2,
             "title": "Full Name",
             "type": "string"
+          },
+          "location_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
           },
           "password": {
             "maxLength": 128,
@@ -7454,6 +7491,19 @@
             ],
             "title": "Role",
             "type": "string"
+          },
+          "staff_title": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staff Title"
           },
           "username": {
             "maxLength": 50,
@@ -7572,6 +7622,17 @@
             "title": "Custom Permissions",
             "type": "array"
           },
+          "department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
           "effective_permissions": {
             "items": {
               "type": "string"
@@ -7595,6 +7656,18 @@
           "is_active": {
             "title": "Is Active",
             "type": "boolean"
+          },
+          "location_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
           },
           "role": {
             "enum": [
@@ -7649,6 +7722,18 @@
               }
             ],
             "title": "Custom Permissions"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
           },
           "email": {
             "anyOf": [
@@ -8951,6 +9036,52 @@
           }
         ],
         "summary": "Admin Reset Password",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/unlock-login": {
+      "post": {
+        "operationId": "admin_unlock_user_login_api_v1_admin_users__user_id__unlock_login_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Unlock User Login",
         "tags": [
           "Directory"
         ]
@@ -13336,6 +13467,54 @@
     "/api/v1/tickets/job-logs/export": {
       "get": {
         "operationId": "export_job_logs_xlsx_api_v1_tickets_job_logs_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 5000,
+              "maximum": 20000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -13344,6 +13523,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [

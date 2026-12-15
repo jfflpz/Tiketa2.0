@@ -770,12 +770,12 @@ async def require_delegation_manager(
     staff_user: User | None,
     emp_claims: dict | None,
 ) -> Employee | None:
-    """Allow IT/admin or verified requester owner (never delegates or interns/supervisors) to manage delegations."""
+    """Allow IT, supervisor, admin, or verified requester owner (never delegates or interns) to manage delegations."""
     if staff_user:
-        if staff_user.role not in ("it", "admin"):
+        if staff_user.role not in ("it", "supervisor", "admin"):
             raise HTTPException(
                 403,
-                "Only IT staff, administrators, or the verified requester may manage delegations",
+                "Only IT staff, supervisors, administrators, or the verified requester may manage delegations",
             )
         return None
 

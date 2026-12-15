@@ -26,6 +26,9 @@ class UserCreate(Input):
     full_name: str = Field(min_length=2, max_length=150)
     role: StaffRole
     password: str = Field(min_length=12, max_length=128)
+    staff_title: str | None = Field(default=None, min_length=2, max_length=80)
+    department: str | None = Field(default=None, max_length=100)
+    location_id: UUID | None = None
 
 
 class UserUpdate(Input):
@@ -33,6 +36,7 @@ class UserUpdate(Input):
     email: EmailStr | None = Field(default=None, max_length=150)
     role: StaffRole | None = None
     staff_title: str | None = Field(default=None, min_length=2, max_length=80)
+    department: str | None = Field(default=None, max_length=100)
     location_id: UUID | None = None
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=12, max_length=128)
@@ -72,6 +76,9 @@ class PasswordRecoveryConfirm(Input):
 
 class AdminUsernameUpdateRequest(Input):
     username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
+    acting_admin_password: str | None = Field(
+        default=None, min_length=1, max_length=128
+    )
 
 
 class UserOut(BaseModel):
@@ -82,6 +89,8 @@ class UserOut(BaseModel):
     full_name: str
     role: StaffRole
     staff_title: str | None = None
+    department: str | None = None
+    location_id: UUID | None = None
     is_active: bool
     closed_repairs: int = 0
     active_bench: int = 0
@@ -94,7 +103,6 @@ class UserOut(BaseModel):
     availability_updated_at: datetime | None = None
     availability_updated_by_id: UUID | None = None
     availability_updated_by_name: str | None = None
-    avatar_url: str | None = None
 
     @model_validator(mode="after")
     def fill_default_staff_title(self):
@@ -540,9 +548,6 @@ class TicketChecklistOut(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     steps: list[TicketChecklistStepOut] = []
-
-
-RequestableRole = Literal["intern", "it", "supervisor", "admin"]
 
 
 class AccountRequestCreate(Input):

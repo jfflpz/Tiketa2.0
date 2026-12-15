@@ -17,7 +17,9 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from fastapi.concurrency import run_in_threadpool
 from pydantic import TypeAdapter
+from redis.exceptions import RedisError
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -86,6 +88,7 @@ from app.services.categories import (
     resolve_category_risk,
     validate_ticket_classification,
 )
+from app.services.reports import build_styled_xlsx
 from app.services.tickets import (
     apply_reopen_reset,
     build_delegation_out,
@@ -650,17 +653,23 @@ async def queue(
     clean_search = q.strip().lower() if q and q.strip() else None
     key: str | None = None
     if not clean_search:
-        version = await cache.get("queue:version") or "0"
-        status_key = status or "DEFAULT"
-        tech_key = str(technician_id) if technician_id else "NONE"
-        loc_key = str(location_id) if location_id else "NONE"
-        task_key = task_code.strip().upper() if task_code else "NONE"
-        risk_key = risk or "NONE"
-        unlinked_key = "1" if unlinked_only else "0"
-        key = f"queue:{version}:{status_key}:{tech_key}:{loc_key}:{task_key}:{risk_key}:{unlinked_key}:{order}:{offset}:{limit}"
-        cached = await cache.get(key)
-        if cached:
-            return Response(decrypt(cached), media_type="application/json")
+        try:
+            version = await cache.get("queue:version") or "0"
+            status_key = status or "DEFAULT"
+            tech_key = str(technician_id) if technician_id else "NONE"
+            loc_key = str(location_id) if location_id else "NONE"
+            task_key = task_code.strip().upper() if task_code else "NONE"
+            risk_key = risk or "NONE"
+            unlinked_key = "1" if unlinked_only else "0"
+            key = f"queue:{version}:{status_key}:{tech_key}:{loc_key}:{task_key}:{risk_key}:{unlinked_key}:{order}:{offset}:{limit}"
+            cached = await cache.get(key)
+            if cached:
+                return Response(decrypt(cached), media_type="application/json")
+        except RedisError as exc:
+            logger.warning(
+                "Redis read failed in queue cache; falling back to DB: %s", exc
+            )
+            key = None
     query = select(Ticket)
 
     if status == "ALL":
@@ -763,7 +772,10 @@ async def queue(
     payload = queue_adapter.dump_json(queue_adapter.validate_python(rows)).decode()
 
     if key is not None:
-        await cache.set(key, encrypt(payload), ex=5)
+        try:
+            await cache.set(key, encrypt(payload), ex=5)
+        except RedisError as exc:
+            logger.warning("Redis write failed in queue cache: %s", exc)
 
     return Response(payload, media_type="application/json")
 
@@ -904,17 +916,31 @@ async def ticket_history(
 async def export_job_logs_xlsx(
     db: DB,
     user: CurrentUser,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    limit: int = Query(5000, ge=1, le=20000),
 ):
-    import io
-
-    import openpyxl
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(422, "Start date must not be after end date")
 
     query = select(Ticket).order_by(Ticket.created_at.desc())
+    if date_from:
+        query = query.where(Ticket.date_started >= date_from)
+    if date_to:
+        query = query.where(Ticket.date_started <= date_to)
     if user.role in ("intern", "it"):
-        query = query.where(Ticket.assigned_tech_id == user.id)
+        query = query.where(
+            or_(
+                Ticket.assigned_tech_id == user.id,
+                Ticket.id.in_(
+                    select(TicketTechnician.ticket_id).where(
+                        TicketTechnician.technician_id == user.id
+                    )
+                ),
+            )
+        )
 
-    ticket_rows = (await db.scalars(query)).all()
+    ticket_rows = (await db.scalars(query.limit(limit))).all()
 
     company_ids = {t.company_id for t in ticket_rows}
     dept_ids = {t.department_id for t in ticket_rows}
@@ -960,10 +986,6 @@ async def export_job_logs_xlsx(
         else {}
     )
 
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Job Logs"
-
     headers = [
         "Company",
         "Mode",
@@ -981,74 +1003,35 @@ async def export_job_logs_xlsx(
         "Location",
         "Worked_By",
     ]
-    ws.append(headers)
-
-    ws.row_dimensions[1].height = 24.0
-    header_fill = PatternFill(
-        start_color="1F4E78", end_color="1F4E78", fill_type="solid"
-    )
-    header_font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
-    header_align = Alignment(horizontal="center", vertical="center")
-    for col_idx in range(1, len(headers) + 1):
-        cell = ws.cell(row=1, column=col_idx)
-        cell.fill = header_fill
-        cell.font = header_font
-        cell.alignment = header_align
-
-    thin_border = Border(
-        left=Side(style="thin", color="BFBFBF"),
-        right=Side(style="thin", color="BFBFBF"),
-        top=Side(style="thin", color="BFBFBF"),
-        bottom=Side(style="thin", color="BFBFBF"),
-    )
-    data_font = Font(name="Arial", size=10)
-    data_align = Alignment(vertical="center")
-
+    rows_data = []
     for t in ticket_rows:
         view = ticket_view(t)
-        raw_vals = [
-            companies.get(t.company_id, ""),
-            t.mode or "",
-            depts.get(t.department_id, ""),
-            t.requester_name or "",
-            t.task_code or "",
-            view.get("description", ""),
-            t.month or "",
-            str(t.date_started) if t.date_started else "",
-            t.started_at.strftime("%H:%M:%S") if t.started_at else "",
-            t.resolved_at.strftime("%H:%M:%S") if t.resolved_at else "",
-            float(t.duration) if t.duration is not None else "",
-            str(t.date_finished) if t.date_finished else "",
-            t.status or "",
-            locs.get(t.location_id, ""),
-            techs.get(t.assigned_tech_id, "Unassigned"),
-        ]
-        sanitized = []
-        for val in raw_vals:
-            if isinstance(val, str) and val.startswith(("=", "+", "-", "@")):
-                val = f"'{val}"
-            sanitized.append(val)
-        ws.append(sanitized)
-        row_idx = ws.max_row
-        for col_idx in range(1, len(headers) + 1):
-            c = ws.cell(row=row_idx, column=col_idx)
-            c.font = data_font
-            c.border = thin_border
-            c.alignment = data_align
+        rows_data.append(
+            [
+                companies.get(t.company_id, ""),
+                t.mode or "",
+                depts.get(t.department_id, ""),
+                t.requester_name or "",
+                t.task_code or "",
+                view.get("description", ""),
+                t.month or "",
+                str(t.date_started) if t.date_started else "",
+                t.started_at.strftime("%H:%M:%S") if t.started_at else "",
+                t.resolved_at.strftime("%H:%M:%S") if t.resolved_at else "",
+                float(t.duration) if t.duration is not None else "",
+                str(t.date_finished) if t.date_finished else "",
+                t.status or "",
+                locs.get(t.location_id, ""),
+                techs.get(t.assigned_tech_id, "Unassigned"),
+            ]
+        )
 
-    for col in ws.columns:
-        max_len = max(len(str(cell.value or "")) for cell in col)
-        col_letter = openpyxl.utils.get_column_letter(col[0].column)
-        ws.column_dimensions[col_letter].width = min(max(max_len + 4, 12), 60)
-
-    ws.views.sheetView[0].showGridLines = True
-    ws.freeze_panes = "A2"
-    buf = io.BytesIO()
-    wb.save(buf)
-    buf.seek(0)
+    xlsx_bytes = await run_in_threadpool(
+        build_styled_xlsx, "Job Logs", headers, rows_data, auto_fit_width=True
+    )
 
     return Response(
-        content=buf.getvalue(),
+        content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="job_logs.xlsx"'},
     )
@@ -1486,12 +1469,12 @@ async def assign_ticket(
 
     if (
         not target_tech
-        or target_tech.role not in ("it", "intern", "admin")
+        or target_tech.role not in ("it", "intern", "supervisor", "admin")
         or not target_tech.is_active
     ):
         raise HTTPException(
             422,
-            "Target technician must be an active technician with IT, intern, or admin role",
+            "Target technician must be an active technician with IT, intern, supervisor, or admin role",
         )
 
     # Idempotent no-op if already assigned to this technician
@@ -1603,7 +1586,7 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
     notify_status: Literal["sent", "skipped_no_email", "delivery_failed"] | None = None
 
     if row.status == "OPEN" and body.status == "PROG":
-        if user.role in ("intern", "supervisor"):
+        if user.role == "intern":
             raise HTTPException(
                 403, f"Role '{user.role}' cannot claim tickets directly from the queue"
             )
@@ -1653,9 +1636,10 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
         if settings.ENVIRONMENT != "production" and row.requester_contact_enc:
             closure_url = mail.build_closure_url(row.ticket_code, str(row.id), token)
     elif row.status == "RESL" and body.status == "CLSD":
-        if user.role != "admin":
+        if user.role not in ("admin", "supervisor"):
             raise HTTPException(
-                403, "Requester confirmation or administrator override required"
+                403,
+                "Requester confirmation, supervisor, or administrator override required",
             )
 
         if now() - row.updated_at < timedelta(hours=72):
@@ -1682,14 +1666,10 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
         row.updated_at = override_time
 
     elif row.status in ("RESL", "CLSD") and body.status == "PROG":
-        if user.role == "supervisor":
-            raise HTTPException(
-                403, "Supervisor role does not have operational mutation permissions"
-            )
-        if user.role != "admin" and row.assigned_tech_id != user.id:
+        if user.role not in ("admin", "supervisor") and row.assigned_tech_id != user.id:
             raise HTTPException(
                 403,
-                "Only the assigned technician or administrator can reopen this ticket",
+                "Only the assigned technician, supervisor, or administrator can reopen this ticket",
             )
         closed_ref = row.closed_at or row.user_confirmed_at or row.updated_at
         if row.status == "CLSD" and (now() - closed_ref > timedelta(hours=72)):

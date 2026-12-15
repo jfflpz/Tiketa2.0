@@ -9,7 +9,14 @@ from sqlalchemy import select
 from app.core.cache import invalidate_queue_version
 from app.core.security import encrypt
 from app.db.session import AsyncSessionLocal
-from app.models import Company, LocationDepartment, TaskCategory, Ticket, User
+from app.models import (
+    Company,
+    LocationDepartment,
+    TaskCategory,
+    Ticket,
+    TicketTechnician,
+    User,
+)
 from app.services.tickets import now
 
 
@@ -139,6 +146,35 @@ async def test_sprint5_b04_admin_username_cooldown(client, accounts):
 
 
 @pytest.mark.asyncio
+async def test_sprint5_b04_username_acting_password_verification(client, accounts):
+    """Ensure PATCH /admin/users/{id}/username accepts acting_admin_password and enforces 403 on mismatch."""
+    async with AsyncSessionLocal() as db:
+        target = await db.scalar(select(User).where(User.username == "tech2"))
+        target_id = str(target.id)
+
+    res_bad = await client.patch(
+        f"/api/v1/admin/users/{target_id}/username",
+        json={
+            "username": "tech2_renamed",
+            "acting_admin_password": "wrong-password",
+        },
+        headers=accounts["supervisor"],
+    )
+    assert res_bad.status_code == 403
+
+    res_ok = await client.patch(
+        f"/api/v1/admin/users/{target_id}/username",
+        json={
+            "username": "tech2_renamed",
+            "acting_admin_password": "correct-horse-battery",
+        },
+        headers=accounts["supervisor"],
+    )
+    assert res_ok.status_code == 200
+    assert res_ok.json()["username"] == "tech2_renamed"
+
+
+@pytest.mark.asyncio
 async def test_sprint5_b07_job_logs_xlsx_export(client, accounts):
     """S5-02: Export job logs as styled XLSX with canonical columns."""
     res = await client.get(
@@ -220,3 +256,73 @@ async def test_sprint5_b02_queue_priority_sorting(client, accounts):
     high_idx = next(i for i, c in enumerate(codes) if "T-HIGH" in c)
     low_idx = next(i for i, c in enumerate(codes) if "T-LOW" in c)
     assert crit_idx < high_idx < low_idx
+
+
+@pytest.mark.asyncio
+async def test_audit_batch2_queue_redis_fail_open_and_collab_xlsx_export(
+    client, accounts, monkeypatch
+):
+    """Queue falls back to Postgres on Redis failure, and XLSX job-log export includes collaborator tickets."""
+    from redis.exceptions import RedisError
+
+    collab_req = f"Collab Req {uuid4().hex[:6]}"
+    async with AsyncSessionLocal() as db:
+        loc_dept = await db.scalar(select(LocationDepartment).limit(1))
+        company = await db.scalar(select(Company).limit(1))
+        admin_u = await db.scalar(select(User).where(User.username == "admin"))
+        tech_u = await db.scalar(select(User).where(User.username == "tech"))
+
+        ticket = Ticket(
+            ticket_code=f"T-COL-{uuid4().hex[:6].upper()}",
+            company_id=company.id,
+            location_id=loc_dept.location_id,
+            department_id=loc_dept.department_id,
+            requester_name=collab_req,
+            task_code="NET-CFG",
+            description_enc=encrypt("Collaborator export verification"),
+            month="December 2026",
+            date_started=now().date(),
+            started_at=now(),
+            status="PROG",
+            assigned_tech_id=admin_u.id,
+            created_at=now(),
+            updated_at=now(),
+        )
+        db.add(ticket)
+        await db.flush()
+        db.add(
+            TicketTechnician(
+                ticket_id=ticket.id,
+                technician_id=tech_u.id,
+                assigned_at=now(),
+                is_primary=False,
+            )
+        )
+        await db.commit()
+
+    # 1. Queue falls back to PostgreSQL when Redis read/write raises RedisError
+    async def broken_redis(*_args, **_kwargs):
+        raise RedisError("simulated outage")
+
+    monkeypatch.setattr("app.api.tickets.cache.get", broken_redis)
+    monkeypatch.setattr("app.api.tickets.cache.set", broken_redis)
+    res_q = await client.get("/api/v1/tickets", headers=accounts["tech"])
+    assert res_q.status_code == 200
+    assert any(row["requester_name"] == collab_req for row in res_q.json())
+
+    # 2. Collaborator IT tech sees shared ticket in XLSX export; inverted date range yields 422
+    res_bad = await client.get(
+        "/api/v1/tickets/job-logs/export?date_from=2026-12-31&date_to=2026-12-01",
+        headers=accounts["tech"],
+    )
+    assert res_bad.status_code == 422
+
+    res_xlsx = await client.get(
+        "/api/v1/tickets/job-logs/export",
+        headers=accounts["tech"],
+    )
+    assert res_xlsx.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(res_xlsx.content))
+    ws = wb.active
+    exported_requesters = [row[3] for row in ws.iter_rows(min_row=2, values_only=True)]
+    assert collab_req in exported_requesters

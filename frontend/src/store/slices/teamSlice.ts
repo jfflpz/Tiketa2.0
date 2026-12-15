@@ -47,6 +47,7 @@ export interface TeamSlice {
       email: string;
       username?: string;
       role?: TeamRole;
+      staffTitle?: string | null;
       systemRole: StaffRole;
       status?: TeamMemberStatus;
       custom_permissions?: string[];
@@ -76,30 +77,6 @@ export interface TeamSlice {
   deactivateEmployeeApi: (id: string, name?: string) => Promise<boolean>;
 
   fetchDictionaries: () => Promise<void>;
-
-  createITMember: (member: {
-    name: string;
-    email: string;
-    role: TeamRole;
-    department: string;
-    status: TeamMemberStatus;
-    primaryLocation: string;
-    username?: string;
-    password?: string;
-  }) => void;
-  deleteITMember: (id: string) => void;
-  createEmployee: (emp: {
-    employee_id: string;
-    full_name: string;
-    email: string;
-    company_id: string;
-    company_name: string;
-    location_id: string;
-    location_name: string;
-    department_id: string;
-    department_name: string;
-  }) => void;
-  deleteEmployee: (employeeId: string) => void;
 }
 
 const mapBackendUserToTeamMember = (
@@ -109,39 +86,22 @@ const mapBackendUserToTeamMember = (
   const isAdm = u.role === 'admin';
   const loc = dictionaries?.locations.find((l) => l.id === u.location_id);
   let locationName = loc ? `${loc.name} (${loc.code})` : 'Main HQ / Regional Fleet';
-  let dept = isAdm ? 'IT Systems Administration' : 'Terminal Support & Operations';
-  let roleTitle: TeamRole = isAdm ? 'Admin' : 'Field Technician';
-
-  try {
-    const raw =
-      localStorage.getItem(`tiketa_staff_meta_${u.username}`) ||
-      localStorage.getItem(`tiketa_staff_meta_${u.id}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed.primaryLocation) locationName = parsed.primaryLocation;
-      if (parsed.department) dept = parsed.department;
-      if (parsed.roleTitle) roleTitle = parsed.roleTitle as TeamRole;
-    }
-  } catch (e) {
-    // Ignore storage parse error
-  }
-
-  // Pre-seed canonical technician hubs and departments if not overridden
-  if (!localStorage.getItem(`tiketa_staff_meta_${u.username}`)) {
-    if (u.username === 'technician') {
-      dept = 'Terminal Operations & PMS';
-      locationName = 'Caloocan Terminal (CAL)';
-      roleTitle = 'Field Technician';
-    } else if (u.username === 'tech_support') {
-      dept = 'IT Infrastructure & Support';
-      locationName = 'Pasay Terminal (PSY)';
-      roleTitle = 'Field Technician';
-    } else if (u.username === 'admin') {
-      dept = 'IT Systems Administration';
-      locationName = 'Main HQ / Central Fleet';
-      roleTitle = 'Admin';
-    }
-  }
+  let dept =
+    u.department ||
+    (isAdm
+      ? 'IT Systems Administration'
+      : u.role === 'supervisor'
+      ? 'IT Operations Supervision'
+      : 'Terminal Support & Operations');
+  let roleTitle: TeamRole | string =
+    u.staff_title ||
+    (isAdm
+      ? 'Admin'
+      : u.role === 'supervisor'
+      ? 'Supervisor'
+      : u.role === 'intern'
+      ? 'IT Intern'
+      : 'Field Technician');
 
   return {
     id: u.id,
@@ -150,7 +110,8 @@ const mapBackendUserToTeamMember = (
     email: u.email,
     role: roleTitle,
     systemRole: u.role,
-    staffTitle: (u as { staff_title?: string | null }).staff_title ?? undefined,
+    staffTitle: u.staff_title ?? undefined,
+    locationId: u.location_id ?? null,
     avatar:
     u.avatar_url ||
     `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(
@@ -418,14 +379,27 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
         email?: string;
         role?: StaffRole;
         is_active?: boolean;
+        staff_title?: string | null;
+        department?: string | null;
         location_id?: string | null;
         custom_permissions?: string[];
       } = {};
       if (payload.name !== undefined) {
         updateData.full_name = payload.name;
       }
-      if (payload.email !== undefined) {
-        updateData.email = payload.email;
+      const existingEmail = (existingMember?.email || '').trim().toLowerCase();
+      if (payload.email !== undefined && !existingEmail) {
+        const cleanEmail = payload.email.trim().toLowerCase();
+        if (cleanEmail) {
+          updateData.email = cleanEmail;
+        }
+      }
+      if (payload.staffTitle !== undefined) {
+        const cleanTitle = payload.staffTitle?.trim() || '';
+        updateData.staff_title = cleanTitle.length >= 2 ? cleanTitle : null;
+      }
+      if (payload.department !== undefined) {
+        updateData.department = payload.department?.trim() || null;
       }
       if (isSupervisor && isRoleChanged && payload.systemRole) {
         updateData.role = payload.systemRole;
@@ -441,21 +415,6 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       }
       if (Object.keys(updateData).length > 0) {
         await adminApi.updateUser(id, updateData);
-      }
-
-      // Persist UI metadata locally
-      const key = payload.username?.trim() || existingMember?.username || id;
-      try {
-        localStorage.setItem(
-          `tiketa_staff_meta_${key}`,
-          JSON.stringify({
-            roleTitle: payload.role,
-            department: payload.department,
-            primaryLocation: payload.primaryLocation,
-          })
-        );
-      } catch (e) {
-        // ignore storage error
       }
 
       await get().fetchITMembers();
@@ -619,35 +578,5 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
   deactivateEmployeeApi: async (id: string, name?: string) => {
     return get().deleteEmployeeApi(id, name);
-  },
-
-  // Backward compatibility handlers
-  createITMember: (memberData) => {
-    get().createITMemberApi({
-      username: memberData.username || memberData.email.split('@')[0].toLowerCase().replace(/[^a-z0-9_.-]/g, ''),
-      email: memberData.email,
-      full_name: memberData.name,
-      role: memberData.role === 'Admin' ? 'admin' : 'it',
-      password: memberData.password || 'Tiketa2026!Pass',
-    });
-  },
-
-  deleteITMember: (id) => {
-    get().deleteITMemberApi(id);
-  },
-
-  createEmployee: (empData) => {
-    get().createEmployeeApi({
-      employee_id: empData.employee_id,
-      full_name: empData.full_name,
-      email: empData.email,
-      company_id: empData.company_id,
-      location_id: empData.location_id,
-      department_id: empData.department_id,
-    });
-  },
-
-  deleteEmployee: (employeeId) => {
-    get().deleteEmployeeApi(employeeId);
   },
 });
