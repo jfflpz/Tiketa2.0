@@ -409,6 +409,17 @@ export const authApi = {
     const res = await apiClient.post('/auth/change-password', payload);
     return res.data;
     },
+    requestEmailChange: async (payload: {
+    current_password: string;
+    new_email: string;
+    }): Promise<{ message: string; verification_code?: string }> => {
+    const res = await apiClient.post('/auth/change-email/request', payload);
+    return res.data;
+    },
+    confirmEmailChange: async (payload: { code: string }) => {
+    const res = await apiClient.post('/auth/change-email/confirm', payload);
+    return res.data;
+    },
     requestPasswordRecovery: async (payload: { identifier: string }) => {
     const res = await apiClient.post('/auth/password-recovery/request', payload);
     return res.data;

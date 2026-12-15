@@ -206,3 +206,65 @@ async def test_bcrypt_upgrade(client, accounts):
     async with AsyncSessionLocal() as db:
         user = await db.scalar(select(User).where(User.username == "tech"))
         assert user.password_hash.startswith("$argon2id$")
+
+
+async def test_owner_email_change_verification(client, accounts):
+    # Wrong current password -> 401
+    bad_pw = await client.post(
+        "/api/v1/auth/change-email/request",
+        json={
+            "current_password": "wrong-password",
+            "new_email": "supervisor.new@example.com",
+        },
+        headers=accounts["supervisor"],
+    )
+    assert bad_pw.status_code == 401
+
+    # Duplicate existing email -> 409
+    dup = await client.post(
+        "/api/v1/auth/change-email/request",
+        json={
+            "current_password": "correct-horse-battery",
+            "new_email": "tech@example.com",
+        },
+        headers=accounts["supervisor"],
+    )
+    assert dup.status_code == 409
+
+    # Valid request issues 6-digit code
+    req = await client.post(
+        "/api/v1/auth/change-email/request",
+        json={
+            "current_password": "correct-horse-battery",
+            "new_email": "supervisor.new@example.com",
+        },
+        headers=accounts["supervisor"],
+    )
+    assert req.status_code == 200, req.text
+    code = req.json()["verification_code"]
+    assert len(code) == 6 and code.isdigit()
+
+    # Wrong code -> 400
+    wrong = await client.post(
+        "/api/v1/auth/change-email/confirm",
+        json={"code": "000000" if code != "000000" else "111111"},
+        headers=accounts["supervisor"],
+    )
+    assert wrong.status_code == 400
+
+    # Valid code updates email and keeps session active
+    conf = await client.post(
+        "/api/v1/auth/change-email/confirm",
+        json={"code": code},
+        headers=accounts["supervisor"],
+    )
+    assert conf.status_code == 200, conf.text
+    assert conf.json()["email"] == "supervisor.new@example.com"
+
+    # Reusing consumed code -> 400
+    reuse = await client.post(
+        "/api/v1/auth/change-email/confirm",
+        json={"code": code},
+        headers=accounts["supervisor"],
+    )
+    assert reuse.status_code == 400

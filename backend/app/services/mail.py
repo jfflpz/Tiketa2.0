@@ -74,3 +74,19 @@ def send_recovery(recipient: str, username: str, token: str):
 
 async def send_password_recovery(recipient: str, username: str, token: str):
     await run_in_threadpool(send_recovery, recipient, username, token)
+
+
+def send_email_change(recipient: str, username: str, code: str):
+    _send_email(
+        recipient,
+        "Tiketa: verify your new email address",
+        f"A request was made to set this email address for your Tiketa account '{username}'.\n\n"
+        f"Verification Code: {code}\n\n"
+        "Enter this 6-digit code in My Profile -> Change Email to confirm your email works.\n"
+        "This code expires in 15 minutes and can only be used once.\n\n"
+        "If you did not request this, you can ignore this email.",
+    )
+
+
+async def send_email_change_verification(recipient: str, username: str, code: str):
+    await run_in_threadpool(send_email_change, recipient, username, code)

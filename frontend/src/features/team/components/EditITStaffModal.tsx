@@ -182,9 +182,28 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
   if (!isOpen || !member) return null;
   if (typeof document === 'undefined') return null;
 
+  const initialAvailabilityStatus: AvailabilityStatus = member.availabilityStatus || 'available';
+  const initialAvailabilityNote = (member.availabilityNote || '').trim();
+  const hasAvailabilityChange =
+    availabilityStatus !== initialAvailabilityStatus ||
+    availabilityNote.trim() !== initialAvailabilityNote;
+
+  const initialName = (member.name || '').trim();
+  const initialEmail = (member.email || '').trim().toLowerCase();
+  const initialUsername = (member.username || member.email?.split('@')[0] || '').trim().toLowerCase();
+  const initialPerms = [...(member.custom_permissions || [])].sort().join(',');
+  const currentPerms = [...customPermissions].sort().join(',');
+  const hasProfileFieldChange =
+    name.trim() !== initialName ||
+    email.trim().toLowerCase() !== initialEmail ||
+    (!isCooldownActive && username.trim().toLowerCase() !== initialUsername) ||
+    currentPerms !== initialPerms;
+
   const isRoleChanged = Boolean(member && systemRole !== member.systemRole);
   const isDeactivated = selectedStatus === 'inactive' && member.is_active !== false;
   const isGovernedAction = isRoleChanged || isDeactivated;
+  const isAvailabilityOnlyChange =
+    !isGovernedAction && !hasProfileFieldChange && hasAvailabilityChange;
 
   const roleDefaultKeys = DEFAULT_ROLE_PERMISSIONS[systemRole] || [];
   const defaultPermissions = AVAILABLE_PERMISSIONS.filter((p) => roleDefaultKeys.includes(p.key));
@@ -212,6 +231,13 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
       });
 
       if (success) {
+        if (hasAvailabilityChange && member.is_active !== false) {
+          await updateStaffAvailabilityApi(member.id, {
+            availability_status: availabilityStatus,
+            availability_note: availabilityNote.trim() ? availabilityNote.trim() : null,
+            expected_updated_at: member.availabilityUpdatedAt ?? null,
+          });
+        }
         setAuthPassword('');
         setIsAuthModalOpen(false);
         onClose();
@@ -262,6 +288,24 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
     // Governed action (B-03): Submit proposal directly for Supervisor review
     if (isGovernedAction) {
       await executeSave();
+      return;
+    }
+
+    // Availability-only changes route to PATCH /users/{id}/availability (allowed for Supervisors via team:manage)
+    if (isAvailabilityOnlyChange) {
+      setIsUpdatingAvailability(true);
+      try {
+        const ok = await updateStaffAvailabilityApi(member.id, {
+          availability_status: availabilityStatus,
+          availability_note: availabilityNote.trim() ? availabilityNote.trim() : null,
+          expected_updated_at: member.availabilityUpdatedAt ?? null,
+        });
+        if (ok) {
+          onClose();
+        }
+      } finally {
+        setIsUpdatingAvailability(false);
+      }
       return;
     }
 
@@ -460,7 +504,14 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                     <button
                       key={st.id}
                       type="button"
-                      onClick={() => setSelectedStatus(st.id as any)}
+                      onClick={() => {
+                        setSelectedStatus(st.id as any);
+                        if (st.id === 'on_leave') {
+                          setAvailabilityStatus('on_leave');
+                        } else if (st.id === 'active' && availabilityStatus === 'on_leave') {
+                          setAvailabilityStatus('available');
+                        }
+                      }}
                       disabled={isSubmitting}
                       className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col items-center gap-0.5 transition-all press-fx ${
                         isSelected
