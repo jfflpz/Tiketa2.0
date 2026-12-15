@@ -86,7 +86,7 @@ export const TopHeader: React.FC = () => {
   };
 
   return (
-    <header className="h-12 bg-surface border-b border-line px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-30 relative transition-colors duration-200">
+    <header className="h-12 bg-surface border-b border-line px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-40 relative transition-colors duration-200">
       {/* Left: Mobile-only Drawer Toggle + Slim Breadcrumb ("Tiketa > Dashboard") */}
       <div className="flex items-center gap-2.5 min-w-0">
         <button

@@ -95,8 +95,25 @@ export const HeaderGlobalSearch: React.FC<HeaderGlobalSearchProps> = ({
   }, [tickets, searchQuery]);
 
   return (
-    <div className="relative hidden sm:block" ref={searchRef}>
-      <div className="relative flex items-center">
+    <div className="relative" ref={searchRef}>
+      {/* Mobile Search Icon Toggle */}
+      <button
+        type="button"
+        onClick={() => setSearchOpen((prev) => !prev)}
+        className={`sm:hidden p-2 rounded-xl border transition-all duration-150 active:scale-95 ${
+          searchOpen
+            ? 'bg-orange-50 border-orange-200 text-orange-600 dark:bg-orange-950/40 dark:border-orange-800'
+            : 'bg-surface border-transparent hover:border-line hover:bg-canvas text-ink-subtle hover:text-ink'
+        }`}
+        title="Search tickets"
+        aria-label="Search tickets"
+        aria-expanded={searchOpen}
+      >
+        <Search className="w-4 h-4" />
+      </button>
+
+      {/* Desktop Inline Search */}
+      <div className="relative hidden sm:flex items-center">
         <Search className="w-3.5 h-3.5 text-ink-faint absolute left-3 pointer-events-none" />
         <input
           ref={searchInputRef}
@@ -109,7 +126,7 @@ export const HeaderGlobalSearch: React.FC<HeaderGlobalSearchProps> = ({
           }}
           placeholder="Search tickets, names, hubs... ( / )"
           aria-label="Search tickets, names, and hubs"
-          className="pl-9 pr-8 py-1.5 bg-canvas border border-line focus:border-orange-500 focus:bg-surface rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none w-64 lg:w-72 transition-all duration-150"
+          className="pl-9 pr-8 py-1.5 bg-canvas border border-line focus:border-orange-500 focus:bg-surface rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none w-52 md:w-64 lg:w-72 transition-all duration-150"
         />
         {searchQuery && (
           <button
@@ -128,7 +145,33 @@ export const HeaderGlobalSearch: React.FC<HeaderGlobalSearchProps> = ({
       </div>
 
       {searchOpen && (
-        <div className="absolute right-0 sm:left-0 top-full mt-2 w-[400px] max-w-[92vw] bg-surface rounded-2xl shadow-2xl border border-line overflow-hidden z-50 animate-fade-in">
+        <div className="fixed left-3 right-3 top-[56px] sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-2 w-auto sm:w-[400px] max-w-none sm:max-w-[92vw] bg-surface rounded-2xl shadow-2xl border border-line overflow-hidden z-50 animate-fade-in">
+          {/* Mobile Search Input inside Overlay */}
+          <div className="sm:hidden p-2.5 bg-canvas border-b border-line flex items-center gap-2">
+            <div className="relative flex-1 flex items-center">
+              <Search className="w-3.5 h-3.5 text-ink-faint absolute left-3 pointer-events-none" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search code, name, or hub..."
+                aria-label="Mobile search tickets"
+                className="w-full pl-8 pr-7 py-1.5 bg-surface border border-line focus:border-orange-500 rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  className="absolute right-2 text-ink-faint hover:text-ink p-0.5"
+                  aria-label="Clear mobile search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="px-4 py-2.5 bg-canvas border-b border-line flex items-center justify-between text-[11px] font-semibold text-ink-subtle">
             <div className="flex items-center gap-2">
               <span className="w-1 h-3 rounded-full bg-orange-500" />

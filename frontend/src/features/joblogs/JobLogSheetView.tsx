@@ -183,23 +183,23 @@ export const JobLogSheetView: React.FC = () => {
   return (
     <div className="space-y-4 pb-8 animate-fade-in">
       {/* Slim Top Header & Primary Export Strip */}
-      <div className="bg-surface border border-line rounded-2xl p-3.5 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-3 animate-card-in stagger-1">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2">
-            <span className="w-1 h-4 rounded-full bg-orange-500" />
-            <h1 className="text-sm font-bold text-ink tracking-tight">
+      <div className="bg-surface border border-line rounded-2xl p-3 sm:p-3.5 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 animate-card-in stagger-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-1 h-4 rounded-full bg-orange-500 shrink-0" />
+            <h1 className="text-sm font-bold text-ink tracking-tight truncate">
               {isSupervisorOrAdmin ? 'All Staff Job Logs Ledger' : `My Job Logs — ${accountEmployeeName}`}
             </h1>
           </div>
 
           {!isSupervisorOrAdmin && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-300 border border-orange-200 dark:border-orange-500/30 text-[11px] font-bold">
+            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 dark:bg-orange-500/15 text-orange-600 dark:text-orange-300 border border-orange-200 dark:border-orange-500/30 text-[11px] font-bold">
               <UserCheck className="w-3 h-3" />
               <span>Account: {accountEmployeeName}</span>
             </span>
           )}
 
-          <span className="px-2.5 py-0.5 rounded-full bg-canvas border border-line text-[11px] font-semibold text-ink-subtle tabular-nums">
+          <span className="px-2.5 py-0.5 rounded-full bg-canvas border border-line text-[11px] font-semibold text-ink-subtle tabular-nums shrink-0">
             {filteredLogs.length} Record{filteredLogs.length === 1 ? '' : 's'}
           </span>
 
@@ -216,12 +216,12 @@ export const JobLogSheetView: React.FC = () => {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={loadAuthoritativeHistory}
             disabled={isLoadingHistory}
-            className="py-1.5 px-3 rounded-xl bg-canvas hover:bg-orange-50 dark:hover:bg-orange-500/15 text-ink hover:text-orange-600 border border-line text-xs font-semibold inline-flex items-center gap-1.5 transition-colors press-fx"
+            className="py-1.5 px-3 rounded-xl bg-canvas hover:bg-orange-50 dark:hover:bg-orange-500/15 text-ink hover:text-orange-600 border border-line text-xs font-semibold inline-flex items-center gap-1.5 transition-colors press-fx shrink-0"
             title="Refresh job logs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoadingHistory ? 'animate-spin text-orange-500' : ''}`} />
@@ -232,10 +232,11 @@ export const JobLogSheetView: React.FC = () => {
             type="button"
             onClick={exportJobLogsXlsx}
             disabled={filteredLogs.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white text-xs font-bold shadow-sm transition-colors press-fx tabular-nums"
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white text-xs font-bold shadow-sm transition-colors press-fx tabular-nums"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Filtered Job Logs (XLSX) • {filteredLogs.length} Records</span>
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">Export XLSX ({filteredLogs.length})</span>
+            <span className="hidden sm:inline">Export Filtered Job Logs (XLSX) • {filteredLogs.length} Records</span>
           </button>
         </div>
       </div>
@@ -276,8 +277,8 @@ export const JobLogSheetView: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 sm:w-56 min-w-[180px]">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-2">
+            <div className="relative sm:w-56">
               <Search className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -299,35 +300,37 @@ export const JobLogSheetView: React.FC = () => {
               )}
             </div>
 
-            {canLinkRequester && (
-              <button
-                type="button"
-                onClick={() => setUnlinkedOnly((v) => !v)}
-                aria-pressed={unlinkedOnly}
-                className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-colors press-fx ${
-                  unlinkedOnly
-                    ? 'bg-amber-500 text-white border-amber-500'
-                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                }`}
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>Unlinked Only ({unlinkedCount})</span>
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {canLinkRequester && (
+                <button
+                  type="button"
+                  onClick={() => setUnlinkedOnly((v) => !v)}
+                  aria-pressed={unlinkedOnly}
+                  className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 transition-colors press-fx shrink-0 ${
+                    unlinkedOnly
+                      ? 'bg-amber-500 text-white border-amber-500'
+                      : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                  }`}
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span className="whitespace-nowrap">Unlinked Only ({unlinkedCount})</span>
+                </button>
+              )}
 
-            <select
-              aria-label="Filter by company"
-              value={companyFilter}
-              onChange={(e) => setCompanyFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-canvas border border-line text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
-            >
-              <option value="ALL">All 11 Companies</option>
-              {COMPANIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code} — {c.name}
-                </option>
-              ))}
-            </select>
+              <select
+                aria-label="Filter by company"
+                value={companyFilter}
+                onChange={(e) => setCompanyFilter(e.target.value)}
+                className="flex-1 sm:flex-initial min-w-0 px-3 py-1.5 rounded-xl bg-canvas border border-line text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
+              >
+                <option value="ALL">All 11 Companies</option>
+                {COMPANIES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} — {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
 

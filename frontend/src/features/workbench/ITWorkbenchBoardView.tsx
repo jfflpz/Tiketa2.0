@@ -874,7 +874,7 @@ export const ITWorkbenchBoardView: React.FC = () => {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-ink-subtle mt-0.5 truncate">
+              <p className="text-xs text-ink-subtle mt-0.5 line-clamp-2 sm:truncate">
                 Requested by <strong className="text-ink">{focusedTicket.requestor}</strong> &bull; {focusedTicket.department} ({focusedTicket.companyCode}) &bull; {focusedTicket.locationCode}
               </p>
             </div>
@@ -973,16 +973,17 @@ export const ITWorkbenchBoardView: React.FC = () => {
                 <Send className="w-4 h-4" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-bold text-ink">
                     Validation Requested from Requestor
                   </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-300">
+                  <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-300 whitespace-nowrap shrink-0">
                     Awaiting Employee Sign-Off
                   </span>
                 </div>
                 <p className="text-[11px] text-ink-subtle mt-0.5">
-                  Request sent to <strong className="text-ink">{focusedTicket.requestor}</strong> ({focusedTicket.employeeId}).
+                  Request sent to <strong className="text-ink">{focusedTicket.requestor}</strong>
+                  {focusedTicket.employeeId ? ` (${focusedTicket.employeeId})` : ''}.
                 </p>
               </div>
             </div>
@@ -1054,11 +1055,11 @@ export const ITWorkbenchBoardView: React.FC = () => {
         <div className="xl:col-span-7 space-y-4">
           {/* Original Employee Report & Context */}
           <div className="bg-surface border border-line rounded-2xl p-4 shadow-card space-y-2.5 animate-card-in stagger-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle min-w-0 truncate">
                 #06 Original Employee Report &amp; Context
               </span>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-canvas border border-line text-ink-muted">
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-canvas border border-line text-ink-muted shrink-0 whitespace-nowrap">
                 {focusedTicket.intakeSource ?? 'PC Kiosk'}
               </span>
             </div>
