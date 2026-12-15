@@ -139,6 +139,35 @@ async def test_sprint5_b04_admin_username_cooldown(client, accounts):
 
 
 @pytest.mark.asyncio
+async def test_sprint5_b04_username_acting_password_verification(client, accounts):
+    """Ensure PATCH /admin/users/{id}/username accepts acting_admin_password and enforces 403 on mismatch."""
+    async with AsyncSessionLocal() as db:
+        target = await db.scalar(select(User).where(User.username == "tech2"))
+        target_id = str(target.id)
+
+    res_bad = await client.patch(
+        f"/api/v1/admin/users/{target_id}/username",
+        json={
+            "username": "tech2_renamed",
+            "acting_admin_password": "wrong-password",
+        },
+        headers=accounts["supervisor"],
+    )
+    assert res_bad.status_code == 403
+
+    res_ok = await client.patch(
+        f"/api/v1/admin/users/{target_id}/username",
+        json={
+            "username": "tech2_renamed",
+            "acting_admin_password": "correct-horse-battery",
+        },
+        headers=accounts["supervisor"],
+    )
+    assert res_ok.status_code == 200
+    assert res_ok.json()["username"] == "tech2_renamed"
+
+
+@pytest.mark.asyncio
 async def test_sprint5_b07_job_logs_xlsx_export(client, accounts):
     """S5-02: Export job logs as styled XLSX with canonical columns."""
     res = await client.get(

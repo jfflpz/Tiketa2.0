@@ -949,7 +949,7 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                 </div>
                 <div>
                   <h4 id="auth-modal-title" className="text-sm font-bold text-ink">
-                    Admin Authorization
+                    {isSupervisorActor ? 'Supervisor Authorization' : 'Admin Authorization'}
                   </h4>
                   <p className="text-[11px] text-zinc-500">Confirm changes to staff account</p>
                 </div>
@@ -966,7 +966,7 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
             </div>
 
             <p className="text-xs text-zinc-600 leading-relaxed">
-              Please enter your current Administrator password to confirm and apply modifications for <strong>{name}</strong>.
+              Please enter your current {isSupervisorActor ? 'Supervisor' : 'Administrator'} password to confirm and apply modifications for <strong>{name}</strong>.
             </p>
 
             {authModalError && (
@@ -978,14 +978,19 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
 
             <div className="space-y-1.5">
               <label className="block text-[11px] font-semibold text-zinc-700">
-                Admin Password <span className="text-rose-500">*</span>
+                {isSupervisorActor ? 'Supervisor Password' : 'Admin Password'}{' '}
+                <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <input
                   type={showAuthPassword ? 'text' : 'password'}
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="Enter your current admin password"
+                  placeholder={
+                    isSupervisorActor
+                      ? 'Enter your current supervisor password'
+                      : 'Enter your current admin password'
+                  }
                   autoFocus
                   disabled={isAuthSubmitting}
                   className="w-full pl-3 pr-9 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
