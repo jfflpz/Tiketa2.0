@@ -56,7 +56,7 @@ export interface TicketOperationsSlice {
     isInternal?: boolean
   ) => void;
   resolveTicket: (ticketId: string) => Promise<void>;
-  requestValidation: (ticketId: string) => void;
+  requestValidation: (ticketId: string) => Promise<boolean>;
   confirmClosure: (ticketId: string) => Promise<void>;
   reopenTicket: (ticketId: string, reason?: string) => Promise<void>;
   createTicket: (input: NewTicketInput) => Ticket;
@@ -698,35 +698,65 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     }
   },
 
-  requestValidation: (ticketId) => {
-    const now = new Date();
+  requestValidation: async (ticketId) => {
+    const sessionAtStart = get().authSessionId;
     const target = findTargetTicket(get(), ticketId);
-    const activeTechName =
-      target?.workedBy ?? get().currentUser?.name ?? 'Nathaniel D. Esguerra';
+    const currentUser = get().currentUser;
 
-    const valMsg: TicketChatMessage = {
-      id: 'msg-val-req-' + Date.now(),
-      senderRole: 'it',
-      senderName: `${activeTechName} (IT Support)`,
-      message:
-        '🔔 VALIDATION REMINDER: IT Support is requesting your validation. Please test your equipment and confirm closure if working properly.',
-      timestamp: formatTimeAmPm(now),
-      isInternal: false,
-    };
+    if (!target || target.id.startsWith('t-') || target.id.startsWith('tracked-')) {
+      return false;
+    }
 
-    set((state) =>
-      updateTicketInState(state, ticketId, (t) => ({
-        ...t,
-        validationRequested: true,
-        validationRequestedAt: now.toISOString(),
-        messages: [...(t.messages ?? []), valMsg],
-      }))
-    );
-    get().addToast(
-      'Validation Request Sent',
-      `Sent closure reminder to ${target?.requestor ?? 'requestor'}.`,
-      'info'
-    );
+    try {
+      const reissue = await ticketsApi.reissueVerification(ticketId);
+      if (get().authSessionId !== sessionAtStart || !get().currentUser) return false;
+
+      // Persist reminder comment in PostgreSQL only when the current user owns the ticket
+      // (non-owner Admin can still reissue email/token without creating phantom local chat bubbles).
+      if (canEditTicket(currentUser, target)) {
+        await get().sendTicketMessageApi(
+          ticketId,
+          '🔔 VALIDATION REMINDER: IT Support is requesting your validation. Please test your equipment and confirm closure if working properly.',
+          false
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      set((state) =>
+        updateTicketInState(state, ticketId, (t) => ({
+          ...t,
+          validationRequested: true,
+          validationRequestedAt: nowIso,
+          closureUrl: reissue?.closure_url ?? t.closureUrl,
+        }))
+      );
+
+      if (reissue?.notification_status === 'skipped_no_email') {
+        get().addToast(
+          'Validation Refreshed (No Email)',
+          'Requester has no email on file. Use Copy Link to send the validation link via Viber/Chat.',
+          'info'
+        );
+      } else if (reissue?.notification_status === 'delivery_failed') {
+        get().addToast(
+          'Email Delivery Failed',
+          'Email delivery failed. Use Copy Link to send the fresh validation link via Viber/Chat.',
+          'warning'
+        );
+      } else {
+        get().addToast(
+          'Validation Request Sent',
+          `Sent verification email to ${target.requestor}.`,
+          'success'
+        );
+      }
+      return true;
+    } catch (err: unknown) {
+      if (get().authSessionId !== sessionAtStart || !get().currentUser) return false;
+      const msg = extractApiErrorMessage(err, 'Failed to re-send validation request.');
+      get().addToast('Validation Error', msg, 'warning');
+      return false;
+    }
   },
 
   confirmClosure: async (ticketId) => {

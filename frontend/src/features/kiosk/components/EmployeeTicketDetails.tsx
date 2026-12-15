@@ -35,7 +35,7 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
   const isOwnerWithSession = Boolean(employeeMatchToken && isOwnerMatch);
 
   const handleCopy = async () => {
-    const res = await copyTicketShareLink(ticket.ticketCode, ticket.id);
+    const res = await copyTicketShareLink(ticket.ticketCode, ticket.id, { mode: 'tracking' });
     if (res.success) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);

@@ -241,7 +241,9 @@ export const ITWorkbenchBoardView: React.FC = () => {
       }
       return;
     }
-    const res = await copyTicketShareLink(focusedTicket.ticketCode, focusedTicket.id);
+    const res = await copyTicketShareLink(focusedTicket.ticketCode, focusedTicket.id, {
+      mode: focusedTicket.status === 'RESL' ? 'validation' : 'auto',
+    });
     if (res.success) {
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);
@@ -988,23 +990,25 @@ export const ITWorkbenchBoardView: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                className="px-3 py-1.5 rounded-lg bg-surface hover:bg-orange-100 text-orange-700 border border-orange-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors press-fx"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy Link</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => requestValidation(focusedTicket.id)}
-                className="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold inline-flex items-center gap-1 transition-colors press-fx"
-              >
-                <span>Re-send Validation</span>
-              </button>
-            </div>
+            {(isOwner || isAdmin) && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="px-3 py-1.5 rounded-lg bg-surface hover:bg-orange-100 text-orange-700 border border-orange-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors press-fx"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{copiedLink ? 'Copied!' : 'Copy Link'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { void requestValidation(focusedTicket.id); }}
+                  className="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold inline-flex items-center gap-1 transition-colors press-fx"
+                >
+                  <span>Re-send Validation</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 

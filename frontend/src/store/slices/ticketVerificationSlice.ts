@@ -37,8 +37,13 @@ export interface TicketVerificationSlice {
   unlockTicketVerification: (ticketCode: string) => void;
   copyTicketShareLink: (
     ticketCode: string,
-    ticketId?: string
-  ) => Promise<{ success: boolean; link: string; type?: 'closure' | 'email_sent' | 'tracking' }>;
+    ticketId?: string,
+    options?: { mode?: 'auto' | 'validation' | 'tracking' }
+  ) => Promise<{
+    success: boolean;
+    link: string;
+    type?: 'closure' | 'email_sent' | 'tracking' | 'error';
+  }>;
   verificationModalTicketId: string | null;
   openVerificationModal: (ticketId: string) => void;
   closeVerificationModal: () => void;
@@ -448,27 +453,39 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
       }
     },
 
-    copyTicketShareLink: async (ticketCode: string, ticketId?: string) => {
+    copyTicketShareLink: async (ticketCode: string, ticketId?: string, options?: { mode?: 'auto' | 'validation' | 'tracking' }) => {
       const origin =
         typeof window !== 'undefined' && window.location.origin
           ? window.location.origin
           : 'http://localhost:5173';
-      let link = `${origin}/?track=${ticketCode}`;
+      const trackingLink = `${origin}/?track=${ticketCode}`;
+      let link = trackingLink;
       let isClosureCredential = false;
       let emailDispatched = false;
 
-      // Fallback: resolve ticketId from store when caller only provides ticketCode
+      // Fallback: resolve ticket from store when caller only provides ticketCode
       const codeUpper = ticketCode.trim().toUpperCase();
-      const resolvedTicketId =
-        ticketId ||
-        get().tickets.find((t) => t.ticketCode.toUpperCase() === codeUpper)?.id ||
-        get().employeeTickets.find((t) => t.ticketCode.toUpperCase() === codeUpper)?.id ||
-        (get().verifiedTicket?.ticketCode.toUpperCase() === codeUpper
-          ? get().verifiedTicket?.id
-          : undefined);
+      const candidateTickets = [
+        ...get().tickets,
+        ...(get().inspectedTicket ? [get().inspectedTicket!] : []),
+        ...(get().workbenchTicket ? [get().workbenchTicket!] : []),
+        ...get().employeeTickets,
+        ...(get().verifiedTicket ? [get().verifiedTicket!] : []),
+      ];
+      const resolvedTicket =
+        candidateTickets.find((t) => ticketId && t.id === ticketId) ||
+        candidateTickets.find((t) => t.ticketCode.toUpperCase() === codeUpper);
+      const resolvedTicketId = ticketId || resolvedTicket?.id;
+
+      const requestedMode = options?.mode ?? 'auto';
+      const shouldReissueValidation =
+        requestedMode === 'validation' ||
+        (requestedMode === 'auto' &&
+          Boolean(resolvedTicketId) &&
+          (!resolvedTicket || resolvedTicket.status === 'RESL'));
 
       let reissueNotifyStatus: 'sent' | 'skipped_no_email' | 'delivery_failed' | null = null;
-      if (resolvedTicketId) {
+      if (shouldReissueValidation && resolvedTicketId) {
         try {
           const reissue = await ticketsApi.reissueVerification(resolvedTicketId);
           reissueNotifyStatus = reissue?.notification_status ?? null;
@@ -481,11 +498,31 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
             reissueNotifyStatus !== 'delivery_failed'
           ) {
             emailDispatched = true;
+          } else {
+            const msg =
+              reissueNotifyStatus === 'skipped_no_email'
+                ? 'Requester has no email and server did not return a validation link.'
+                : 'Email delivery failed and server did not return a validation link.';
+            get().addToast('Validation Link Unavailable', msg, 'warning');
+            return { success: false, link: '', type: 'error' as const };
           }
-        } catch {
-          // Reissue failed or unauthorized (e.g. unauthenticated kiosk or non-RESL ticket)
+        } catch (err: unknown) {
+          const msg = extractApiErrorMessage(
+            err,
+            'Could not generate validation link for this resolved ticket.'
+          );
+          get().addToast('Validation Link Unavailable', msg, 'warning');
+          return { success: false, link: '', type: 'error' as const };
         }
+      } else if (requestedMode === 'validation' && !resolvedTicketId) {
+        get().addToast(
+          'Validation Link Unavailable',
+          'Ticket record could not be resolved to generate a validation link.',
+          'warning'
+        );
+        return { success: false, link: '', type: 'error' as const };
       }
+
       let copySuccess = false;
       try {
         if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
@@ -512,10 +549,16 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
         }
       } else if (isClosureCredential) {
         if (copySuccess) {
+          const prefix =
+            reissueNotifyStatus === 'delivery_failed'
+              ? 'Email delivery failed — send via Viber/Chat'
+              : reissueNotifyStatus === 'skipped_no_email'
+              ? 'No email on file — send via Viber/Chat'
+              : 'Send to employee via Viber/Chat';
           get().addToast(
-            'Confirmation Link Copied!',
-            `Send to employee via Viber/Chat: ${link}`,
-            'success'
+            'Validation Link Copied!',
+            `${prefix}: ${link}`,
+            reissueNotifyStatus === 'delivery_failed' ? 'warning' : 'success'
           );
         } else {
           get().addToast(
@@ -524,18 +567,6 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
             'warning'
           );
         }
-      } else if (reissueNotifyStatus === 'delivery_failed') {
-        get().addToast(
-          'Email Delivery Failed',
-          `Could not send verification email. Tracking link${copySuccess ? ' copied' : ''}: ${link}`,
-          'warning'
-        );
-      } else if (reissueNotifyStatus === 'skipped_no_email') {
-        get().addToast(
-          'No Registered Email',
-          `Requester has no email on file. Tracking link${copySuccess ? ' copied' : ''}: ${link}`,
-          'info'
-        );
       } else {
         if (copySuccess) {
           get().addToast(

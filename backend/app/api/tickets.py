@@ -1777,12 +1777,21 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 @router.post("/{ticket_id}/reissue-verification")
 async def reissue_verification(ticket_id: UUID, db: DB, user: CurrentUser):
 
+    if user.role == "supervisor":
+        raise HTTPException(
+            403, "Supervisor role does not have operational verification permissions"
+        )
+
     row = await get_ticket(db, ticket_id, lock=True)
 
-    if row.assigned_tech_id and row.assigned_tech_id != user.id:
+    if (
+        user.role != "admin"
+        and row.assigned_tech_id
+        and row.assigned_tech_id != user.id
+    ):
         raise HTTPException(
             403,
-            "Only the assigned technician may reissue verification",
+            "Only the assigned technician or administrator may reissue verification",
         )
 
     if row.status != "RESL":
@@ -1798,15 +1807,24 @@ async def reissue_verification(ticket_id: UUID, db: DB, user: CurrentUser):
 
     row.updated_at = now()
 
-    closure_url = None
+    # Return closure_url to the authorized assigned tech / admin so Viber/chat
+    # validation links work in production and when requester email is unset.
+    closure_url = mail.build_closure_url(row.ticket_code, str(row.id), token)
 
-    if not row.requester_contact_enc:
-        raise HTTPException(
-            409, "Verified requester contact required for verification link"
-        )
-
-    if settings.ENVIRONMENT != "production":
-        closure_url = mail.build_closure_url(row.ticket_code, str(row.id), token)
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="verification_reissued",
+        actor_id=user.id,
+        actor_name=user.full_name,
+        actor_role=user.role,
+        changes={
+            "has_email": {
+                "from": bool(row.requester_contact_enc),
+                "to": bool(row.requester_contact_enc),
+            },
+        },
+    )
 
     await db.commit()
 

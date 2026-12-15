@@ -58,7 +58,7 @@ export const EmployeeTicketScreen: React.FC = () => {
   }, [verifyTicketCode, verifyToken, verificationStatus, initiateVerificationFlow]);
 
   const handleCopyLink = async (ticketCode: string, id: string) => {
-    const res = await copyTicketShareLink(ticketCode, id);
+    const res = await copyTicketShareLink(ticketCode, id, { mode: 'tracking' });
     if (res.success) {
       setCopiedTicketId(id);
       setTimeout(() => setCopiedTicketId(null), 2200);

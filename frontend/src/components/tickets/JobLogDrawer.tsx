@@ -314,7 +314,7 @@ export const JobLogDrawer: React.FC = () => {
                         'success'
                       );
                     } else {
-                      await copyTicketShareLink(ticket.ticketCode, ticket.id);
+                      await copyTicketShareLink(ticket.ticketCode, ticket.id, { mode: 'validation' });
                     }
                   }}
                   className="py-1.5 px-3 bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"

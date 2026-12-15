@@ -99,7 +99,7 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
 
   const handleCopyLink = async () => {
     if (!activeTicket) return;
-    const res = await copyTicketShareLink(activeTicket.ticketCode, activeTicket.id);
+    const res = await copyTicketShareLink(activeTicket.ticketCode, activeTicket.id, { mode: 'tracking' });
     if (res.success) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
