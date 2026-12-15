@@ -1,0 +1,227 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { EditITStaffModal } from '../src/features/team/components/EditITStaffModal';
+import { PendingApprovalsQueue } from '../src/features/team/components/PendingApprovalsQueue';
+import { accountRequestsApi, adminApi } from '../src/api/client';
+import { useAppStore } from '../src/store/useAppStore';
+import type { TeamMember } from '../src/types/team';
+
+vi.mock('../src/api/client', async () => {
+  const actual = await vi.importActual('../src/api/client');
+  return {
+    ...actual,
+    accountRequestsApi: {
+      list: vi.fn(),
+      create: vi.fn(),
+      approve: vi.fn(),
+      reject: vi.fn(),
+    },
+    adminApi: {
+      updateUser: vi.fn(),
+      getUsers: vi.fn().mockResolvedValue([]),
+      updateUsername: vi.fn(),
+      resetUserPassword: vi.fn(),
+    },
+  };
+});
+
+const baseMember: TeamMember = {
+  id: 'u-stephen',
+  name: 'Stephen Miralles',
+  username: 'stephen',
+  email: 'stephen@fivestarbus.com',
+  role: 'Field Technician',
+  systemRole: 'it',
+  avatar: 'SM',
+  department: 'Terminal Support & Operations',
+  status: 'active',
+  availabilityStatus: 'available',
+  primaryLocation: 'Cubao Maya (CMA)',
+  ticketsClosed: 12,
+  activeTickets: 1,
+  flameScore: 80,
+  is_active: true,
+  custom_permissions: [],
+};
+
+describe('Role Change Governance & Supervisor Full Parity', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useAppStore.setState({
+      itTeamMembers: [baseMember],
+      toasts: [],
+    });
+  });
+
+  it('submits role_change proposal when admin changes role and does not send role to PATCH /admin/users', async () => {
+    vi.mocked(accountRequestsApi.create).mockResolvedValue({
+      id: 'req-rc-1',
+      request_type: 'role_change',
+      target_user_id: baseMember.id,
+      username: 'stephen',
+      email: 'stephen@fivestarbus.com',
+      full_name: 'Stephen Miralles',
+      role: 'admin',
+      status: 'pending',
+      requested_by_id: 'u-admin',
+      created_at: '2026-12-15T00:00:00Z',
+    });
+    vi.mocked(adminApi.updateUser).mockResolvedValue({} as any);
+
+    useAppStore.setState({
+      currentUser: {
+        id: 'u-admin',
+        name: 'Admin User',
+        username: 'admin',
+        email: 'admin@fivestarbus.com',
+        role: 'admin',
+        title: 'Admin',
+        avatar: 'AD',
+      },
+    });
+
+    const ok = await useAppStore.getState().updateITMemberApi(baseMember.id, {
+      name: 'Stephen Miralles',
+      email: 'stephen@fivestarbus.com',
+      systemRole: 'admin',
+      department: baseMember.department,
+      primaryLocation: baseMember.primaryLocation,
+      is_active: true,
+    });
+
+    expect(ok).toBe(true);
+    expect(accountRequestsApi.create).toHaveBeenCalledWith({
+      request_type: 'role_change',
+      target_user_id: baseMember.id,
+      role: 'admin',
+    });
+    const updatePayload = vi.mocked(adminApi.updateUser).mock.calls[0]?.[1];
+    expect(updatePayload).not.toHaveProperty('role');
+  });
+
+  it('allows supervisor to change role directly via PATCH /admin/users without approval proposal', async () => {
+    vi.mocked(adminApi.updateUser).mockResolvedValue({} as any);
+
+    useAppStore.setState({
+      currentUser: {
+        id: 'u-sup',
+        name: 'Supervisor User',
+        username: 'supervisor',
+        email: 'sup@fivestarbus.com',
+        role: 'supervisor',
+        title: 'Supervisor',
+        avatar: 'SU',
+      },
+    });
+
+    const ok = await useAppStore.getState().updateITMemberApi(baseMember.id, {
+      name: 'Stephen Miralles',
+      email: 'stephen@fivestarbus.com',
+      systemRole: 'admin',
+      department: baseMember.department,
+      primaryLocation: baseMember.primaryLocation,
+      is_active: true,
+    });
+
+    expect(ok).toBe(true);
+    expect(accountRequestsApi.create).not.toHaveBeenCalled();
+    expect(adminApi.updateUser).toHaveBeenCalledWith(
+      baseMember.id,
+      expect.objectContaining({ role: 'admin' })
+    );
+  });
+
+  it('shows Save Account Changes (direct) for supervisor and Submit for Approval for admin in EditITStaffModal', () => {
+    useAppStore.setState({
+      currentUser: {
+        id: 'u-sup',
+        name: 'Supervisor User',
+        username: 'supervisor',
+        email: 'sup@fivestarbus.com',
+        role: 'supervisor',
+        title: 'Supervisor',
+        avatar: 'SU',
+      },
+    });
+
+    const { rerender } = render(
+      <EditITStaffModal isOpen={true} onClose={vi.fn()} member={baseMember} onSubmit={vi.fn()} />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Admin' }));
+    expect(screen.getByText('Save Account Changes')).toBeTruthy();
+    expect(screen.queryByText('Submit for Approval')).toBeNull();
+
+    useAppStore.setState({
+      currentUser: {
+        id: 'u-admin',
+        name: 'Admin User',
+        username: 'admin',
+        email: 'admin@fivestarbus.com',
+        role: 'admin',
+        title: 'Admin',
+        avatar: 'AD',
+      },
+    });
+    rerender(
+      <EditITStaffModal isOpen={true} onClose={vi.fn()} member={baseMember} onSubmit={vi.fn()} />
+    );
+    expect(screen.getByText('Submit for Approval')).toBeTruthy();
+  });
+
+  it('renders Role Change badge in PendingApprovalsQueue and skips credential modal on approval', async () => {
+    vi.mocked(accountRequestsApi.list).mockResolvedValue([
+      {
+        id: 'req-rc-2',
+        request_type: 'role_change',
+        target_user_id: baseMember.id,
+        username: 'stephen',
+        email: 'stephen@fivestarbus.com',
+        full_name: 'Stephen Miralles',
+        role: 'admin',
+        department: 'IT Systems Administration',
+        location_id: null,
+        status: 'pending',
+        requested_by_id: 'u-admin',
+        requester_name: 'IT Analyst Jeff',
+        created_at: '2026-12-15T00:00:00Z',
+      },
+    ]);
+    vi.mocked(accountRequestsApi.approve).mockResolvedValue({
+      user: {
+        id: baseMember.id,
+        username: 'stephen',
+        email: 'stephen@fivestarbus.com',
+        full_name: 'Stephen Miralles',
+        role: 'admin',
+        is_active: true,
+      },
+      temporary_password: null,
+    });
+
+    useAppStore.setState({
+      currentUser: {
+        id: 'u-sup',
+        name: 'Supervisor User',
+        username: 'supervisor',
+        email: 'sup@fivestarbus.com',
+        role: 'supervisor',
+        title: 'Supervisor',
+        avatar: 'SU',
+      },
+    });
+
+    render(<PendingApprovalsQueue />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Role Change')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /approve/i }));
+
+    await waitFor(() => {
+      expect(accountRequestsApi.approve).toHaveBeenCalledWith('req-rc-2');
+    });
+    expect(screen.queryByRole('dialog', { name: /Temporary Account Credentials/i })).toBeNull();
+  });
+});

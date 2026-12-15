@@ -151,7 +151,7 @@ describe('EP3 F-R3: Directory Missing Email, Non-Employees & Promotion', () => {
     expect(screen.getByText('Driver No Email')).toBeTruthy();
     });
 
-    it('allows Admin to promote an NE requester and restricts non-admin supervisors', async () => {
+    it('allows both Admin and Supervisor to promote an NE requester', async () => {
     vi.mocked(adminApi.promoteRequester).mockResolvedValue({
         requester: {
         id: 'req-ne-1',
@@ -201,8 +201,8 @@ describe('EP3 F-R3: Directory Missing Email, Non-Employees & Promotion', () => {
     });
     rerender(<TeamAdministrationView />);
 
-    expect(screen.queryByRole('button', { name: /Promote to Employee/i })).toBeNull();
-    expect(screen.getByText('Admin only')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Promote to Employee/i })).toBeTruthy();
+    expect(screen.queryByText('Admin only')).toBeNull();
     });
 
     it('paginates fetchEmployees beyond 200 records and renders warning banner in TeamAdministrationView', async () => {

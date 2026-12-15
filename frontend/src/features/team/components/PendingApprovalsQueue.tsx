@@ -54,8 +54,20 @@ export const PendingApprovalsQueue: React.FC = () => {
     setInFlightId(req.id);
     try {
       const result = await accountRequestsApi.approve(req.id);
-      addToast('Proposal Approved', `Account for ${req.full_name} has been activated.`, 'success');
-      setCredentialResult(result);
+      if (req.request_type === 'role_change') {
+        addToast(
+          'Proposal Approved',
+          `Role change for ${req.full_name} to ${req.role.toUpperCase()} has been applied.`,
+          'success'
+        );
+      } else if (req.request_type === 'deactivate') {
+        addToast('Proposal Approved', `Account for ${req.full_name} has been deactivated.`, 'success');
+      } else {
+        addToast('Proposal Approved', `Account for ${req.full_name} has been activated.`, 'success');
+        if (result.temporary_password) {
+          setCredentialResult(result);
+        }
+      }
       await loadRequests();
       await fetchITMembers();
     } catch (err: any) {
@@ -163,9 +175,18 @@ export const PendingApprovalsQueue: React.FC = () => {
                           <span className="text-[11px] text-zinc-400">@{req.username}</span>
                         </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800">
-                        Pending
-                      </span>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800">
+                          Pending
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-zinc-100 text-zinc-700">
+                          {req.request_type === 'role_change'
+                            ? 'Role Change'
+                            : req.request_type === 'deactivate'
+                            ? 'Deactivate'
+                            : 'New Account'}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-[11px] bg-zinc-50 p-2.5 rounded-xl border border-zinc-100">
@@ -351,7 +372,7 @@ export const PendingApprovalsQueue: React.FC = () => {
                       type="button"
                       aria-label="Copy temporary password"
                       onClick={() => {
-                        navigator.clipboard.writeText(credentialResult.temporary_password);
+                        navigator.clipboard.writeText(credentialResult.temporary_password || '');
                         setHasCopiedPassword(true);
                         setTimeout(() => setHasCopiedPassword(false), 2000);
                       }}

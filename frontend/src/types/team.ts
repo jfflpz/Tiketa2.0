@@ -85,10 +85,12 @@ export interface TopContributor {
 
   export interface AccountRequest {
     id: string;
+    request_type?: 'create' | 'deactivate' | 'role_change';
+    target_user_id?: string | null;
     username: string;
     email: string;
     full_name: string;
-    role: 'intern' | 'it';
+    role: 'intern' | 'it' | 'supervisor' | 'admin';
     department?: string | null;
     location_id?: string | null;
     location_name?: string | null;
@@ -100,4 +102,5 @@ export interface TopContributor {
     reviewer_name?: string | null;
     reviewed_at?: string | null;
     created_at: string;
+    temporary_password?: string | null;
   }

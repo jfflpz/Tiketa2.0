@@ -7,7 +7,8 @@
             "default": "create",
             "enum": [
               "create",
-              "deactivate"
+              "deactivate",
+              "role_change"
             ],
             "title": "Request Type",
             "type": "string"
@@ -90,7 +91,8 @@
             "default": "create",
             "enum": [
               "create",
-              "deactivate"
+              "deactivate",
+              "role_change"
             ],
             "title": "Request Type",
             "type": "string"
@@ -101,6 +103,7 @@
                 "enum": [
                   "intern",
                   "it",
+                  "admin",
                   "supervisor"
                 ],
                 "type": "string"
@@ -223,7 +226,8 @@
             "default": "create",
             "enum": [
               "create",
-              "deactivate"
+              "deactivate",
+              "role_change"
             ],
             "title": "Request Type",
             "type": "string"
@@ -314,6 +318,17 @@
               }
             ],
             "title": "Target User Id"
+          },
+          "temporary_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary Password"
           },
           "username": {
             "title": "Username",
@@ -7866,7 +7881,7 @@
         ]
       },
       "post": {
-        "description": "Admin proposes account creation or deactivation. Decisions reserved for Supervisor.",
+        "description": "Admin proposes create/deactivate/role_change for Supervisor approval; Supervisor applies immediately.",
         "operationId": "submit_account_request_api_v1_account_requests_post",
         "requestBody": {
           "content": {

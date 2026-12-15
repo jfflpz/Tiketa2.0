@@ -163,6 +163,17 @@ describe('F-03 Two-Man Rule & Supervisor Approval Queue Suite', () => {
   });
 
   it('4. CreateITStaffModal retains form inputs on submission error or conflict', async () => {
+    useAppStore.setState({
+      currentUser: {
+        id: 'admin-1',
+        name: 'Admin User',
+        username: 'admin',
+        email: 'admin@example.com',
+        role: 'admin',
+        title: 'Administrator',
+        avatar: '',
+      },
+    });
     const handleSubmit = vi.fn().mockImplementation(async () => {
       const err: any = new Error('A staff member with this username already exists.');
       err.response = { status: 409 };

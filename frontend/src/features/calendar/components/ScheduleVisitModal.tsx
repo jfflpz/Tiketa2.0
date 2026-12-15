@@ -88,7 +88,9 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
   const isEditing = Boolean(editingSchedule);
 
   const assignableStaff = useMemo(() => {
-    const filtered = staffList.filter((m) => m.role === 'it' || m.role === 'intern' || m.role === 'admin');
+    const filtered = staffList.filter(
+      (m) => m.role === 'it' || m.role === 'intern' || m.role === 'supervisor' || m.role === 'admin'
+    );
     return filtered.length > 0 ? filtered : staffList;
   }, [staffList]);
 

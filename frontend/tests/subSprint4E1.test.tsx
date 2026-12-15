@@ -379,7 +379,7 @@ describe('Sub-sprint 4 F-E1: Requester & Reporter Identities', () => {
         avatar: 'SU',
       },
       tickets: [],
-      queueFilter: 'MY_ACTIVE',
+      queueFilter: 'ALL',
     });
 
     const ok = await useAppStore.getState().fetchQueueApi();
@@ -389,6 +389,6 @@ describe('Sub-sprint 4 F-E1: Requester & Reporter Identities', () => {
 
     render(<TicketListsView />);
     expect(screen.getAllByText('T-2612-7777').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('1 active')).toBeTruthy();
+    expect(screen.getByText('0 assigned')).toBeTruthy();
   });
 });

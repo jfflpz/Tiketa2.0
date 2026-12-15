@@ -41,13 +41,13 @@ export const TicketChecklistSection: React.FC<TicketChecklistSectionProps> = ({
   const isLoading = isLoadingChecklists[ticketId];
   const isEditable = ticketStatus === 'PROG';
 
-  const isSupervisor = currentUser?.role === 'supervisor';
   const isAssignedToOther = Boolean(
     assignedTechId && currentUser?.id && assignedTechId !== currentUser.id
   );
-  const isUnassignedNonAdmin = assignedTechId === null && currentUser?.role !== 'admin';
-  const isRestricted = isSupervisor || isAssignedToOther || isUnassignedNonAdmin;
-  const canAccessChecklist = Boolean(checklist) || (assignedTechId === undefined ? !isSupervisor : !isRestricted);
+  const isUnassignedNonAdmin =
+    assignedTechId === null && currentUser?.role !== 'admin' && currentUser?.role !== 'supervisor';
+  const isRestricted = isAssignedToOther || isUnassignedNonAdmin;
+  const canAccessChecklist = Boolean(checklist) || (assignedTechId === undefined ? true : !isRestricted);
 
   const setTicketChecklistStepCompleted = useAppStore(
     (state) => state.setTicketChecklistStepCompleted
@@ -109,15 +109,13 @@ export const TicketChecklistSection: React.FC<TicketChecklistSectionProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-ink">SOP Checklist &amp; Repair Guide</span>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-100 text-zinc-500">
-            {currentUser?.role === 'supervisor' ? 'Supervisory Read-Only' : 'Restricted'}
+            Restricted
           </span>
         </div>
         <div className="py-4 text-center rounded-xl border border-dashed border-line bg-surface p-3 text-zinc-400 space-y-1">
           <CheckSquare className="w-4 h-4 mx-auto text-zinc-300" />
           <p className="text-xs text-zinc-500">
-            {currentUser?.role === 'supervisor'
-              ? 'Checklists are operational tools executed by field technicians.'
-              : !assignedTechId
+            {!assignedTechId
               ? 'Ticket is currently unassigned. Claim ticket to activate SOP checklists.'
               : 'Checklist is assigned to and managed by the assigned technician.'}
           </p>

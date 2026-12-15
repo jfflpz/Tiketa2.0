@@ -16,7 +16,7 @@ class Login(Input):
 
 
 StaffRole = Literal["intern", "it", "admin", "supervisor"]
-RequestableRole = Literal["intern", "it"]
+RequestableRole = Literal["intern", "it", "supervisor", "admin"]
 AvailabilityStatus = Literal["available", "busy", "on_leave", "off_duty"]
 
 
@@ -542,11 +542,11 @@ class TicketChecklistOut(BaseModel):
     steps: list[TicketChecklistStepOut] = []
 
 
-RequestableRole = Literal["intern", "it", "supervisor"]
+RequestableRole = Literal["intern", "it", "supervisor", "admin"]
 
 
 class AccountRequestCreate(Input):
-    request_type: Literal["create", "deactivate"] = "create"
+    request_type: Literal["create", "deactivate", "role_change"] = "create"
     target_user_id: UUID | None = None
     username: str | None = Field(
         default=None, min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$"
@@ -568,6 +568,11 @@ class AccountRequestCreate(Input):
         elif self.request_type == "deactivate":
             if not self.target_user_id:
                 raise ValueError("target_user_id is required for deactivate requests")
+        elif self.request_type == "role_change":
+            if not self.target_user_id or not self.role:
+                raise ValueError(
+                    "target_user_id and role are required for role_change requests"
+                )
         return self
 
 
@@ -577,7 +582,7 @@ class AccountRequestRejectInput(Input):
 
 class AccountRequestOut(BaseModel):
     id: UUID
-    request_type: Literal["create", "deactivate"] = "create"
+    request_type: Literal["create", "deactivate", "role_change"] = "create"
     target_user_id: UUID | None = None
     username: str
     email: str
@@ -595,10 +600,11 @@ class AccountRequestOut(BaseModel):
     reviewer_name: str | None = None
     reviewed_at: datetime | None = None
     created_at: datetime
+    temporary_password: str | None = None
 
 
 class AccountRequestApprovalOut(BaseModel):
-    request_type: Literal["create", "deactivate"] = "create"
+    request_type: Literal["create", "deactivate", "role_change"] = "create"
     user: UserOut
     temporary_password: str | None = None
 

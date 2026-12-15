@@ -58,8 +58,8 @@ export const TicketListsView: React.FC = () => {
   const [pendingAssignment, setPendingAssignment] = useState<PendingAssignment | null>(null);
 
   const currentTechName = currentUser?.name ?? 'Nathaniel D. Esguerra';
-  const isAdmin = currentUser?.role === 'admin';
-  const isReadOnlySupervisor = currentUser?.role === 'supervisor';
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
+  const isReadOnlySupervisor = false;
   const canLinkRequester =
     currentUser?.role === 'it' || currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
   const unlinkedCount = tickets.filter((t) => !t.requesterId).length;
@@ -127,7 +127,7 @@ export const TicketListsView: React.FC = () => {
 
   useEffect(() => {
     fetchDictionaries();
-    if (currentUser?.role === 'admin') {
+    if (currentUser?.role === 'admin' || currentUser?.role === 'supervisor') {
       fetchITMembers();
     }
     fetchQueueApi();

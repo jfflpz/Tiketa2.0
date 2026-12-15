@@ -75,7 +75,8 @@ export const AssetRegistryView: React.FC = () => {
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
   const addToast = useAppStore((state) => state.addToast);
 
-  const canManage = currentUser?.role === 'it' || currentUser?.role === 'admin';
+  const canManage =
+    currentUser?.role === 'it' || currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<AssetStatus | 'all'>('all');

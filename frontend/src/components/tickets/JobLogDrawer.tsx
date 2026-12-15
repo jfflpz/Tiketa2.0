@@ -211,10 +211,9 @@ export const JobLogDrawer: React.FC = () => {
 
   const messages = ticket.messages ?? [];
   const techSenderName = ticket.workedBy ?? currentUser?.name ?? 'Christian (IT Specialist)';
-  const isAdmin = currentUser?.role === 'admin';
-  const isSupervisor = currentUser?.role === 'supervisor';
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
   const isOwner = canEditTicket(currentUser, ticket);
-  const canMutateTicket = !isSupervisor && (isOwner || isAdmin);
+  const canMutateTicket = isOwner || isAdmin;
 
   const deadlineDate = ticket.closureDeadlineAt ? new Date(ticket.closureDeadlineAt) : null;
   const isDeadlineValid = Boolean(deadlineDate && !Number.isNaN(deadlineDate.getTime()));
@@ -324,7 +323,7 @@ export const JobLogDrawer: React.FC = () => {
                   <Copy className="w-3.5 h-3.5" />
                   <span>Copy Viber Link</span>
                 </button>
-                {!isSupervisor && canMutateTicket && (
+                {canMutateTicket && (
                   <button
                     type="button"
                     onClick={() => reopenTicket(ticket.id)}
@@ -389,14 +388,12 @@ export const JobLogDrawer: React.FC = () => {
             <JobLogDrawerChat
               ticket={ticket}
               techSenderName={techSenderName}
-              readOnly={isSupervisor}
+              readOnly={false}
               onSendMessage={(msg, isInternal) => {
                 if (!canMutateTicket) {
                   addToast(
                     'Permission Denied',
-                    isSupervisor
-                      ? 'Supervisors have read-only access to ticket conversations.'
-                      : `Ticket is assigned to ${ticket.workedBy || 'another technician'}. Only the assigned owner or admin may post comments.`,
+                    `Ticket is assigned to ${ticket.workedBy || 'another technician'}. Only the assigned owner, supervisor, or admin may post comments.`,
                     'warning'
                   );
                   return false;
@@ -419,7 +416,11 @@ export const JobLogDrawer: React.FC = () => {
               />
               <TicketDelegationsPanel
                 ticketId={ticket.id}
-                canManage={currentUser?.role === 'it' || currentUser?.role === 'admin'}
+                canManage={
+                  currentUser?.role === 'it' ||
+                  currentUser?.role === 'supervisor' ||
+                  currentUser?.role === 'admin'
+                }
                 compact
               />
             </div>
@@ -435,18 +436,16 @@ export const JobLogDrawer: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!isSupervisor && (
-              <button
-                type="button"
-                onClick={handleOpenWorkbench}
-                className="flex-1 sm:flex-initial px-3 py-2 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-1.5 transition-all shadow-sm whitespace-nowrap"
-              >
-                <Wrench className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Go to Active Workbench</span>
-                <span className="sm:hidden">Workbench</span>
-              </button>
-            )}
-            {ticket.status === 'OPEN' && !isSupervisor && (
+            <button
+              type="button"
+              onClick={handleOpenWorkbench}
+              className="flex-1 sm:flex-initial px-3 py-2 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-1.5 transition-all shadow-sm whitespace-nowrap"
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Go to Active Workbench</span>
+              <span className="sm:hidden">Workbench</span>
+            </button>
+            {ticket.status === 'OPEN' && (
               <button
                 type="button"
                 onClick={() => claimTicketApi(ticket.id)}

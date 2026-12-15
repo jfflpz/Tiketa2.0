@@ -387,9 +387,10 @@ async def create_branch_schedule(
     tech = await db.get(User, body.technician_id)
     if not tech or not tech.is_active:
         raise HTTPException(404, "Assigned technician not found or inactive")
-    if tech.role not in ("it", "intern", "admin"):
+    if tech.role not in ("it", "intern", "admin", "supervisor"):
         raise HTTPException(
-            422, "Assigned technician must have an active IT, intern, or admin role"
+            422,
+            "Assigned technician must have an active IT, intern, supervisor, or admin role",
         )
     loc = await db.get(Location, body.location_id)
     if not loc:

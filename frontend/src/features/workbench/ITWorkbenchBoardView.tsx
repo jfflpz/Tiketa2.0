@@ -85,7 +85,7 @@ export const ITWorkbenchBoardView: React.FC = () => {
   const addToast = useAppStore((state) => state.addToast);
   const updateTicketDescription = useAppStore((state) => state.updateTicketDescription);
   const currentUser = useAppStore((state) => state.currentUser);
-  const isAdmin = currentUser?.role === 'admin';
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
   const isIntern = currentUser?.role === 'intern';
   const [adminWorkbenchFilter, setAdminWorkbenchFilter] = useState<'claimed' | 'assigned'>('claimed');
   const [isTogglingPause, setIsTogglingPause] = useState(false);
