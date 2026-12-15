@@ -113,7 +113,6 @@ export const AssetServiceAgeReportSection: React.FC<AssetServiceAgeReportSection
             <option value="active">Active</option>
             <option value="maintenance">Maintenance</option>
             <option value="retired">Retired</option>
-            <option value="disposed">Disposed</option>
           </select>
 
           <label className="inline-flex items-center gap-1.5 cursor-pointer">

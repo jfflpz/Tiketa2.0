@@ -52,13 +52,13 @@ export interface TicketQueueTableProps {
 const getPriorityBadge = (priority: Ticket['priority']) => {
   switch (priority) {
     case 'Critical':
-      return 'bg-rose-50 text-rose-700 border-rose-200';
+      return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30';
     case 'High':
-      return 'bg-amber-50 text-amber-700 border-amber-200';
+      return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30';
     case 'Medium':
-      return 'bg-sky-50 text-sky-700 border-sky-200';
+      return 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30';
     case 'Low':
-      return 'bg-zinc-100 text-zinc-600 border-zinc-200';
+      return 'bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-500/15 dark:text-zinc-300 dark:border-zinc-500/30';
   }
 };
 
@@ -132,8 +132,8 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                     <span
                       className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded ${
                         ticket.mode === 'SITE'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-blue-100 text-blue-800'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
+                          : 'bg-blue-100 text-blue-800 dark:bg-sky-500/15 dark:text-sky-300'
                       }`}
                     >
                       {ticket.mode}

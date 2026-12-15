@@ -70,7 +70,7 @@ export const IncompleteCredentialsBanner: React.FC<IncompleteCredentialsBannerPr
           <button
             type="button"
             onClick={onReviewUnlinked}
-            className="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5 transition-colors press-fx"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-surface hover:bg-amber-100 dark:hover:bg-amber-950/60 border border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors press-fx"
           >
             <Link2 className="w-3.5 h-3.5" />
             <span>Review Unlinked Logs</span>
@@ -80,7 +80,7 @@ export const IncompleteCredentialsBanner: React.FC<IncompleteCredentialsBannerPr
           <button
             type="button"
             onClick={onReviewNonEmployees}
-            className="px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5 transition-colors press-fx"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-surface hover:bg-amber-100 dark:hover:bg-amber-950/60 border border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors press-fx"
           >
             <UserCheck className="w-3.5 h-3.5" />
             <span>Review NE Directory</span>
