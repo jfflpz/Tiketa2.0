@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, select
 
 from app.api.deps import DB, CurrentUser, SupervisorOrAdmin
+from app.core.cache import invalidate_queue_version
 from app.models import TaskCategory, TaskCategoryEvent
 from app.schemas import (
     CategoryCreate,
@@ -137,6 +138,7 @@ async def create_category(body: CategoryCreate, db: DB, admin: SupervisorOrAdmin
     )
     await db.commit()
     await db.refresh(cat)
+    await invalidate_queue_version()
     return (await build_category_views(db, [cat]))[0]
 
 
@@ -199,6 +201,7 @@ async def update_category(
 
     await db.commit()
     await db.refresh(cat)
+    await invalidate_queue_version()
     return (await build_category_views(db, [cat]))[0]
 
 

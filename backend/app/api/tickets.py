@@ -1486,12 +1486,12 @@ async def assign_ticket(
 
     if (
         not target_tech
-        or target_tech.role not in ("it", "intern", "admin")
+        or target_tech.role not in ("it", "intern", "supervisor", "admin")
         or not target_tech.is_active
     ):
         raise HTTPException(
             422,
-            "Target technician must be an active technician with IT, intern, or admin role",
+            "Target technician must be an active technician with IT, intern, supervisor, or admin role",
         )
 
     # Idempotent no-op if already assigned to this technician
@@ -1603,7 +1603,7 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
     notify_status: Literal["sent", "skipped_no_email", "delivery_failed"] | None = None
 
     if row.status == "OPEN" and body.status == "PROG":
-        if user.role in ("intern", "supervisor"):
+        if user.role == "intern":
             raise HTTPException(
                 403, f"Role '{user.role}' cannot claim tickets directly from the queue"
             )
@@ -1653,9 +1653,10 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
         if settings.ENVIRONMENT != "production" and row.requester_contact_enc:
             closure_url = mail.build_closure_url(row.ticket_code, str(row.id), token)
     elif row.status == "RESL" and body.status == "CLSD":
-        if user.role != "admin":
+        if user.role not in ("admin", "supervisor"):
             raise HTTPException(
-                403, "Requester confirmation or administrator override required"
+                403,
+                "Requester confirmation, supervisor, or administrator override required",
             )
 
         if now() - row.updated_at < timedelta(hours=72):
@@ -1682,14 +1683,10 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
         row.updated_at = override_time
 
     elif row.status in ("RESL", "CLSD") and body.status == "PROG":
-        if user.role == "supervisor":
-            raise HTTPException(
-                403, "Supervisor role does not have operational mutation permissions"
-            )
-        if user.role != "admin" and row.assigned_tech_id != user.id:
+        if user.role not in ("admin", "supervisor") and row.assigned_tech_id != user.id:
             raise HTTPException(
                 403,
-                "Only the assigned technician or administrator can reopen this ticket",
+                "Only the assigned technician, supervisor, or administrator can reopen this ticket",
             )
         closed_ref = row.closed_at or row.user_confirmed_at or row.updated_at
         if row.status == "CLSD" and (now() - closed_ref > timedelta(hours=72)):

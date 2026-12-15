@@ -1425,6 +1425,8 @@ export interface BackendUser {
     email: string;
     full_name: string;
     role: StaffRole;
+    staff_title?: string | null;
+    department?: string | null;
     status?: string;
     custom_permissions?: string[];
     is_active: boolean;
@@ -1457,6 +1459,7 @@ export interface UserUpdateInput {
     email?: string | null;
     role?: StaffRole | null;
     staff_title?: string | null;
+    department?: string | null;
     status?: string | null;
     custom_permissions?: string[] | null;
     location_id?: string | null;
@@ -1568,6 +1571,10 @@ export const adminApi = {
         }
     ): Promise<{ message: string }> => {
         const res = await apiClient.post<{ message: string }>(`/admin/users/${userId}/reset-password`, payload);
+        return res.data;
+    },
+    unlockUserLogin: async (userId: string): Promise<{ cleared: number; username: string }> => {
+        const res = await apiClient.post<{ cleared: number; username: string }>(`/admin/users/${userId}/unlock-login`);
         return res.data;
     },
     updateUsername: async (

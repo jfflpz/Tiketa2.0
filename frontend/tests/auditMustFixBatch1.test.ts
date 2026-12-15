@@ -78,7 +78,7 @@ describe('Audit Must-Fix Batch 1: Auth, Permissions & API Contracts', () => {
     expect(acctSpy).not.toHaveBeenCalled();
     expect(updateUserSpy).toHaveBeenCalledWith('u-1', {
       full_name: 'New Name',
-      email: 'new@example.com',
+      department: 'IT',
       custom_permissions: ['tickets:view'],
     });
   });

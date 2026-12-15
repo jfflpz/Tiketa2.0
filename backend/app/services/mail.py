@@ -14,7 +14,7 @@ def _send_email(recipient: str, subject: str, body: str) -> None:
     message["To"] = recipient
     message["Subject"] = subject
     message.set_content(body)
-    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as smtp:
+    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=4) as smtp:
         if settings.SMTP_STARTTLS:
             smtp.starttls(context=ssl.create_default_context())
         if settings.SMTP_USERNAME:

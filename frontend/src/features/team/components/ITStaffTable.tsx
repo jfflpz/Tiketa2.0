@@ -246,7 +246,7 @@ export const ITStaffTable: React.FC<ITStaffTableProps> = ({
                       )}
                     </div>
                     <p className="text-xs text-ink-subtle truncate mt-0.5">
-                      {getRoleLabel(member)}
+                      {member.staffTitle || getRoleLabel(member)}
                       {member.username ? ` · @${member.username}` : ''}
                     </p>
                   </div>

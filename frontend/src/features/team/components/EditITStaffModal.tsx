@@ -15,9 +15,11 @@ import {
   CheckSquare,
   Check,
   Loader2,
+  Unlock,
 } from 'lucide-react';
 import type { TeamMember, TeamMemberStatus, TeamRole, AvailabilityStatus } from '../../../types/team';
 import type { StaffRole } from '../../../types';
+import { adminApi, extractApiErrorMessage } from '../../../api/client';
 import { useAppStore } from '../../../store/useAppStore';
 import { DEFAULT_ROLE_PERMISSIONS } from '../../../utils/permissions';
 import { AVAILABILITY_OPTIONS, getAvailabilityMeta } from '../../../utils/availability';
@@ -83,6 +85,7 @@ export interface EditITStaffModalProps {
       email: string;
       username?: string;
       role?: TeamRole;
+      staffTitle?: string | null;
       systemRole: StaffRole;
       status?: TeamMemberStatus;
       custom_permissions?: string[];
@@ -105,13 +108,19 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [staffTitle, setStaffTitle] = useState('');
+  const [department, setDepartment] = useState('');
+  const [locationId, setLocationId] = useState('');
   const [systemRole, setSystemRole] = useState<StaffRole>('it');
   const [selectedStatus, setSelectedStatus] = useState<'active' | 'on_leave' | 'inactive'>('active');
   const [availabilityStatus, setAvailabilityStatus] = useState<AvailabilityStatus>('available');
   const [availabilityNote, setAvailabilityNote] = useState('');
   const [isUpdatingAvailability, setIsUpdatingAvailability] = useState(false);
+  const [isUnlockingLogin, setIsUnlockingLogin] = useState(false);
   const [customPermissions, setCustomPermissions] = useState<string[]>([]);
   const currentUser = useAppStore((state) => state.currentUser);
+  const serverDictionaries = useAppStore((state) => state.serverDictionaries);
+  const addToast = useAppStore((state) => state.addToast);
   const updateStaffAvailabilityApi = useAppStore((state) => state.updateStaffAvailabilityApi);
   const isSupervisorActor = currentUser?.role === 'supervisor';
 
@@ -147,6 +156,9 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
       setName(member.name || '');
       setUsername(member.username || member.email?.split('@')[0] || '');
       setEmail(member.email || '');
+      setStaffTitle(member.staffTitle || '');
+      setDepartment(member.department || '');
+      setLocationId(member.locationId || '');
       setSystemRole(member.systemRole || 'it');
       setSelectedStatus(
         member.is_active === false || member.status === 'inactive' || member.status === 'offline'
@@ -192,12 +204,19 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
 
   const initialName = (member.name || '').trim();
   const initialEmail = (member.email || '').trim().toLowerCase();
+  const hasExistingEmail = Boolean(initialEmail);
+  const initialTitle = (member.staffTitle || '').trim();
+  const initialDept = (member.department || '').trim();
+  const initialLocId = member.locationId || '';
   const initialUsername = (member.username || member.email?.split('@')[0] || '').trim().toLowerCase();
   const initialPerms = [...(member.custom_permissions || [])].sort().join(',');
   const currentPerms = [...customPermissions].sort().join(',');
   const hasProfileFieldChange =
     name.trim() !== initialName ||
-    email.trim().toLowerCase() !== initialEmail ||
+    (!hasExistingEmail && email.trim().toLowerCase() !== initialEmail) ||
+    staffTitle.trim() !== initialTitle ||
+    department.trim() !== initialDept ||
+    locationId !== initialLocId ||
     (!isCooldownActive && username.trim().toLowerCase() !== initialUsername) ||
     currentPerms !== initialPerms;
 
@@ -215,6 +234,12 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
     const cleanName = name.trim();
     const cleanEmail = email.trim().toLowerCase();
     const cleanUsername = username.trim().toLowerCase();
+    const selectedLoc = serverDictionaries?.locations?.find((l) => l.id === locationId);
+    const primaryLocationLabel = selectedLoc
+      ? `${selectedLoc.name} (${selectedLoc.code})`
+      : locationId
+      ? member.primaryLocation || 'Terminal Hub'
+      : 'Main HQ / Regional Fleet';
 
     setIsSubmitting(true);
     try {
@@ -222,12 +247,13 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
         name: cleanName,
         email: cleanEmail,
         username: !isCooldownActive && cleanUsername ? cleanUsername : undefined,
+        staffTitle: staffTitle.trim() || null,
         systemRole,
         status: selectedStatus,
         custom_permissions: customPermissions,
-        department: member.department || 'Terminal Operations & PMS',
-        primaryLocation: member.primaryLocation || 'Pasay (PSY)',
-        locationId: null,
+        department: department.trim(),
+        primaryLocation: primaryLocationLabel,
+        locationId: locationId || null,
         is_active: selectedStatus !== 'inactive',
         acting_admin_password: adminPasswordToUse?.trim() || undefined,
       });
@@ -273,6 +299,11 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
 
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setFormError('A valid email address is required.');
+      return;
+    }
+
+    if (staffTitle.trim().length === 1) {
+      setFormError('Job title must be at least 2 characters when provided.');
       return;
     }
 
@@ -441,9 +472,67 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="specialist@fivestar.com.ph"
                   required
+                  disabled={isSubmitting || hasExistingEmail}
+                  className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                />
+                {hasExistingEmail && (
+                  <p className="text-[10px] text-zinc-400 mt-1">
+                    Owner-controlled: staff change &amp; verify their own email in My Profile.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Job Title, Department & Primary Location Hub */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-ink mb-1">
+                  Job Title
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={staffTitle}
+                  onChange={(e) => setStaffTitle(e.target.value)}
+                  placeholder="e.g. IT Supervisor"
                   disabled={isSubmitting}
                   className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-ink mb-1">
+                  Department
+                </label>
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  placeholder="e.g. IT Operations"
+                  disabled={isSubmitting}
+                  className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-ink mb-1">
+                  Primary Location Hub
+                </label>
+                <select
+                  aria-label="Primary Location Hub"
+                  value={locationId}
+                  onChange={(e) => setLocationId(e.target.value)}
+                  disabled={isSubmitting}
+                  className="w-full px-2.5 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
+                >
+                  <option value="">Main HQ / Regional Fleet</option>
+                  {(serverDictionaries?.locations || []).map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.name} ({loc.code})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -638,6 +727,52 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                   Last updated by <strong className="text-zinc-600">{member.availabilityUpdatedByName}</strong>
                 </p>
               )}
+            </div>
+
+            {/* Login Lockout Recovery */}
+            <div className="p-3.5 rounded-2xl bg-zinc-50 border border-[#ECEEF2] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                  <Unlock className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                  <span>Login Lockout Recovery</span>
+                </div>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Clear 15-minute failed-attempt lockouts for @{member.username || member.name} immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isUnlockingLogin || isSubmitting}
+                onClick={async () => {
+                  setIsUnlockingLogin(true);
+                  try {
+                    const res = await adminApi.unlockUserLogin(member.id);
+                    addToast(
+                      'Login Lockouts Cleared',
+                      res.cleared > 0
+                        ? `Cleared ${res.cleared} login lockout record(s) for @${res.username}.`
+                        : `No active login lockouts found for @${res.username}.`,
+                      'success'
+                    );
+                  } catch (err) {
+                    addToast(
+                      'Unlock Failed',
+                      extractApiErrorMessage(err, 'Could not clear login lockouts'),
+                      'warning'
+                    );
+                  } finally {
+                    setIsUnlockingLogin(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white hover:bg-orange-50 border border-[#ECEEF2] hover:border-orange-300 text-xs font-bold text-ink transition-colors press-fx shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {isUnlockingLogin ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Unlock className="w-3.5 h-3.5 text-orange-600" />
+                )}
+                <span>Unlock Login</span>
+              </button>
             </div>
 
             {/* Feature Access & Permissions: Separated into Default Access vs Other Features */}

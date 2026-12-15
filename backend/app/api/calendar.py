@@ -632,9 +632,10 @@ async def update_branch_schedule(
         tech = await db.get(User, body.technician_id)
         if not tech or not tech.is_active:
             raise HTTPException(404, "Assigned technician not found or inactive")
-        if tech.role not in ("it", "intern", "admin"):
+        if tech.role not in ("it", "intern", "supervisor", "admin"):
             raise HTTPException(
-                422, "Assigned technician must have an active IT, intern, or admin role"
+                422,
+                "Assigned technician must have an active IT, intern, supervisor, or admin role",
             )
         prev_tech_id = sched.technician_id
         sched.technician_id = body.technician_id
