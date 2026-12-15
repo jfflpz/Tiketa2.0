@@ -19,7 +19,7 @@ export const TicketSubmissionReceipt: React.FC<TicketSubmissionReceiptProps> = (
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    const res = await copyTicketShareLink(ticket.ticketCode);
+    const res = await copyTicketShareLink(ticket.ticketCode, undefined, { mode: 'tracking' });
     if (res.success) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
