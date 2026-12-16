@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Users, Plus, Trash2, ShieldCheck, Eye, Clock, Loader2 } from 'lucide-react';
-import { directoryApi } from '../../api/client';
+import { directoryApi, type RequesterItem } from '../../api/client';
 import { getOrCreateKioskSessionId } from '../../utils/session';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -35,7 +35,11 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
   const [delegatePreview, setDelegatePreview] = useState<{
     name: string;
     scope: string;
+    kind: 'employee' | 'nonemployee';
+    refValue?: string;
   } | null>(null);
+  const [nonEmpMatches, setNonEmpMatches] = useState<RequesterItem[]>([]);
+  const [selectedNonEmp, setSelectedNonEmp] = useState<RequesterItem | null>(null);
   const [isLookingUpDelegate, setIsLookingUpDelegate] = useState(false);
   const [delegateLookupError, setDelegateLookupError] = useState<string | null>(null);
   const lookupSeqRef = useRef(0);
@@ -47,9 +51,13 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
   useEffect(() => {
     const seq = ++lookupSeqRef.current;
     setDelegatePreview(null);
+    setNonEmpMatches([]);
     setDelegateLookupError(null);
-    const cleanDigits = delegateEmpNum.trim().replace(/^FS-/i, '');
-    if (!showGrantForm || !/^[0-9]{1,50}$/.test(cleanDigits)) {
+    const raw = delegateEmpNum.trim();
+    const cleanDigits = raw.replace(/^FS-/i, '');
+    const isNumericEmployee = /^[0-9]{1,50}$/.test(cleanDigits);
+    const isNonEmpSearch = Boolean(currentUser && raw.length >= 2 && !isNumericEmployee);
+    if (!showGrantForm || (!isNumericEmployee && !isNonEmpSearch)) {
       setIsLookingUpDelegate(false);
       return;
     }
@@ -61,6 +69,34 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
     setIsLookingUpDelegate(true);
     const timer = window.setTimeout(async () => {
       try {
+        if (isNonEmpSearch) {
+          const rows = await directoryApi.listRequesters({
+            requester_type: 'nonemployee',
+            q: raw,
+            limit: 10,
+          });
+          if (cancelled || seq !== lookupSeqRef.current) return;
+          const activeWithRef = rows.filter((r) => r.is_active && r.external_ref);
+          const exact = activeWithRef.find(
+            (r) => (r.external_ref || '').toUpperCase() === raw.toUpperCase()
+          );
+          if (exact) {
+            setSelectedNonEmp(exact);
+            setDelegatePreview({
+              name: exact.full_name,
+              scope: `Non-Employee (${exact.external_ref})`,
+              kind: 'nonemployee',
+              refValue: exact.external_ref || undefined,
+            });
+          } else if (activeWithRef.length > 0) {
+            setNonEmpMatches(activeWithRef);
+          } else {
+            setDelegateLookupError('No active recorded non-employee matches this reference or name.');
+          }
+          return;
+        }
+
+        setSelectedNonEmp(null);
         if (currentUser) {
           const emp = await directoryApi.lookupEmployee(cleanDigits);
           if (cancelled || seq !== lookupSeqRef.current) return;
@@ -70,6 +106,7 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
             setDelegatePreview({
               name: emp.full_name,
               scope: `${emp.location_name} — ${emp.department_name}`,
+              kind: 'employee',
             });
           }
         } else if (employeeMatchToken) {
@@ -81,11 +118,16 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
           setDelegatePreview({
             name: preview.employee.full_name,
             scope: `${preview.employee.location_name} — ${preview.employee.department_name}`,
+            kind: 'employee',
           });
         }
       } catch {
         if (cancelled || seq !== lookupSeqRef.current) return;
-        setDelegateLookupError('Employee ID not found or inactive.');
+        setDelegateLookupError(
+          isNonEmpSearch
+            ? 'Non-employee reference not found or inactive.'
+            : 'Employee ID not found or inactive.'
+        );
       } finally {
         if (!cancelled && seq === lookupSeqRef.current) {
           setIsLookingUpDelegate(false);
@@ -113,8 +155,8 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
   const handleGrant = async (e: React.FormEvent) => {
     e.preventDefault();
     const empNum = delegateEmpNum.trim();
-    if (!empNum) {
-      setFormError('Delegate Employee ID is required.');
+    if (!empNum && !selectedNonEmp) {
+      setFormError('Delegate Employee ID or Non-Employee Ref is required.');
       return;
     }
     if (!canTrack && !canConfirm) {
@@ -124,14 +166,28 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
     setFormError(null);
     setIsSubmitting(true);
     try {
-      const created = await grantTicketDelegation(ticketId, {
-        delegate_employee_number: empNum,
-        can_track: canTrack,
-        can_confirm: canConfirm,
-        expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
-      });
+      const cleanNumeric = empNum.replace(/^FS-/i, '');
+      const isNonEmp =
+        Boolean(selectedNonEmp) || (!/^[0-9]{1,50}$/.test(cleanNumeric) && Boolean(empNum));
+      const payload = isNonEmp
+        ? {
+            delegate_external_ref: (selectedNonEmp?.external_ref || empNum).toUpperCase(),
+            ...(selectedNonEmp?.id ? { delegate_requester_id: selectedNonEmp.id } : {}),
+            can_track: canTrack,
+            can_confirm: canConfirm,
+            expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
+          }
+        : {
+            delegate_employee_number: empNum,
+            can_track: canTrack,
+            can_confirm: canConfirm,
+            expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
+          };
+      const created = await grantTicketDelegation(ticketId, payload);
       if (created) {
         setDelegateEmpNum('');
+        setSelectedNonEmp(null);
+        setNonEmpMatches([]);
         setCanTrack(true);
         setCanConfirm(false);
         setExpiresAt('');
@@ -194,16 +250,22 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-semibold text-ink mb-1">
-                Delegate Employee ID
+                Delegate Employee ID or Non-Employee Ref
               </label>
               <input
                 type="text"
                 value={delegateEmpNum}
-                onChange={(e) => setDelegateEmpNum(e.target.value)}
+                onChange={(e) => {
+                  setDelegateEmpNum(e.target.value);
+                  setSelectedNonEmp(null);
+                }}
                 placeholder="e.g. FS-1042"
                 disabled={isSubmitting}
                 className="w-full px-3 py-1.5 rounded-xl bg-surface border border-line text-xs text-ink font-mono focus:outline-none focus:border-zinc-500"
               />
+              <p className="mt-1 text-[10px] text-ink-subtle">
+                Enter an Employee ID (e.g. FS-1042) or recorded Non-Employee Ref (e.g. NE-0001).
+              </p>
               {isLookingUpDelegate && (
                 <p className="mt-1 text-[11px] text-ink-subtle inline-flex items-center gap-1">
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -217,6 +279,30 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
                 >
                   Owner: {delegatePreview.name} ({delegatePreview.scope})
                 </p>
+              )}
+              {!isLookingUpDelegate && nonEmpMatches.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {nonEmpMatches.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedNonEmp(m);
+                        setDelegateEmpNum(m.external_ref || m.full_name);
+                        setNonEmpMatches([]);
+                        setDelegatePreview({
+                          name: m.full_name,
+                          scope: `Non-Employee (${m.external_ref})`,
+                          kind: 'nonemployee',
+                          refValue: m.external_ref || undefined,
+                        });
+                      }}
+                      className="px-2 py-0.5 rounded-lg bg-surface border border-line hover:border-orange-400 text-[11px] text-ink font-medium"
+                    >
+                      {m.full_name} ({m.external_ref})
+                    </button>
+                  ))}
+                </div>
               )}
               {!isLookingUpDelegate && delegateLookupError && (
                 <p className="mt-1 text-[11px] font-medium text-rose-600">
@@ -301,10 +387,20 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
               >
                 <div className="space-y-0.5">
                   <div className="font-semibold flex items-center gap-1.5">
-                    <span>{d.delegate_name || d.delegate_employee_number || d.delegate_employee_id}</span>
-                    {d.delegate_employee_number && d.delegate_name && (
+                    <span>
+                      {d.delegate_name ||
+                        d.delegate_employee_number ||
+                        d.delegate_external_ref ||
+                        d.delegate_employee_id}
+                    </span>
+                    {(d.delegate_employee_number || d.delegate_external_ref) && d.delegate_name && (
                       <span className="font-mono text-[10px] text-ink-subtle">
-                        ({d.delegate_employee_number})
+                        ({d.delegate_employee_number || d.delegate_external_ref})
+                      </span>
+                    )}
+                    {d.delegate_type === 'nonemployee' && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                        Non-Employee
                       </span>
                     )}
                     {isRevoked && (

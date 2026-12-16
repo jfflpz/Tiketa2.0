@@ -22,19 +22,6 @@ export interface PastJobLogModalProps {
 const fieldClass =
   'w-full px-3 py-2 bg-canvas border border-line rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60';
 
-const getTodayIso = (): string => {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Manila',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-};
-
 const normalizeTimeWithSeconds = (value: string): string => {
   const clean = value.trim();
   if (/^\d{2}:\d{2}:\d{2}$/.test(clean)) return clean;
@@ -86,13 +73,13 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
   const [departmentId, setDepartmentId] = useState('');
   const [siteLocation, setSiteLocation] = useState('');
 
-  const [taskCode, setTaskCode] = useState('PRN-TS');
-  const [mode, setMode] = useState<SupportMode>('SITE');
+  const [taskCode, setTaskCode] = useState('');
+  const [mode, setMode] = useState<SupportMode | ''>('');
   const [assignedTechId, setAssignedTechId] = useState('');
-  const [dateStarted, setDateStarted] = useState(getTodayIso);
-  const [timeStarted, setTimeStarted] = useState('09:00:00');
-  const [dateFinished, setDateFinished] = useState(getTodayIso);
-  const [timeFinished, setTimeFinished] = useState('09:30:00');
+  const [dateStarted, setDateStarted] = useState('');
+  const [timeStarted, setTimeStarted] = useState('');
+  const [dateFinished, setDateFinished] = useState('');
+  const [timeFinished, setTimeFinished] = useState('');
   const [description, setDescription] = useState('');
   const [resolutionNotes, setResolutionNotes] = useState('');
 
@@ -103,22 +90,21 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
     if (!isOpen) return;
     if (!dictionaries) void fetchDictionaries();
     if (isSupervisorOrAdmin && itTeamMembers.length === 0) void fetchITMembers();
-    const today = getTodayIso();
     setRequesterType('employee');
     setEmployeeId('');
     setEmployee(null);
-    setLookupStatus('Enter Employee ID (e.g. 1042)');
+    setLookupStatus('Optional: enter Employee ID (e.g. 1042) or leave blank');
     setSelectedNonEmpId('');
     setLocationId('');
     setDepartmentId('');
     setSiteLocation('');
-    setTaskCode(dictionaries?.tasks?.[0]?.code || 'PRN-TS');
-    setMode('SITE');
+    setTaskCode('');
+    setMode('');
     setAssignedTechId(currentUser?.id || '');
-    setDateStarted(today);
-    setTimeStarted('09:00:00');
-    setDateFinished(today);
-    setTimeFinished('09:30:00');
+    setDateStarted('');
+    setTimeStarted('');
+    setDateFinished('');
+    setTimeFinished('');
     setDescription('');
     setResolutionNotes('');
     setError(null);
@@ -191,7 +177,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
     dateFinished,
     timeFinished
   );
-  const isDurationValid = durationHours !== null && durationHours > 0;
+  const hasInvalidFinish = durationHours !== null && durationHours < 0;
 
   const handleSelectNonEmp = (reqId: string) => {
     setSelectedNonEmpId(reqId);
@@ -206,36 +192,32 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (requesterType === 'employee' && !employee) {
-      setError('Enter and match an active Employee ID first.');
+    if (requesterType === 'employee' && employeeId.trim() && !employee) {
+      setError('Clear the Employee ID field or wait for the employee lookup to match.');
       return;
     }
-    if (requesterType === 'nonemployee' && !selectedNonEmpId) {
-      setError('Select a Non-Employee / Visitor requester.');
-      return;
-    }
-    if (!isDurationValid) {
-      setError('Finished date and time must be later than started date and time.');
+    if (hasInvalidFinish) {
+      setError('Finished date and time must not be before started date and time.');
       return;
     }
 
     setIsSubmitting(true);
     try {
       const created = await ticketsApi.createPastJobLog({
-        employee_id: requesterType === 'employee' ? employee!.employee_id : undefined,
-        requester_id: requesterType === 'nonemployee' ? selectedNonEmpId : undefined,
-        location_id: requesterType === 'nonemployee' && locationId ? locationId : undefined,
-        department_id: requesterType === 'nonemployee' && departmentId ? departmentId : undefined,
-        site_location: siteLocation.trim() || null,
-        task_code: taskCode,
-        mode,
-        assigned_tech_id: isSupervisorOrAdmin && assignedTechId ? assignedTechId : undefined,
-        date_started: dateStarted,
-        time_started: normalizeTimeWithSeconds(timeStarted),
-        date_finished: dateFinished,
-        time_finished: normalizeTimeWithSeconds(timeFinished),
-        description: description.trim(),
-        resolution_notes: resolutionNotes.trim() || null,
+        ...(requesterType === 'employee' && employee ? { employee_id: employee.employee_id } : {}),
+        ...(requesterType === 'nonemployee' && selectedNonEmpId ? { requester_id: selectedNonEmpId } : {}),
+        ...(locationId ? { location_id: locationId } : {}),
+        ...(departmentId ? { department_id: departmentId } : {}),
+        ...(siteLocation.trim() ? { site_location: siteLocation.trim() } : {}),
+        ...(taskCode ? { task_code: taskCode } : {}),
+        ...(mode ? { mode } : {}),
+        ...(isSupervisorOrAdmin && assignedTechId ? { assigned_tech_id: assignedTechId } : {}),
+        ...(dateStarted ? { date_started: dateStarted } : {}),
+        ...(timeStarted ? { time_started: normalizeTimeWithSeconds(timeStarted) } : {}),
+        ...(dateFinished ? { date_finished: dateFinished } : {}),
+        ...(timeFinished ? { time_finished: normalizeTimeWithSeconds(timeFinished) } : {}),
+        ...(description.trim() ? { description: description.trim() } : {}),
+        ...(resolutionNotes.trim() ? { resolution_notes: resolutionNotes.trim() } : {}),
       });
 
       addToast(
@@ -295,7 +277,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
-              Temporary backlog entry: records resolved work completed outside Tiketa without triggering employee confirmation emails.
+              Temporary backlog entry: all fields are optional so you can save quickly and edit any missing details later in Job Logs without sending emails.
             </div>
 
             {error && (
@@ -416,13 +398,14 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <label className="text-xs font-semibold text-ink">
-                Issue Category
+                Issue Category (optional)
                 <select
                   aria-label="Past Job Issue Category"
                   value={taskCode}
                   onChange={(e) => setTaskCode(e.target.value)}
                   className={fieldClass + ' mt-1'}
                 >
+                  <option value="">Default / N/A</option>
                   {taskOptions.map((t) => (
                     <option key={t.code} value={t.code}>
                       {t.name} ({t.code})
@@ -432,13 +415,14 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
               </label>
 
               <label className="text-xs font-semibold text-ink">
-                Support Mode
+                Support Mode (optional)
                 <select
                   aria-label="Past Job Support Mode"
                   value={mode}
-                  onChange={(e) => setMode(e.target.value as SupportMode)}
+                  onChange={(e) => setMode(e.target.value as SupportMode | '')}
                   className={fieldClass + ' mt-1'}
                 >
+                  <option value="">Default (On-Site)</option>
                   <option value="SITE">On-Site (SITE)</option>
                   <option value="REM">Remote (REM)</option>
                 </select>
@@ -470,10 +454,9 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <label className="text-xs font-semibold text-ink">
-                Date Started
+                Date Started (optional)
                 <input
                   type="date"
-                  required
                   aria-label="Past Job Date Started"
                   value={dateStarted}
                   onChange={(e) => setDateStarted(e.target.value)}
@@ -481,11 +464,10 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                 />
               </label>
               <label className="text-xs font-semibold text-ink">
-                Time Started
+                Time Started (optional)
                 <input
                   type="time"
                   step="1"
-                  required
                   aria-label="Past Job Time Started"
                   value={timeStarted}
                   onChange={(e) => setTimeStarted(e.target.value)}
@@ -493,10 +475,9 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                 />
               </label>
               <label className="text-xs font-semibold text-ink">
-                Date Finished
+                Date Finished (optional)
                 <input
                   type="date"
-                  required
                   aria-label="Past Job Date Finished"
                   value={dateFinished}
                   onChange={(e) => setDateFinished(e.target.value)}
@@ -504,11 +485,10 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                 />
               </label>
               <label className="text-xs font-semibold text-ink">
-                Time Finished
+                Time Finished (optional)
                 <input
                   type="time"
                   step="1"
-                  required
                   aria-label="Past Job Time Finished"
                   value={timeFinished}
                   onChange={(e) => setTimeFinished(e.target.value)}
@@ -524,11 +504,19 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
               </span>
               <span
                 data-testid="past-job-duration-preview"
-                className={`font-mono font-bold ${isDurationValid ? 'text-emerald-700' : 'text-rose-600'}`}
+                className={`font-mono font-bold ${
+                  hasInvalidFinish
+                    ? 'text-rose-600'
+                    : durationHours !== null
+                    ? 'text-emerald-700'
+                    : 'text-ink-subtle'
+                }`}
               >
-                {isDurationValid
+                {hasInvalidFinish
+                  ? 'Finish must be after start'
+                  : durationHours !== null
                   ? formatDurationCompact(durationHours)
-                  : 'Finish must be after start'}
+                  : 'Optional'}
               </span>
             </div>
 
@@ -568,7 +556,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || !isDurationValid}
+              disabled={isSubmitting || hasInvalidFinish}
               className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
             >
               {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

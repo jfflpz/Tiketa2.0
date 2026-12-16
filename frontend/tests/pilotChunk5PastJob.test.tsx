@@ -91,6 +91,8 @@ describe('Pilot Chunk 5 Frontend: Past IT Job Logs Modal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Log Past Job/i }));
     expect(screen.getByRole('dialog')).toBeTruthy();
 
+    fireEvent.change(screen.getByLabelText('Past Job Issue Category'), { target: { value: 'PRN-TS' } });
+    fireEvent.change(screen.getByLabelText('Past Job Support Mode'), { target: { value: 'SITE' } });
     fireEvent.change(screen.getByPlaceholderText('e.g. 1042'), {
       target: { value: '1042' },
     });
@@ -135,6 +137,15 @@ describe('Pilot Chunk 5 Frontend: Past IT Job Logs Modal', () => {
           resolution_notes: 'Tested print output',
         })
       );
+    });
+  });
+
+  it('allows saving with all fields left blank as an optional placeholder', async () => {
+    render(<JobLogSheetView />);
+    fireEvent.click(screen.getByRole('button', { name: /Log Past Job/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Past Job Log' }));
+    await waitFor(() => {
+      expect(ticketsApi.createPastJobLog).toHaveBeenCalledWith({});
     });
   });
 

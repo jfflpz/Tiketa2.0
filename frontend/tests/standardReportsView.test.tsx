@@ -79,25 +79,25 @@ describe('Consolidated Standard Reports Suite (SR-02)', () => {
     expect(screen.getByRole('heading', { level: 1, name: /Standard Reports/i })).toBeTruthy();
 
     // 4 Executive Summary KPI Cards are present
-    expect(screen.getByRole('button', { name: /View Monthly SLA & Resolution Summary/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /View Staff Labor & Bench Utilization/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /View Critical Aging Backlog/i })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /View Fleet PMS Compliance/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /View Monthly Ticket Summary/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /View Technician Workload & Time/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /View Open Over 2 Days Report/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /View Preventive Checkup Status/i })).toBeTruthy();
   });
 
   it('2. Clicking on an Executive Summary KPI Card switches the active report tab', async () => {
     render(<StandardizedReportsView />);
 
-    // Click card 4 (Aging Backlog)
-    const card4 = screen.getByRole('button', { name: /View Critical Aging Backlog/i });
+    // Click card 4 (Open Over 2 Days)
+    const card4 = screen.getByRole('button', { name: /View Open Over 2 Days Report/i });
     fireEvent.click(card4);
 
     await waitFor(() => {
       expect(useAppStore.getState().activeReportId).toBe(4);
     });
 
-    // Click card 7 (PMS Compliance)
-    const card7 = screen.getByRole('button', { name: /View Fleet PMS Compliance/i });
+    // Click card 7 (Preventive Checkup Status)
+    const card7 = screen.getByRole('button', { name: /View Preventive Checkup Status/i });
     fireEvent.click(card7);
 
     await waitFor(() => {

@@ -1,5 +1,6 @@
 import React from 'react';
 import type { DeptDemandRow } from '../../types/reportSchemas';
+import { formatDurationHMS } from '../../../../utils/timeFormat';
 
 export interface DeptDemandTableProps {
   data: DeptDemandRow[];
@@ -14,10 +15,10 @@ export const DeptDemandTable: React.FC<DeptDemandTableProps> = ({ data }) => {
             <th className="py-2.5 px-3 text-left">Company</th>
             <th className="py-2.5 px-3 text-left">Department</th>
             <th className="py-2.5 px-3 text-left">Hub Location</th>
-            <th className="py-2.5 px-3 text-right">Total Incidents</th>
-            <th className="py-2.5 px-3 text-right">Labor Hours</th>
+            <th className="py-2.5 px-3 text-right">Total Requests</th>
+            <th className="py-2.5 px-3 text-right">Repair Time</th>
             <th className="py-2.5 px-3 text-left">Top Requestor</th>
-            <th className="py-2.5 px-3 text-left">Dominant Issue</th>
+            <th className="py-2.5 px-3 text-left">Most Common Issue</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line/60">
@@ -27,7 +28,7 @@ export const DeptDemandTable: React.FC<DeptDemandTableProps> = ({ data }) => {
               <td className="py-3 px-3 align-middle text-left">{r.department}</td>
               <td className="py-3 px-3 font-mono align-middle text-left">{r.location}</td>
               <td className="py-3 px-3 font-mono font-bold text-orange-600 align-middle text-right">{r.totalTickets}</td>
-              <td className="py-3 px-3 font-mono align-middle text-right">{r.totalHoursConsumed} hrs</td>
+              <td className="py-3 px-3 font-mono align-middle text-right">{formatDurationHMS(r.totalHoursConsumed)}</td>
               <td className="py-3 px-3 align-middle text-left">{r.topRequestor}</td>
               <td className="py-3 px-3 font-medium text-ink-subtle align-middle text-left">{r.primaryTask}</td>
             </tr>

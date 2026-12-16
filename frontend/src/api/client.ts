@@ -330,14 +330,14 @@ export interface PastJobLogInput {
     location_id?: string | null;
     department_id?: string | null;
     site_location?: string | null;
-    task_code: string;
+    task_code?: string | null;
     subcategory_code?: string | null;
-    mode: SupportMode;
+    mode?: SupportMode | null;
     assigned_tech_id?: string | null;
-    date_started: string;
-    time_started: string;
-    date_finished: string;
-    time_finished: string;
+    date_started?: string | null;
+    time_started?: string | null;
+    date_finished?: string | null;
+    time_finished?: string | null;
     description?: string;
     resolution_notes?: string | null;
 }
@@ -374,6 +374,8 @@ export interface TicketVerifyAccessOut {
 export interface TicketDelegationCreate {
     delegate_employee_id?: string;
     delegate_employee_number?: string;
+    delegate_requester_id?: string;
+    delegate_external_ref?: string;
     can_track?: boolean;
     can_confirm?: boolean;
     expires_at?: string | null;
@@ -383,8 +385,11 @@ export interface TicketDelegationOut {
     id: string;
     ticket_id: string;
     requester_id?: string | null;
-    delegate_employee_id: string;
+    delegate_employee_id: string | null;
     delegate_employee_number?: string | null;
+    delegate_requester_id?: string | null;
+    delegate_external_ref?: string | null;
+    delegate_type?: 'employee' | 'nonemployee';
     delegate_name?: string | null;
     can_track: boolean;
     can_confirm: boolean;
@@ -759,12 +764,19 @@ export const ticketsApi = {
     const res = await apiClient.patch(`/tickets/${ticketId}/status`, payload);
     return res.data;
     },
-    updateServiceRecord: async (
+        updateServiceRecord: async (
         ticketId: string,
         payload: {
         task_code?: string;
         diagnosis?: string;
         resolution_notes?: string;
+        description?: string;
+        mode?: SupportMode;
+        assigned_tech_id?: string;
+        date_started?: string;
+        time_started?: string;
+        date_finished?: string;
+        time_finished?: string;
         company_id?: string;
         location_id?: string;
         department_id?: string;

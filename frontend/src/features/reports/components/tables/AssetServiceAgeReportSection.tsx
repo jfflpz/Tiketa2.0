@@ -7,6 +7,7 @@ import {
   type AssetStatus,
 } from '../../../../api/client';
 import type { ReportFilterParams } from '../../export/types';
+import { formatDurationHMS } from '../../../../utils/timeFormat';
 
 export interface AssetServiceAgeReportSectionProps {
   filters: ReportFilterParams;
@@ -164,9 +165,9 @@ export const AssetServiceAgeReportSection: React.FC<AssetServiceAgeReportSection
             </div>
           </div>
           <div className="p-3 rounded-2xl bg-canvas border border-line">
-            <div className="text-[10px] font-bold uppercase text-ink-subtle">Known Labor</div>
+            <div className="text-[10px] font-bold uppercase text-ink-subtle">Total Repair Time</div>
             <div className="text-base font-bold text-ink font-mono">
-              {report.summary.total_known_labor_hours ?? '0'} hrs
+              {formatDurationHMS(Number(report.summary.total_known_labor_hours ?? 0))}
             </div>
             <div className="text-[10px] text-ink-subtle">
               {report.summary.total_completed_tickets} completed
@@ -206,7 +207,7 @@ export const AssetServiceAgeReportSection: React.FC<AssetServiceAgeReportSection
                   <th className="py-2.5 px-3">Location / Dept</th>
                   <th className="py-2.5 px-3 text-right">Service Age</th>
                   <th className="py-2.5 px-3 text-right">Tickets</th>
-                  <th className="py-2.5 px-3 text-right">Labor (hrs)</th>
+                  <th className="py-2.5 px-3 text-right">Repair Time</th>
                   <th className="py-2.5 px-3 text-right">Service Cost</th>
                   <th className="py-2.5 px-3">Data Gaps</th>
                 </tr>
@@ -228,7 +229,7 @@ export const AssetServiceAgeReportSection: React.FC<AssetServiceAgeReportSection
                       {item.ticket_count} ({item.completed_ticket_count} done)
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono">
-                      {item.known_labor_hours ?? '—'}
+                      {item.known_labor_hours != null ? formatDurationHMS(Number(item.known_labor_hours)) : '—'}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-700">
                       {item.known_service_cost != null ? `PHP ${item.known_service_cost}` : '—'}

@@ -1,5 +1,6 @@
 import React from 'react';
 import type { AgingBacklogRow } from '../../types/reportSchemas';
+import { formatDaysHMS } from '../../../../utils/timeFormat';
 
 export interface AgingBacklogTableProps {
   data: AgingBacklogRow[];
@@ -12,7 +13,7 @@ export const AgingBacklogTable: React.FC<AgingBacklogTableProps> = ({ data }) =>
         <thead>
           <tr className="bg-canvas text-ink-subtle text-[11px] font-semibold border-y border-line">
             <th className="py-2.5 px-3 text-left">Date Started</th>
-            <th className="py-2.5 px-3 text-right">Days Open</th>
+            <th className="py-2.5 px-3 text-right">Time Open</th>
             <th className="py-2.5 px-3 text-left">Department</th>
             <th className="py-2.5 px-3 text-left">Requestor</th>
             <th className="py-2.5 px-3 text-left">Task Description</th>
@@ -25,7 +26,7 @@ export const AgingBacklogTable: React.FC<AgingBacklogTableProps> = ({ data }) =>
           {data.map((r, i) => (
             <tr key={`${r.dateStarted}-${r.requestor}-${i}`} className="hover:bg-zinc-50/60 transition-colors">
               <td className="py-3 px-3 font-mono text-ink-subtle align-middle text-left">{r.dateStarted}</td>
-              <td className="py-3 px-3 font-mono font-extrabold text-rose-600 align-middle text-right">{r.daysOpen} days</td>
+              <td className="py-3 px-3 font-mono font-extrabold text-rose-600 align-middle text-right">{formatDaysHMS(r.daysOpen)}</td>
               <td className="py-3 px-3 align-middle text-left">{r.companyDept}</td>
               <td className="py-3 px-3 font-medium align-middle text-left">{r.requestor}</td>
               <td className="py-3 px-3 text-ink-subtle align-middle text-left">{r.taskDescription}</td>

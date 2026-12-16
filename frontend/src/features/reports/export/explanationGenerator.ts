@@ -9,6 +9,7 @@ import type {
   ChronicRequestorRow,
 } from '../types/reportSchemas';
 import { parseMonthSortKey } from '../utils/reportMappers';
+import { formatDaysHMS, formatDurationHMS } from '../../../utils/timeFormat';
 
 export interface ExplanationResult {
   text: string;
@@ -41,16 +42,16 @@ export function generateExplanation(
       const latestRow = chronological[chronological.length - 1];
       const latestSlaRate = latestRow?.slaComplianceRate != null ? `${latestRow.slaComplianceRate.toFixed(1)}%` : 'N/A';
       const latestSameDayRate = latestRow?.sameDayResolutionRate != null ? `${latestRow.sameDayResolutionRate.toFixed(1)}%` : 'N/A';
-      const latestAvgLabor = latestRow?.avgResolutionHours != null ? `${latestRow.avgResolutionHours.toFixed(1)}h` : 'N/A';
+      const latestAvgLabor = latestRow?.avgResolutionHours != null ? formatDurationHMS(latestRow.avgResolutionHours) : 'N/A';
 
       if (rows.length === 1) {
         return {
-          text: `For **${rows[0].month}**, total requests recorded is **${totalTickets} requests** with **${totalCompleted} completed** (${overallCompletion}% resolved). **48-hour SLA resolution compliance stands at ${latestSlaRate}**, same-day resolution is **${latestSameDayRate}**, and average repair time is **${latestAvgLabor}**.`,
+          text: `For **${rows[0].month}**, total requests recorded is **${totalTickets} requests** with **${totalCompleted} completed** (${overallCompletion}% resolved). **On-time resolution (within 2 days) stands at ${latestSlaRate}**, same-day completion is **${latestSameDayRate}**, and average repair time is **${latestAvgLabor}**.`,
         };
       }
 
       return {
-        text: `Across **${rows.length} months** (${oldestRow.month} to ${latestRow.month}), total volume is **${totalTickets} requests** with **${totalCompleted} completed** (${overallCompletion}% resolved). For the latest month (**${latestRow.month}**), **48-hour SLA resolution compliance is ${latestSlaRate}**, same-day completion is **${latestSameDayRate}**, and average repair duration is **${latestAvgLabor}**.`,
+        text: `Across **${rows.length} months** (${oldestRow.month} to ${latestRow.month}), total requests recorded is **${totalTickets} requests** with **${totalCompleted} completed** (${overallCompletion}% resolved). For the latest month (**${latestRow.month}**), **on-time resolution (within 2 days) is ${latestSlaRate}**, same-day completion is **${latestSameDayRate}**, and average repair duration is **${latestAvgLabor}**.`,
       };
     }
 
@@ -65,7 +66,7 @@ export function generateExplanation(
       const disclosure = isSummarized ? ` (Showing top 10 of ${rows.length} technicians)` : '';
 
       return {
-        text: `The IT team logged **${totalHours.toFixed(1)} hours** across **${totalAssigned} assigned tickets**. Top performer was **${topTech?.technician || 'Staff'}** with **${topTech?.completed || 0} completed tickets** and **${topTech?.totalHoursLogged?.toFixed(1) || 0}h logged**.${disclosure}`,
+        text: `The IT team logged **${formatDurationHMS(totalHours)}** across **${totalAssigned} assigned tickets**. Top performer was **${topTech?.technician || 'Staff'}** with **${topTech?.completed || 0} completed tickets** and **${formatDurationHMS(topTech?.totalHoursLogged ?? 0)} logged**.${disclosure}`,
         isSummarized,
         shownCount: Math.min(rows.length, 10),
         totalCount: rows.length,
@@ -83,7 +84,7 @@ export function generateExplanation(
       const disclosure = isSummarized ? ` (Showing top 10 of ${rows.length} departments)` : '';
 
       return {
-        text: `Departments submitted **${totalTickets} total incidents** taking **${totalHours.toFixed(1)} support hours**. Highest demand was from **${topDept?.department || 'Operations'} (${topDept?.location || 'Pasay'})** with **${topDept?.totalTickets || 0} incidents**, primarily for **${topDept?.primaryTask || 'Support'}**.${disclosure}`,
+        text: `Departments submitted **${totalTickets} total requests** taking **${formatDurationHMS(totalHours)}** of support time. Highest demand was from **${topDept?.department || 'Operations'} (${topDept?.location || 'Pasay'})** with **${topDept?.totalTickets || 0} requests**, mainly for **${topDept?.primaryTask || 'Support'}**.${disclosure}`,
         isSummarized,
         shownCount: Math.min(rows.length, 10),
         totalCount: rows.length,
@@ -98,10 +99,10 @@ export function generateExplanation(
       const topLocation = rows[0]?.location || 'Terminal Network';
 
       const isSummarized = rows.length > 10;
-      const disclosure = isSummarized ? ` (Showing top 10 oldest backlog exceptions of ${rows.length} total)` : '';
+      const disclosure = isSummarized ? ` (Showing top 10 oldest overdue tickets of ${rows.length} total)` : '';
 
       return {
-        text: `There are **${count} active tickets exceeding the 48-hour SLA threshold**. The oldest unresolved ticket has been open for **${maxAge.toFixed(1)} days**. Most pending tickets are at **${topLocation}**.${disclosure}`,
+        text: `There are **${count} open tickets waiting over 2 days**. The oldest unresolved ticket has been open for **${formatDaysHMS(maxAge)}**. Most waiting tickets are at **${topLocation}**.${disclosure}`,
         isSummarized,
         shownCount: Math.min(rows.length, 10),
         totalCount: rows.length,
@@ -131,11 +132,11 @@ export function generateExplanation(
       }
 
       const reviewNote = flaggedRows.length > 0
-        ? ` Note: **${flaggedRows.length} record(s) flagged for data review** due to negative lag calculation (retained without clamping).`
+        ? ` Note: **${flaggedRows.length} record(s) need timestamp review** because end time appeared earlier than travel start.`
         : '';
 
       return {
-        text: `Transit lag compares waiting or travel time against active repair labor across **${rows.length} operating routes** (operational advice, not an SLA target). Recommended action: ${actions.join('; ')}.${reviewNote}${disclosure}`,
+        text: `Travel vs. repair time compares waiting or travel duration against hands-on repair time across **${rows.length} operating hubs**. Suggested action: ${actions.join('; ')}.${reviewNote}${disclosure}`,
         isSummarized,
         shownCount: Math.min(rows.length, 10),
         totalCount: rows.length,
@@ -143,7 +144,7 @@ export function generateExplanation(
     }
 
     case 6: {
-      // Hardware Vulnerability
+      // Hardware Issues
       const rows = data as HardwareVulnerabilityRow[];
       const totalIncidents = rows.reduce((acc, r) => acc + (r.incidentsLogged || 0), 0);
       const totalLabor = rows.reduce((acc, r) => acc + (r.laborHours || 0), 0);
@@ -151,10 +152,10 @@ export function generateExplanation(
       const topRisk = [...rows].sort((a, b) => (b.severityRiskScore || 0) - (a.severityRiskScore || 0) || (b.incidentsLogged || 0) - (a.incidentsLogged || 0) || a.location.localeCompare(b.location))[0];
 
       const isSummarized = rows.length > 10;
-      const disclosure = isSummarized ? ` (Showing top 10 of ${rows.length} hardware failure points)` : '';
+      const disclosure = isSummarized ? ` (Showing top 10 of ${rows.length} hardware issue spots)` : '';
 
       return {
-        text: `Hardware tracking recorded **${totalIncidents} incidents** requiring **${totalLabor.toFixed(1)} repair hours**. **${highRisk.length} failure points classified as High Risk (>=7.0)**; primary issue is **${topRisk?.topFailureTask || 'Hardware'} at ${topRisk?.location || 'Terminal'}** with severity score **${topRisk?.severityRiskScore?.toFixed(1) || 0}/10**. Action: **${topRisk?.stagingRecommendation || 'Monitor'}**.${disclosure}`,
+        text: `Hardware tracking recorded **${totalIncidents} issues** requiring **${formatDurationHMS(totalLabor)}** of repair time. **${highRisk.length} issue spots marked High Priority (>=7.0)**; main issue is **${topRisk?.topFailureTask || 'Hardware'} at ${topRisk?.location || 'Terminal'}** with score **${topRisk?.severityRiskScore?.toFixed(1) || 0}/10**. Suggested action: **${topRisk?.stagingRecommendation || 'Monitor'}**.${disclosure}`,
         isSummarized,
         shownCount: Math.min(rows.length, 10),
         totalCount: rows.length,

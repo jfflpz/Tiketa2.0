@@ -12,6 +12,7 @@ import {
   LabelList,
 } from 'recharts';
 import { BP_COLORS, BP_TYPOGRAPHY } from '../export/bpPresentationStandards';
+import { formatDaysHMS, formatDurationHMS } from '../../../utils/timeFormat';
 import type {
   MonthlySlaRow,
   StaffUtilizationRow,
@@ -142,7 +143,12 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
                 domain={showLabels ? [0, (dataMax: number) => Math.ceil(dataMax * 1.15)] : [0, 'auto']}
                 tick={tickStyle}
               />
-              <Tooltip contentStyle={tooltipStyle} />
+              <Tooltip
+                contentStyle={tooltipStyle}
+                formatter={(value, name) =>
+                  name === 'Total Time Logged' ? formatDurationHMS(Number(value)) : value
+                }
+              />
               <Legend wrapperStyle={legendStyle} />
               <Bar dataKey="totalAssigned" name="Assigned Tickets" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]}>
                 {showLabels && <LabelList dataKey="totalAssigned" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
@@ -150,7 +156,7 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
               <Bar dataKey="completed" name="Completed" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]}>
                 {showLabels && <LabelList dataKey="completed" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
               </Bar>
-              <Bar dataKey="totalHoursLogged" name="Labor Hours" fill={BP_COLORS.SEQUENCE[2]} radius={[6, 6, 0, 0]} />
+              <Bar dataKey="totalHoursLogged" name="Total Time Logged" fill={BP_COLORS.SEQUENCE[2]} radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         );
@@ -197,12 +203,17 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
               domain={showLabels ? [0, (dataMax: number) => Math.ceil(dataMax * 1.15)] : [0, 'auto']}
               tick={tickStyle}
             />
-            <Tooltip contentStyle={tooltipStyle} />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              formatter={(value, name) =>
+                name === 'Repair Time' ? formatDurationHMS(Number(value)) : value
+              }
+            />
             <Legend wrapperStyle={legendStyle} />
-            <Bar dataKey="totalTickets" name="Incidents Logged" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]}>
+            <Bar dataKey="totalTickets" name="Requests Logged" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]}>
               {showLabels && <LabelList dataKey="totalTickets" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
             </Bar>
-            <Bar dataKey="totalHoursConsumed" name="Labor Hours Consumed" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]} />
+            <Bar dataKey="totalHoursConsumed" name="Repair Time" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       );
@@ -240,10 +251,13 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
               <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF2" />
               <XAxis dataKey="location" tick={tickStyle} />
               <YAxis tick={tickStyle} />
-              <Tooltip contentStyle={tooltipStyle} />
+              <Tooltip
+                contentStyle={tooltipStyle}
+                formatter={(value) => formatDaysHMS(Number(value))}
+              />
               <Legend wrapperStyle={legendStyle} />
-              <Bar dataKey="meanTurnaroundDays" name="Total Turnaround Days" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]} />
-              <Bar dataKey="meanTransitLagDays" name="Courier Transit Lag Days" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]} />
+              <Bar dataKey="meanTurnaroundDays" name="Total Time to Close" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]} />
+              <Bar dataKey="meanTransitLagDays" name="Travel / Wait Time" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}
