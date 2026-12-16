@@ -1381,6 +1381,12 @@ async def update_service_record(
             changes["requester_name"] = {"from": row.requester_name, "to": new_req_name}
         row.requester_name = new_req_name
 
+    if "site_location" in body.model_fields_set:
+        new_site = (body.site_location or "").strip() or None
+        if row.site_location != new_site:
+            changes["site_location"] = {"from": row.site_location, "to": new_site}
+        row.site_location = new_site
+
     if "asset_id" in body.model_fields_set:
         if body.asset_id is not None:
             await validate_ticket_asset(db, body.asset_id, company_id=row.company_id)

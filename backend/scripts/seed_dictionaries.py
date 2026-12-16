@@ -67,6 +67,7 @@ DEPARTMENTS = [
     ("FIN", "Finance"),
     ("ADMIN", "Admin"),
     ("AP", "AP Team"),
+    ("N/A", "N/A"),
 ]
 
 TASKS = [
@@ -84,6 +85,7 @@ TASKS = [
     ("PRN-PMS", "Printer PMS", "Low"),
     ("PRN-SETUP", "Printer Set-up", "Medium"),
     ("TAB-SETUP", "Tablet Set-up", "Low"),
+    ("NA", "N/A", None),
 ]
 
 SUBTASKS = [
@@ -144,7 +146,7 @@ async def seed(demo=False):
                     .on_conflict_do_nothing(index_elements=[TaskCategory.code])
                 )
 
-            # Provision TBD location to all departments so foreign keys pass on unassigned imports
+            # Provision TBD location to all departments and N/A department to all locations
             tbd_loc = await session.scalar(
                 select(Location).where(Location.code == "TBD")
             )
@@ -155,6 +157,22 @@ async def seed(demo=False):
                         insert(LocationDepartment)
                         .values(
                             location_id=tbd_loc.id, department_id=d.id, is_active=True
+                        )
+                        .on_conflict_do_nothing()
+                    )
+
+            na_dept = await session.scalar(
+                select(Department).where(Department.code == "N/A")
+            )
+            if na_dept:
+                all_locs = (await session.scalars(select(Location))).all()
+                for loc in all_locs:
+                    await session.execute(
+                        insert(LocationDepartment)
+                        .values(
+                            location_id=loc.id,
+                            department_id=na_dept.id,
+                            is_active=True,
                         )
                         .on_conflict_do_nothing()
                     )
