@@ -554,6 +554,41 @@ async def update_user(
         raise HTTPException(404, "User not found")
 
     is_supervisor = actor.role == "supervisor"
+    is_peer_lead_edit = user.role in ("admin", "supervisor") and actor.id != user.id
+    if is_peer_lead_edit:
+        personal_changes = (
+            (
+                "full_name" in body.model_fields_set
+                and body.full_name is not None
+                and body.full_name.strip() != user.full_name
+            )
+            or (
+                "email" in body.model_fields_set
+                and body.email is not None
+                and str(body.email).strip().lower()
+                != (user.email or "").strip().lower()
+            )
+            or (
+                "staff_title" in body.model_fields_set
+                and (body.staff_title.strip() if body.staff_title else None)
+                != user.staff_title
+            )
+            or (
+                "department" in body.model_fields_set
+                and (body.department.strip() if body.department else None)
+                != user.department
+            )
+            or (
+                "location_id" in body.model_fields_set
+                and body.location_id != user.location_id
+            )
+        )
+        if personal_changes:
+            raise HTTPException(
+                403,
+                "Personal details of another administrator or supervisor cannot be edited",
+            )
+
     # Audit Finding 15 & B-03 Governance (Supervisors act directly without separate approval)
     if not is_supervisor and body.role is not None and body.role != user.role:
         raise HTTPException(
@@ -708,6 +743,12 @@ async def admin_update_username(
     target = await db.get(User, user_id)
     if not target:
         raise HTTPException(404, "Target user not found")
+
+    if target.role in ("admin", "supervisor") and acting_admin.id != target.id:
+        raise HTTPException(
+            403,
+            "Username of another administrator or supervisor cannot be changed",
+        )
 
     clean_username = body.username.strip().lower()
     if clean_username == target.username.lower():
