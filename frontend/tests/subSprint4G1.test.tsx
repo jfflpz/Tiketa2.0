@@ -127,7 +127,9 @@ describe('Sub-sprint 4 F-G1: Hierarchical Category Catalog, Default Risks & Audi
     fireEvent.change(screen.getByPlaceholderText('Thermal Receipt Printer'), {
       target: { value: 'Laser Printer' },
     });
-    fireEvent.change(screen.getByLabelText(/Default Risk/i), {
+    const severitySelect = screen.getByLabelText(/Severity Level/i) as HTMLSelectElement;
+    expect(Array.from(severitySelect.options).map((o) => o.value)).not.toContain('Critical');
+    fireEvent.change(severitySelect, {
       target: { value: 'High' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Create Category/i }));
