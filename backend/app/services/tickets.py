@@ -30,7 +30,11 @@ from app.services.categories import (
     resolve_category_risk,
     validate_ticket_classification,
 )
-from app.services.directory import find_employee, find_nonemployee_requester
+from app.services.directory import (
+    find_employee,
+    find_nonemployee_requester,
+    validate_scope,
+)
 
 PUBLIC_KIOSK_ISSUES = {
     "PRN-TS",
@@ -131,6 +135,44 @@ async def ensure_employee_requester(db, employee: Employee) -> Requester:
     return req
 
 
+async def _resolve_staff_requester(db, body) -> tuple[Employee | None, Requester]:
+    target_employee: Employee | None = None
+    target_requester: Requester | None = None
+    if getattr(body, "requester_id", None):
+        target_requester = await db.get(Requester, body.requester_id)
+        if not target_requester or not target_requester.is_active:
+            raise HTTPException(422, "Invalid or inactive requester_id")
+        if target_requester.employee_record_id:
+            target_employee = await db.get(
+                Employee, target_requester.employee_record_id
+            )
+    elif body.employee_id:
+        target_employee = await find_employee(db, body.employee_id)
+        target_requester = await ensure_employee_requester(db, target_employee)
+    else:
+        raise HTTPException(422, "employee_id or requester_id is required")
+    return target_employee, target_requester
+
+
+async def _resolve_ticket_scope(db, body, target_requester: Requester):
+    req_location_id = getattr(body, "location_id", None)
+    req_department_id = getattr(body, "department_id", None)
+    if (
+        (req_location_id and req_location_id != target_requester.location_id)
+        or (req_department_id and req_department_id != target_requester.department_id)
+    ) and target_requester.requester_type != "nonemployee":
+        raise HTTPException(
+            422,
+            "Terminal and department are auto-locked for verified employees",
+        )
+    eff_location_id = req_location_id or target_requester.location_id
+    eff_department_id = req_department_id or target_requester.department_id
+    await validate_scope(
+        db, eff_location_id, eff_department_id, target_requester.company_id
+    )
+    return eff_location_id, eff_department_id
+
+
 async def submit(db, body, creator_id=None, session_id=None):
     is_public = creator_id is None
     target_employee: Employee | None = None
@@ -184,19 +226,7 @@ async def submit(db, body, creator_id=None, session_id=None):
                 )
             target_requester = await find_nonemployee_requester(db, verified_emp_id)
     else:
-        if getattr(body, "requester_id", None):
-            target_requester = await db.get(Requester, body.requester_id)
-            if not target_requester or not target_requester.is_active:
-                raise HTTPException(422, "Invalid or inactive requester_id")
-            if target_requester.employee_record_id:
-                target_employee = await db.get(
-                    Employee, target_requester.employee_record_id
-                )
-        elif body.employee_id:
-            target_employee = await find_employee(db, body.employee_id)
-            target_requester = await ensure_employee_requester(db, target_employee)
-        else:
-            raise HTTPException(422, "employee_id or requester_id is required")
+        target_employee, target_requester = await _resolve_staff_requester(db, body)
 
         if getattr(body, "reporter_employee_id", None):
             rep = await find_employee(db, body.reporter_employee_id)
@@ -251,6 +281,15 @@ async def submit(db, body, creator_id=None, session_id=None):
         if target_employee
         else (target_requester.email if target_requester else None)
     )
+    if is_public:
+        eff_location_id = target_requester.location_id
+        eff_department_id = target_requester.department_id
+    else:
+        eff_location_id, eff_department_id = await _resolve_ticket_scope(
+            db, body, target_requester
+        )
+    site_loc = (getattr(body, "site_location", None) or "").strip() or None
+
     day = local(now()).date()
     row = Ticket(
         ticket_code=await next_code(db, day),
@@ -260,8 +299,9 @@ async def submit(db, body, creator_id=None, session_id=None):
         reporter_name=reporter_name,
         creator_id=creator_id,
         company_id=target_requester.company_id,
-        location_id=target_requester.location_id,
-        department_id=target_requester.department_id,
+        location_id=eff_location_id,
+        department_id=eff_department_id,
+        site_location=site_loc,
         requester_name=target_requester.full_name,
         requester_contact_enc=encrypt(contact_email) if contact_email else None,
         reported_issue_code=reported_issue,
@@ -288,6 +328,8 @@ async def submit(db, body, creator_id=None, session_id=None):
         "resolved_risk": {"from": None, "to": resolved_risk},
         "risk_source": {"from": None, "to": risk_source},
     }
+    if site_loc:
+        created_changes["site_location"] = {"from": None, "to": site_loc}
     if linked_asset:
         created_changes["asset_id"] = {"from": None, "to": str(linked_asset.id)}
     record_ticket_event(
@@ -475,6 +517,7 @@ def ticket_view(row, employee_id_number: str | None = None):
         "company_id",
         "location_id",
         "department_id",
+        "site_location",
         "requester_name",
         "reported_issue_code",
         "task_code",

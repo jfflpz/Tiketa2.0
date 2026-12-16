@@ -140,6 +140,7 @@ class Ticket(Base, TimestampMixin):
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id"))
     location_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("locations.id"))
     department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("departments.id"))
+    site_location: Mapped[str | None] = mapped_column(String(150), nullable=True)
     requester_name: Mapped[str] = mapped_column(String(150))
     requester_contact_enc: Mapped[str | None] = mapped_column(Text)
     reported_issue_code: Mapped[str | None] = mapped_column(

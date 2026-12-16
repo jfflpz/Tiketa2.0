@@ -26,10 +26,10 @@ async def test_g1_category_catalog_hierarchy_inheritance_deactivation_and_audit(
 
     tree = await client.get("/api/v1/categories/tree", headers=accounts["tech"])
     assert tree.status_code == 200
-    assert len(tree.json()) == 14
+    assert len(tree.json()) == 15
 
     dicts = (await client.get("/api/v1/dictionaries", headers=accounts["tech"])).json()
-    assert len(dicts["tasks"]) == 24
+    assert len(dicts["tasks"]) == 25
 
     # 2. Only Admin and Supervisor can create, update, deactivate, or read category audit
     new_cat = {

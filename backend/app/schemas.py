@@ -236,6 +236,7 @@ class TicketInput(Input):
     subcategory_code: str | None = Field(default=None, max_length=50)
     reported_issue_code: str | None = Field(default=None, max_length=50)
     description: str = Field(min_length=10, max_length=20000)
+    site_location: str | None = Field(default=None, max_length=150)
     observation_id: UUID | None = Field(default=None)
     asset_id: UUID | None = Field(default=None)
 
@@ -243,6 +244,8 @@ class TicketInput(Input):
 class QuickIntakeInput(TicketInput):
     description: str = Field(default="", max_length=20000)
     mode: Literal["REM", "SITE"] | None = None
+    location_id: UUID | None = None
+    department_id: UUID | None = None
     reporter_employee_id: str | None = Field(
         default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
     )
@@ -259,6 +262,7 @@ class ServiceRecordUpdate(BaseModel):
     location_id: UUID | None = Field(default=None)
     department_id: UUID | None = Field(default=None)
     requester_name: str | None = Field(default=None, max_length=150)
+    site_location: str | None = Field(default=None, max_length=150)
     asset_id: UUID | None = Field(default=None)
     service_cost: Decimal | None = Field(
         default=None, ge=0, max_digits=12, decimal_places=2
@@ -363,6 +367,7 @@ class TicketOut(PublicTicket):
     company_id: UUID
     location_id: UUID
     department_id: UUID
+    site_location: str | None = None
     requester_name: str
     reported_issue_code: str | None = None
     task_code: str

@@ -284,6 +284,17 @@ async def create_location(body: LocationCreate, db: DB, admin: SupervisorOrAdmin
         is_active=body.is_active,
     )
     db.add(loc)
+    await db.flush()
+    na_dept = await db.scalar(select(Department).where(Department.code == "N/A"))
+    if na_dept:
+        db.add(
+            LocationDepartment(
+                location_id=loc.id,
+                department_id=na_dept.id,
+                is_default=False,
+                is_active=True,
+            )
+        )
     await db.commit()
     await db.refresh(loc)
     return loc
