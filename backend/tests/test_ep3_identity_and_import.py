@@ -306,10 +306,10 @@ async def test_ep3_r4_directory_import_and_conservative_historical_linking(
 
     async with AsyncSessionLocal() as db:
         t_unique = await db.scalar(
-            select(Ticket).where(Ticket.requester_name == "Unique Driver")
+            select(Ticket).where(Ticket.requester_name == "Driver, Unique")
         )
         t_ambig = await db.scalar(
-            select(Ticket).where(Ticket.requester_name == "Alex Duplicate")
+            select(Ticket).where(Ticket.requester_name == "Duplicate, Alex")
         )
         assert t_unique.requester_id == req_unique.id
         assert t_unique.employee_id == emp_unique.id

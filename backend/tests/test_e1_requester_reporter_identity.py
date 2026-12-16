@@ -126,7 +126,7 @@ async def test_e1_same_name_nonemployees_focal_reporting_and_legacy_history(
             f"/api/v1/tickets/{focal_sub.json()['id']}", headers=accounts["tech"]
         )
     ).json()
-    assert focal_detail["requester_name"] == "Second Employee"
+    assert focal_detail["requester_name"] == "Employee, Second"
     assert focal_detail["reporter_name"] == emp.full_name
     assert focal_detail["reporter_employee_id"] == str(emp.id)
 
@@ -182,7 +182,7 @@ async def test_e1_same_name_nonemployees_focal_reporting_and_legacy_history(
     )
     assert chronic.status_code == 200
     alex_rows = [
-        row for row in chronic.json()["rows"] if row["requester"] == "Alex Reyes"
+        row for row in chronic.json()["rows"] if row["requester"] == "Reyes, Alex"
     ]
     assert len(alex_rows) == 1
     assert alex_rows[0]["total_tickets"] == 3

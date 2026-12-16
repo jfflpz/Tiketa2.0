@@ -201,7 +201,7 @@ async def seed(demo=False):
                     insert(Employee)
                     .values(
                         employee_id="1042",
-                        full_name="Maria Santos",
+                        full_name="Santos, Maria",
                         email="maria.santos@example.com",
                         company_id=company.id,
                         location_id=location.id,

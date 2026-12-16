@@ -17,6 +17,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.core.config import settings
+from app.core.names import format_person_name_last_first
 from app.core.security import encrypt, hash_password
 from app.db.session import AsyncSessionLocal
 from app.models import (
@@ -427,7 +428,9 @@ def convert(row, refs, number):
     )
 
     req_raw = str(row["requestor"] or "").strip()
-    requester = req_raw if len(req_raw) >= 2 else "Unspecified"
+    requester = (
+        format_person_name_last_first(req_raw) if len(req_raw) >= 2 else "Unspecified"
+    )
 
     description = str(row["description"] or "").strip()
     if len(description) < 10:

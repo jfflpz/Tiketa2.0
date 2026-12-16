@@ -5,7 +5,7 @@ from uuid import UUID
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import Integer, cast, func, or_, select, update
+from sqlalchemy import Integer, and_, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
@@ -23,6 +23,7 @@ from app.core.cache import (
     record_matching_attempt,
 )
 from app.core.config import settings
+from app.core.names import format_person_name_last_first
 from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
 from app.core.security import (
     digest,
@@ -784,6 +785,19 @@ async def admin_update_username(
     return {"username": target.username, "next_eligible_at": next_eligible.isoformat()}
 
 
+def _build_directory_search_filter(q: str, name_col, *other_cols):
+    """Match person names across both 'First Last' and 'Last, First' token orders."""
+    stripped = q.strip().lower()
+    clean_q = f"%{stripped}%"
+    tokens = [tok.strip(",") for tok in stripped.split() if tok.strip(",")]
+    name_expr = (
+        and_(*(func.lower(name_col).like(f"%{tok}%") for tok in tokens))
+        if tokens
+        else func.lower(name_col).like(clean_q)
+    )
+    return or_(name_expr, *(func.lower(col).like(clean_q) for col in other_cols))
+
+
 async def _list_employees_filtered(
     db: DB,
     *,
@@ -797,13 +811,10 @@ async def _list_employees_filtered(
     missing_email: bool | None,
 ):
     query = select(Employee)
-    if q:
-        clean_q = f"%{q.strip().lower()}%"
+    if q and q.strip():
         query = query.where(
-            or_(
-                func.lower(Employee.employee_id).like(clean_q),
-                func.lower(Employee.full_name).like(clean_q),
-                func.lower(Employee.email).like(clean_q),
+            _build_directory_search_filter(
+                q, Employee.full_name, Employee.employee_id, Employee.email
             )
         )
     if company_id:
@@ -885,6 +896,7 @@ async def employees(
 async def create_employee(body: EmployeeInput, db: DB, admin: SupervisorOrAdmin):
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
     row = Employee(**body.model_dump())
+    row.full_name = format_person_name_last_first(row.full_name)
     row.email = str(row.email).strip().lower() if row.email else None
     db.add(row)
     await db.flush()
@@ -903,6 +915,7 @@ async def update_employee(
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
     for key, value in body.model_dump().items():
         setattr(row, key, value)
+    row.full_name = format_person_name_last_first(row.full_name)
     row.email = str(row.email).strip().lower() if row.email else None
     linked_req = await db.scalar(
         select(Requester).where(Requester.employee_record_id == row.id)
@@ -1242,7 +1255,7 @@ async def register_nonemployee_requester(
         ext_ref = ext_ref.upper()
     req = Requester(
         requester_type="nonemployee",
-        full_name=body.full_name.strip(),
+        full_name=format_person_name_last_first(body.full_name),
         email=str(body.email).strip().lower() if body.email else None,
         external_ref=ext_ref,
         company_id=body.company_id,
@@ -1274,13 +1287,10 @@ async def list_requesters(
         query = query.where(Requester.email.is_(None))
     elif missing_email is False:
         query = query.where(Requester.email.is_not(None))
-    if q:
-        clean_q = f"%{q.strip().lower()}%"
+    if q and q.strip():
         query = query.where(
-            or_(
-                func.lower(Requester.full_name).like(clean_q),
-                func.lower(Requester.email).like(clean_q),
-                func.lower(Requester.external_ref).like(clean_q),
+            _build_directory_search_filter(
+                q, Requester.full_name, Requester.email, Requester.external_ref
             )
         )
     return (
@@ -1329,7 +1339,7 @@ async def promote_requester(
     department_id = body.department_id or req.department_id
     await validate_scope(db, location_id, department_id, company_id)
 
-    full_name = body.full_name.strip() if body.full_name else req.full_name
+    full_name = format_person_name_last_first(body.full_name or req.full_name)
     new_emp = Employee(
         employee_id=clean_emp_id,
         full_name=full_name,
@@ -1440,7 +1450,7 @@ async def list_incomplete_emails(
     limit: int = Query(100, ge=1, le=200),
 ):
     items: list[tuple[str, UUID, str | None, str, UUID, UUID, UUID]] = []
-    clean_q = f"%{q.strip().lower()}%" if q and q.strip() else None
+    clean_q = q.strip() if q and q.strip() else None
 
     if kind in ("all", "employee"):
         eq = select(Employee).where(
@@ -1448,9 +1458,8 @@ async def list_incomplete_emails(
         )
         if clean_q:
             eq = eq.where(
-                or_(
-                    func.lower(Employee.full_name).like(clean_q),
-                    func.lower(Employee.employee_id).like(clean_q),
+                _build_directory_search_filter(
+                    clean_q, Employee.full_name, Employee.employee_id
                 )
             )
         for emp in (await db.scalars(eq.order_by(Employee.full_name))).all():
@@ -1474,9 +1483,8 @@ async def list_incomplete_emails(
         )
         if clean_q:
             rq = rq.where(
-                or_(
-                    func.lower(Requester.full_name).like(clean_q),
-                    func.lower(Requester.external_ref).like(clean_q),
+                _build_directory_search_filter(
+                    clean_q, Requester.full_name, Requester.external_ref
                 )
             )
         for req in (await db.scalars(rq.order_by(Requester.full_name))).all():
@@ -1738,7 +1746,7 @@ async def create_employee_profile_request(
         raise HTTPException(403, "Not authorized to submit employee profile requests")
 
     clean_emp_id = body.employee_id.strip()
-    clean_name = body.full_name.strip()
+    clean_name = format_person_name_last_first(body.full_name)
     clean_email = str(body.email).strip().lower() if body.email else None
 
     await validate_scope(db, body.location_id, body.department_id, body.company_id)

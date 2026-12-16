@@ -60,7 +60,7 @@ async def test_delegation_supports_recorded_nonemployee_by_external_ref(
     assert d_out["delegate_type"] == "nonemployee"
     assert d_out["delegate_requester_id"] == ne_id
     assert d_out["delegate_external_ref"] == "NE-8801"
-    assert d_out["delegate_name"] == "Partner Liaison"
+    assert d_out["delegate_name"] == "Liaison, Partner"
 
     # Listed in delegations endpoint
     list_res = await client.get(
@@ -118,7 +118,7 @@ async def test_delegation_supports_recorded_nonemployee_by_external_ref(
     assert confirm_res.status_code == 200
     c_ticket = confirm_res.json()
     assert c_ticket["status"] == "CLSD"
-    assert c_ticket["confirmed_by_name"] == "Partner Liaison"
+    assert c_ticket["confirmed_by_name"] == "Liaison, Partner"
 
 
 @pytest.mark.asyncio
