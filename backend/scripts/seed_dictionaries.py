@@ -72,7 +72,7 @@ DEPARTMENTS = [
 TASKS = [
     ("NET-CFG", "Network Configuration", "High"),
     ("PC-ASSESS", "PC/Laptop Assessment", "Low"),
-    ("SRV-ASSESS", "Server Assessment", "Critical"),
+    ("SRV-ASSESS", "Server Assessment", "High"),
     ("PRN-TS", "Printer Troubleshoot", "High"),
     ("SW-ASST", "Software Assistance", "Medium"),
     ("PRN-NET", "Printer Network Connection", "Medium"),
@@ -87,12 +87,12 @@ TASKS = [
 ]
 
 SUBTASKS = [
-    ("NET-CFG-OUT", "Network Outage / Down Link", "NET-CFG", "Critical"),
+    ("NET-CFG-OUT", "Network Outage / Down Link", "NET-CFG", "High"),
     ("NET-CFG-WIFI", "Wi-Fi / Access Point Issue", "NET-CFG", None),
     ("SRV-ASSESS-DOWN", "Critical Server Unreachable", "SRV-ASSESS", None),
     ("SRV-ASSESS-BACKUP", "Backup & Storage Check", "SRV-ASSESS", "High"),
     ("PRN-TS-JAM", "Paper Jam / Roller Issue", "PRN-TS", "Medium"),
-    ("PRN-TS-POS", "Booth / POS Receipt Printer Down", "PRN-TS", "Critical"),
+    ("PRN-TS-POS", "Booth / POS Receipt Printer Down", "PRN-TS", "High"),
     ("PC-TS-BOOT", "OS / Boot Failure", "PC-TS", "High"),
     ("PC-TS-PERF", "Slow Performance / Hang", "PC-TS", None),
     ("SW-ASST-ACC", "Line-of-Business App Access / Error", "SW-ASST", "High"),
