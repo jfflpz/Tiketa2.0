@@ -1,6 +1,7 @@
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -341,6 +342,126 @@ async def submit(db, body, creator_id=None, session_id=None):
         actor_role=actor.role if actor else "employee",
         changes=created_changes,
         at=row.created_at or now(),
+    )
+    await db.commit()
+    await invalidate_queue_version()
+    return row
+
+
+async def create_past_job_log(db, body, actor: User) -> Ticket:
+    """Record a forgotten/outside-system resolved ticket directly as CLSD without SMTP email."""
+    if actor.role not in ("intern", "it", "supervisor", "admin"):
+        raise HTTPException(403, "Not authorized to record past job logs")
+
+    target_employee, target_requester = await _resolve_staff_requester(db, body)
+    eff_location_id, eff_department_id = await _resolve_ticket_scope(
+        db, body, target_requester
+    )
+
+    tech_id = body.assigned_tech_id or actor.id
+    if actor.role in ("intern", "it") and tech_id != actor.id:
+        raise HTTPException(403, "Technicians may only record past jobs for themselves")
+    tech = await db.get(User, tech_id)
+    if (
+        not tech
+        or not tech.is_active
+        or tech.role not in ("intern", "it", "supervisor", "admin")
+    ):
+        raise HTTPException(422, "Assigned technician not found or inactive")
+
+    tz = ZoneInfo(settings.BUSINESS_TIMEZONE)
+    started_local = datetime.combine(body.date_started, body.time_started, tzinfo=tz)
+    finished_local = datetime.combine(body.date_finished, body.time_finished, tzinfo=tz)
+    if finished_local < started_local:
+        raise HTTPException(
+            422, "Finish date and time must not be before start date and time"
+        )
+
+    started_utc = started_local.astimezone(UTC)
+    finished_utc = finished_local.astimezone(UTC)
+    active_sec = int((finished_utc - started_utc).total_seconds())
+    duration = Decimal(str(active_sec / 3600)).quantize(Decimal("0.0001"))
+
+    selected_cat, parent_cat = await validate_ticket_classification(
+        db,
+        task_code=body.task_code,
+        subcategory_code=body.subcategory_code,
+        is_public=False,
+    )
+    resolved_risk, risk_source = resolve_category_risk(selected_cat, parent_cat)
+
+    contact_email = (
+        target_employee.email
+        if target_employee
+        else (target_requester.email if target_requester else None)
+    )
+    site_loc = (body.site_location or "").strip() or None
+    res_notes = (body.resolution_notes or "").strip() or None
+
+    row = Ticket(
+        ticket_code=await next_code(db, body.date_started),
+        employee_id=target_employee.id if target_employee else None,
+        requester_id=target_requester.id if target_requester else None,
+        creator_id=actor.id,
+        company_id=target_requester.company_id,
+        location_id=eff_location_id,
+        department_id=eff_department_id,
+        site_location=site_loc,
+        requester_name=target_requester.full_name,
+        requester_contact_enc=encrypt(contact_email) if contact_email else None,
+        task_code=selected_cat.code,
+        resolved_risk=resolved_risk,
+        risk_source=risk_source,
+        description_enc=encrypt((body.description or "").strip()),
+        resolution_notes_enc=encrypt(res_notes) if res_notes else None,
+        mode=body.mode,
+        date_started=body.date_started,
+        date_finished=body.date_finished,
+        month=body.date_started.strftime("%B %Y"),
+        started_at=started_utc,
+        repair_started_at=started_utc,
+        resolved_at=finished_utc,
+        closed_at=finished_utc,
+        active_labor_seconds=active_sec,
+        elapsed_seconds=active_sec,
+        duration=duration,
+        status="CLSD",
+        assigned_tech_id=tech.id,
+        closure_reason="past_job_manual",
+    )
+    db.add(row)
+    await db.flush()
+    db.add(
+        TicketTechnician(
+            ticket_id=row.id,
+            technician_id=tech.id,
+            assigned_at=started_utc,
+            is_primary=True,
+        )
+    )
+    db.add(
+        TicketWorkInterval(
+            ticket_id=row.id,
+            technician_id=tech.id,
+            started_at=started_utc,
+            ended_at=finished_utc,
+        )
+    )
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="past_job_logged",
+        actor_id=actor.id,
+        actor_name=actor.full_name,
+        actor_role=actor.role,
+        changes={
+            "status": {"from": None, "to": "CLSD"},
+            "task_code": {"from": None, "to": row.task_code},
+            "assigned_tech_id": {"from": None, "to": str(tech.id)},
+            "mode": {"from": None, "to": body.mode},
+            "duration": {"from": None, "to": str(duration)},
+        },
+        at=now(),
     )
     await db.commit()
     await invalidate_queue_version()

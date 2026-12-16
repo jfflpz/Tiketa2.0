@@ -69,6 +69,7 @@ from app.schemas import (
     DelegationOut,
     LinkTicketRequesterInput,
     LinkTicketRequesterOut,
+    PastJobLogInput,
     PauseInput,
     PublicTicket,
     QuickIntakeInput,
@@ -96,6 +97,7 @@ from app.services.tickets import (
     claim,
     close_open_work_interval,
     compute_active_labor_seconds,
+    create_past_job_log,
     delegation_is_active,
     ensure_employee_requester,
     get_ticket,
@@ -268,6 +270,12 @@ async def public_submit(body: TicketInput, request: Request, db: DB):
 @router.post("/quick-intake", status_code=201, response_model=TicketOut)
 async def quick_intake(body: QuickIntakeInput, db: DB, user: CurrentUser):
     v = ticket_view(await submit(db, body, user.id))
+    return (await enrich_ticket_views(db, [v]))[0]
+
+
+@router.post("/past-job", status_code=201, response_model=TicketOut)
+async def past_job_log(body: PastJobLogInput, db: DB, user: CurrentUser):
+    v = ticket_view(await create_past_job_log(db, body, user))
     return (await enrich_ticket_views(db, [v]))[0]
 
 
