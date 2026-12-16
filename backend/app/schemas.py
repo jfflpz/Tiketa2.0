@@ -259,14 +259,14 @@ class PastJobLogInput(Input):
     location_id: UUID | None = None
     department_id: UUID | None = None
     site_location: str | None = Field(default=None, max_length=150)
-    task_code: str = Field(min_length=1, max_length=50)
+    task_code: str | None = Field(default=None, max_length=50)
     subcategory_code: str | None = Field(default=None, max_length=50)
-    mode: Literal["REM", "SITE"]
+    mode: Literal["REM", "SITE"] | None = None
     assigned_tech_id: UUID | None = None
-    date_started: date
-    time_started: time
-    date_finished: date
-    time_finished: time
+    date_started: date | None = None
+    time_started: time | None = None
+    date_finished: date | None = None
+    time_finished: time | None = None
     description: str = Field(default="", max_length=20000)
     resolution_notes: str | None = Field(default=None, max_length=20000)
 
@@ -276,6 +276,8 @@ class ServiceRecordUpdate(BaseModel):
     task_code: str | None = Field(default=None, max_length=50)
     subcategory_code: str | None = Field(default=None, max_length=50)
     resolved_risk: Literal["Low", "Medium", "High", "Critical"] | None = None
+    mode: Literal["REM", "SITE"] | None = None
+    description: str | None = Field(default=None, max_length=20000)
     diagnosis: str | None = Field(default=None, max_length=20000)
     resolution_notes: str | None = Field(default=None, max_length=20000)
     company_id: UUID | None = Field(default=None)
@@ -284,6 +286,11 @@ class ServiceRecordUpdate(BaseModel):
     requester_name: str | None = Field(default=None, max_length=150)
     site_location: str | None = Field(default=None, max_length=150)
     asset_id: UUID | None = Field(default=None)
+    assigned_tech_id: UUID | None = Field(default=None)
+    date_started: date | None = Field(default=None)
+    time_started: time | None = Field(default=None)
+    date_finished: date | None = Field(default=None)
+    time_finished: time | None = Field(default=None)
     service_cost: Decimal | None = Field(
         default=None, ge=0, max_digits=12, decimal_places=2
     )
@@ -322,6 +329,19 @@ class ServiceRecordUpdate(BaseModel):
         ):
             cleaned_req = self.requester_name.strip()
             self.requester_name = cleaned_req if cleaned_req else "Unspecified"
+        for required_non_null in (
+            "mode",
+            "assigned_tech_id",
+            "date_started",
+            "time_started",
+            "date_finished",
+            "time_finished",
+        ):
+            if (
+                required_non_null in self.model_fields_set
+                and getattr(self, required_non_null) is None
+            ):
+                raise ValueError(f"{required_non_null} cannot be null")
         return self
 
 
@@ -946,15 +966,22 @@ class LinkTicketRequesterOut(BaseModel):
 class DelegationCreate(Input):
     delegate_employee_id: UUID | None = None
     delegate_employee_number: str | None = Field(default=None, max_length=50)
+    delegate_requester_id: UUID | None = None
+    delegate_external_ref: str | None = Field(default=None, max_length=50)
     can_track: bool = True
     can_confirm: bool = False
     expires_at: datetime | None = None
 
     @model_validator(mode="after")
     def validate_delegation(self):
-        if not self.delegate_employee_id and not self.delegate_employee_number:
+        if (
+            not self.delegate_employee_id
+            and not self.delegate_employee_number
+            and not self.delegate_requester_id
+            and not self.delegate_external_ref
+        ):
             raise ValueError(
-                "delegate_employee_id or delegate_employee_number is required"
+                "delegate_employee_id, delegate_employee_number, delegate_requester_id, or delegate_external_ref is required"
             )
         if not self.can_track and not self.can_confirm:
             raise ValueError("At least one of can_track or can_confirm must be true")
@@ -965,8 +992,11 @@ class DelegationOut(BaseModel):
     id: UUID
     ticket_id: UUID
     requester_id: UUID | None = None
-    delegate_employee_id: UUID
+    delegate_employee_id: UUID | None = None
     delegate_employee_number: str | None = None
+    delegate_requester_id: UUID | None = None
+    delegate_external_ref: str | None = None
+    delegate_type: Literal["employee", "nonemployee"] = "employee"
     delegate_name: str | None = None
     can_track: bool
     can_confirm: bool

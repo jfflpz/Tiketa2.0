@@ -388,6 +388,10 @@ class TicketDelegation(Base):
             "can_track = true OR can_confirm = true",
             name="ck_ticket_delegations_permission",
         ),
+        CheckConstraint(
+            "delegate_employee_id IS NOT NULL OR delegate_requester_id IS NOT NULL",
+            name="ck_ticket_delegations_target",
+        ),
         Index(
             "ix_ticket_delegations_ticket_delegate",
             "ticket_id",
@@ -396,6 +400,11 @@ class TicketDelegation(Base):
         Index(
             "ix_ticket_delegations_delegate",
             "delegate_employee_id",
+            "revoked_at",
+        ),
+        Index(
+            "ix_ticket_delegations_delegate_requester",
+            "delegate_requester_id",
             "revoked_at",
         ),
     )
@@ -407,8 +416,11 @@ class TicketDelegation(Base):
     requester_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("requesters.id", ondelete="SET NULL"), nullable=True
     )
-    delegate_employee_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    delegate_employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), nullable=True
+    )
+    delegate_requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requesters.id", ondelete="CASCADE"), nullable=True
     )
     can_track: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
