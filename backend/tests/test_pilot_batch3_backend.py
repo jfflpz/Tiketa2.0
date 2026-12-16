@@ -274,3 +274,36 @@ async def test_calendar_blocks_past_dates_for_schedules_and_reschedules(
         headers=accounts["tech"],
     )
     assert resched_past.status_code == 422
+
+
+def test_department_demand_report_sorted_by_top_requests_descending():
+    from types import SimpleNamespace
+
+    from app.services.reports import build_report
+
+    def _row(dept: str):
+        return SimpleNamespace(
+            company="Five Star",
+            department=dept,
+            location="Pasay",
+            requester_name="Staff",
+            task_code="PRN-TS",
+            status="CLSD",
+            active_labor_seconds=1800,
+            duration=None,
+            date_started=now().date(),
+            date_finished=now().date(),
+        )
+
+    rows = (
+        [_row("Accounting")] * 1
+        + [_row("Operations")] * 4
+        + [_row("Cash Management")] * 2
+    )
+    report = build_report("department-demand", rows, now())
+    assert [r["department"] for r in report] == [
+        "Operations",
+        "Cash Management",
+        "Accounting",
+    ]
+    assert [r["total_tickets"] for r in report] == [4, 2, 1]

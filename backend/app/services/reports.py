@@ -242,6 +242,15 @@ def build_report(name, rows, now):
                     primary_issue=top(row.task_code for row in items),
                 )
             )
+        result.sort(
+            key=lambda item: (
+                -item["total_tickets"],
+                -item["total_hours"],
+                str(item["company"]),
+                str(item["department"]),
+                str(item["location"]),
+            )
+        )
     elif name == "backlog-exception":
         for row in sorted(rows, key=lambda row: row.created_at):
             age = (now - row.created_at).total_seconds() / 86400
