@@ -120,6 +120,7 @@ export const CalendarDetailModal: React.FC<CalendarDetailModalProps> = ({
 }) => {
   const [ticketDetail, setTicketDetail] = useState<StaffTicketResponse | null>(null);
   const [isLoadingTicket, setIsLoadingTicket] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const ticketId = entry?.ticketId || entry?.assignment?.ticket_id || entry?.schedule?.ticket_id || null;
 
@@ -154,6 +155,10 @@ export const CalendarDetailModal: React.FC<CalendarDetailModalProps> = ({
       cancelled = true;
     };
   }, [entry?.key, ticketId, currentUserId, currentUserRole]);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [entry?.key]);
 
   useEffect(() => {
     if (!entry) return;
@@ -491,16 +496,40 @@ export const CalendarDetailModal: React.FC<CalendarDetailModalProps> = ({
         {/* Footer Action Bar */}
         <div className="px-5 py-3 bg-canvas border-t border-line flex flex-wrap items-center justify-between gap-2 shrink-0 text-[11px]">
           <div className="flex flex-wrap items-center gap-1.5">
-            {sched && isLead && (
+            {sched && isLead && !confirmDelete && (
               <button
                 type="button"
                 disabled={isMutatingSchedule}
-                onClick={() => onDeleteSchedule(sched)}
+                onClick={() => setConfirmDelete(true)}
                 className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-semibold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
               >
                 <Trash2 className="w-3 h-3" />
                 <span>Remove</span>
               </button>
+            )}
+            {sched && isLead && confirmDelete && (
+              <div className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                <span className="text-rose-800 font-semibold">Remove visit?</span>
+                <button
+                  type="button"
+                  disabled={isMutatingSchedule}
+                  onClick={() => {
+                    setConfirmDelete(false);
+                    onDeleteSchedule(sched);
+                  }}
+                  className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-bold transition-colors disabled:opacity-50"
+                >
+                  Confirm Remove
+                </button>
+                <button
+                  type="button"
+                  disabled={isMutatingSchedule}
+                  onClick={() => setConfirmDelete(false)}
+                  className="px-2 py-0.5 rounded bg-white hover:bg-zinc-100 border border-line text-ink font-semibold transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </div>
             )}
             {sched && isLead && (
               <button

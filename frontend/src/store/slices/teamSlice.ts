@@ -43,16 +43,16 @@ export interface TeamSlice {
   updateITMemberApi: (
     id: string,
     payload: {
-      name: string;
-      email: string;
+      name?: string;
+      email?: string;
       username?: string;
-      role?: TeamRole;
+      role?: StaffRole | TeamRole;
       staffTitle?: string | null;
       systemRole: StaffRole;
       status?: TeamMemberStatus;
       custom_permissions?: string[];
-      department: string;
-      primaryLocation: string;
+      department?: string;
+      primaryLocation?: string;
       locationId?: string | null;
       is_active: boolean;
       password?: string;
@@ -295,6 +295,11 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       const currentUserId = currentAuthUser?.id;
       const isSupervisor = currentAuthUser?.role === 'supervisor';
       const isSelfEdit = Boolean(currentUserId && currentUserId === id);
+      const isPeerLead = Boolean(
+        existingMember &&
+          !isSelfEdit &&
+          (existingMember.systemRole === 'admin' || existingMember.systemRole === 'supervisor')
+      );
 
       let passwordChanged = false;
       // 1. Administrative Password Reset (S5-12)
@@ -326,6 +331,7 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
       // 2. Governed Username Update (S5-13)
       if (
+        !isPeerLead &&
         payload.username &&
         payload.username.trim() &&
         existingMember?.username &&
@@ -384,22 +390,27 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
         location_id?: string | null;
         custom_permissions?: string[];
       } = {};
-      if (payload.name !== undefined) {
-        updateData.full_name = payload.name;
-      }
-      const existingEmail = (existingMember?.email || '').trim().toLowerCase();
-      if (payload.email !== undefined && !existingEmail) {
-        const cleanEmail = payload.email.trim().toLowerCase();
-        if (cleanEmail) {
-          updateData.email = cleanEmail;
+      if (!isPeerLead) {
+        if (payload.name !== undefined) {
+          updateData.full_name = payload.name;
         }
-      }
-      if (payload.staffTitle !== undefined) {
-        const cleanTitle = payload.staffTitle?.trim() || '';
-        updateData.staff_title = cleanTitle.length >= 2 ? cleanTitle : null;
-      }
-      if (payload.department !== undefined) {
-        updateData.department = payload.department?.trim() || null;
+        const existingEmail = (existingMember?.email || '').trim().toLowerCase();
+        if (payload.email !== undefined && !existingEmail) {
+          const cleanEmail = payload.email.trim().toLowerCase();
+          if (cleanEmail) {
+            updateData.email = cleanEmail;
+          }
+        }
+        if (payload.staffTitle !== undefined) {
+          const cleanTitle = payload.staffTitle?.trim() || '';
+          updateData.staff_title = cleanTitle.length >= 2 ? cleanTitle : null;
+        }
+        if (payload.department !== undefined) {
+          updateData.department = payload.department?.trim() || null;
+        }
+        if (payload.locationId !== undefined) {
+          updateData.location_id = payload.locationId;
+        }
       }
       if (isSupervisor && isRoleChanged && payload.systemRole) {
         updateData.role = payload.systemRole;
@@ -410,18 +421,16 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       if (payload.custom_permissions !== undefined) {
         updateData.custom_permissions = payload.custom_permissions;
       }
-      if (payload.locationId !== undefined) {
-        updateData.location_id = payload.locationId;
-      }
       if (Object.keys(updateData).length > 0) {
         await adminApi.updateUser(id, updateData);
       }
 
       await get().fetchITMembers();
       if (!hasGovernedProposal) {
+        const displayTarget = payload.name || existingMember?.name || 'staff member';
         get().addToast(
           'Staff Account Updated',
-          `Account details for ${payload.name} saved successfully.`,
+          `Account details for ${displayTarget} saved successfully.`,
           'success'
         );
       }
