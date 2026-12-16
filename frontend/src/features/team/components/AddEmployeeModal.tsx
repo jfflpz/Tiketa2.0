@@ -8,12 +8,16 @@ export interface AddEmployeeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (data: EmployeeCreateInput) => Promise<boolean>;
+  subtitle?: string;
+  submitLabel?: string;
 }
 
 export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  subtitle = 'Registers staff with numeric IDs for kiosk validation.',
+  submitLabel = 'Save Profile',
 }) => {
   const serverDictionaries = useAppStore((state) => state.serverDictionaries);
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
@@ -146,7 +150,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-ink">Add Verified Employee Profile</h3>
-              <p className="text-[11px] text-zinc-400">Registers staff with numeric IDs for kiosk validation.</p>
+              <p className="text-[11px] text-zinc-400">{subtitle}</p>
             </div>
           </div>
           <button
@@ -302,7 +306,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
               className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold transition-colors press-fx inline-flex items-center gap-2 disabled:opacity-60"
             >
               {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{isSubmitting ? 'Saving...' : 'Save Profile'}</span>
+              <span>{isSubmitting ? 'Saving...' : submitLabel}</span>
             </button>
           </div>
         </form>

@@ -9,6 +9,7 @@ const RepairNotesLibraryView = lazy(() => import('./features/notes/RepairNotesLi
 const JobLogSheetView = lazy(() => import('./features/joblogs/JobLogSheetView').then(m => ({ default: m.JobLogSheetView })));
 const TerminalHubsView = lazy(() => import('./features/terminals/TerminalHubsView').then(m => ({ default: m.TerminalHubsView })));
 const TeamWorkbenchView = lazy(() => import('./features/workbench/TeamWorkbenchView').then(m => ({ default: m.TeamWorkbenchView })));
+const EmployeeDirectoryView = lazy(() => import('./features/team/EmployeeDirectoryView').then(m => ({ default: m.EmployeeDirectoryView })));
 const StandardizedReportsView = lazy(() => import('./features/reports/StandardizedReportsView').then(m => ({ default: m.StandardizedReportsView })));
 const SharedCalendarView = lazy(() => import('./features/calendar/SharedCalendarView').then(m => ({ default: m.SharedCalendarView })));
 const AssetRegistryView = lazy(() => import('./features/assets/AssetRegistryView').then(m => ({ default: m.AssetRegistryView })));
@@ -183,6 +184,7 @@ export default function App() {
               {(resolvedView === 'analytics' || resolvedView === 'reports') && (
                 <StandardizedReportsView />
               )}
+              {resolvedView === 'directory' && <EmployeeDirectoryView />}
               {resolvedView === 'team' && <TeamWorkbenchView />}
               {resolvedView === 'categories' && <CategoryCatalogView />}
             </Suspense>

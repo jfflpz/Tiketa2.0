@@ -105,3 +105,25 @@ export interface TopContributor {
     created_at: string;
     temporary_password?: string | null;
   }
+
+  export interface EmployeeProfileRequest {
+    id: string;
+    employee_id: string;
+    full_name: string;
+    email?: string | null;
+    company_id: string;
+    company_name: string;
+    location_id: string;
+    location_name: string;
+    department_id: string;
+    department_name: string;
+    status: 'pending' | 'approved' | 'rejected';
+    rejection_reason?: string | null;
+    requested_by_id: string;
+    requester_name?: string | null;
+    reviewed_by_id?: string | null;
+    reviewer_name?: string | null;
+    reviewed_at?: string | null;
+    approved_employee_id?: string | null;
+    created_at: string;
+  }

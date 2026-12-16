@@ -189,6 +189,9 @@ describe('Pilot Chunk 4 Frontend: Non-Employee Scope + N/A & Site Location', () 
       trackTicketApi: vi.fn().mockResolvedValue(ticket),
     });
     render(<KioskTrackLookupTab initialCode={ticket.ticketCode} />);
-    await screen.findByText(/Site: Gate 3 Dispatch/);
+    await screen.findByText('T-2612-0010');
+    // Pilot #19: Specific site location & details stay private on unverified Track Code lookup
+    expect(screen.queryByText(/Site: Gate 3 Dispatch/)).toBeNull();
+    expect(screen.getByText(/Ticket details are private/i)).toBeTruthy();
   });
 });

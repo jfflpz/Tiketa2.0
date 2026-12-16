@@ -1,6 +1,6 @@
 // @spec F-03: Two-Man Rule Account Proposals & Supervisor Approval Queue Test Suite
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { PendingApprovalsQueue } from '../src/features/team/components/PendingApprovalsQueue';
 import { CreateITStaffModal } from '../src/features/team/components/CreateITStaffModal';
 import { accountRequestsApi } from '../src/api/client';
@@ -71,6 +71,10 @@ describe('F-03 Two-Man Rule & Supervisor Approval Queue Suite', () => {
       },
       fetchITMembers: vi.fn().mockResolvedValue(undefined),
     });
+  });
+
+  afterEach(() => {
+    cleanup();
   });
 
   it('1. PendingApprovalsQueue renders pending proposals and reviewer details', async () => {

@@ -16,6 +16,7 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import { getAvailabilityMeta } from '../../utils/availability';
 import { StaffAvatar } from '../../components/common/StaffAvatar';
+import { getManilaDateIso, getManilaNow, toIsoDate } from '../../utils/manilaDate';
 import { ScheduleVisitModal } from './components/ScheduleVisitModal';
 import {
   CalendarDetailModal,
@@ -42,24 +43,6 @@ const MONTH_SHORT = [
   'Nov',
   'Dec',
 ] as const;
-
-function getManilaNow(): Date {
-  const now = new Date();
-  return new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Manila' }));
-}
-
-function toIsoDate(dt: Date): string {
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function getManilaDateIso(offsetDays = 0): string {
-  const manila = getManilaNow();
-  manila.setDate(manila.getDate() + offsetDays);
-  return toIsoDate(manila);
-}
 
 function getMonthGridBounds(year: number, monthIdx: number) {
   const firstOfMonth = new Date(year, monthIdx, 1);
@@ -169,6 +152,7 @@ export const SharedCalendarView: React.FC = () => {
   const setSelectedTicketId = useAppStore((state) => state.setSelectedTicketId);
   const setActiveWorkbenchTicketId = useAppStore((state) => state.setActiveWorkbenchTicketId);
   const setActiveView = useAppStore((state) => state.setActiveView);
+  const addToast = useAppStore((state) => state.addToast);
 
   const initialManila = useMemo(() => getManilaNow(), []);
   const todayIso = useMemo(() => getManilaDateIso(0), []);
@@ -410,7 +394,8 @@ export const SharedCalendarView: React.FC = () => {
     setDatePickerOpen(false);
     setSelectedEntry(null);
     setEditingSchedule(null);
-    setPresetScheduleDate(presetDate || todayIso);
+    const safePreset = presetDate && presetDate >= todayIso ? presetDate : todayIso;
+    setPresetScheduleDate(safePreset);
     setScheduleModalOpen(true);
   };
 
@@ -424,13 +409,21 @@ export const SharedCalendarView: React.FC = () => {
   const handleOpenReschedule = (item: CalendarAssignmentItem) => {
     setSelectedEntry(null);
     setSelectedAssignment(item);
-    setProposedDate(item.scheduled_date || getManilaDateIso(1));
+    const defaultNext =
+      item.scheduled_date && item.scheduled_date >= todayIso
+        ? item.scheduled_date
+        : getManilaDateIso(1);
+    setProposedDate(defaultNext);
     setRescheduleReason('');
   };
 
   const handleSubmitReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAssignment || !proposedDate) return;
+    if (proposedDate < todayIso) {
+      addToast('Invalid Date', 'Proposed reschedule date cannot be in the past.', 'warning');
+      return;
+    }
     setIsSubmittingReschedule(true);
     try {
       const ok = await rescheduleAssignmentApi(
@@ -730,7 +723,7 @@ export const SharedCalendarView: React.FC = () => {
                                   {dayEntries.length}
                                 </span>
                               )}
-                              {isLead && (
+                              {isLead && cell.iso >= todayIso && (
                                 <button
                                   type="button"
                                   onClick={() => openCreateScheduleModal(cell.iso)}
@@ -1202,6 +1195,7 @@ export const SharedCalendarView: React.FC = () => {
                     id="reschedule-proposed-date"
                     type="date"
                     required
+                    min={todayIso}
                     value={proposedDate}
                     onChange={(e) => setProposedDate(e.target.value)}
                     aria-label="Proposed date"
