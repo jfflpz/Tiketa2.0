@@ -34,6 +34,7 @@ from app.api.deps import (
 )
 from app.core.cache import cache, invalidate_queue_version, rate_limit
 from app.core.config import settings
+from app.core.names import format_person_name_last_first
 from app.core.security import (
     decrypt,
     decrypt_bytes,
@@ -1372,7 +1373,12 @@ async def update_service_record(
             )
 
     if "requester_name" in body.model_fields_set and body.requester_name is not None:
-        new_req_name = body.requester_name.strip() or "Unspecified"
+        raw_req_name = body.requester_name.strip()
+        new_req_name = (
+            format_person_name_last_first(raw_req_name)
+            if raw_req_name
+            else "Unspecified"
+        )
         if row.requester_name != new_req_name:
             changes["requester_name"] = {"from": row.requester_name, "to": new_req_name}
         row.requester_name = new_req_name

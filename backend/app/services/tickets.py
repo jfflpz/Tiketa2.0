@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.core.cache import invalidate_queue_version
 from app.core.config import settings
+from app.core.names import format_person_name_last_first
 from app.core.security import decrypt, encrypt, verify_match_token
 from app.models import (
     Company,
@@ -124,7 +125,7 @@ async def ensure_employee_requester(db, employee: Employee) -> Requester:
             id=uuid.uuid4(),
             requester_type="employee",
             employee_record_id=employee.id,
-            full_name=employee.full_name,
+            full_name=format_person_name_last_first(employee.full_name),
             email=employee.email.lower() if employee.email else None,
             company_id=employee.company_id,
             location_id=employee.location_id,
@@ -431,7 +432,8 @@ async def create_past_job_log(db, body, actor: User) -> Ticket:
         raise HTTPException(422, "Past job finish date cannot be in the future")
 
     raw_emp_id = (getattr(body, "employee_id", None) or "").strip() or None
-    custom_name = (getattr(body, "requester_name", None) or "").strip() or None
+    custom_raw = (getattr(body, "requester_name", None) or "").strip() or None
+    custom_name = format_person_name_last_first(custom_raw) if custom_raw else None
     has_requester_id = bool(getattr(body, "requester_id", None))
 
     target_employee: Employee | None = None

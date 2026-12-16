@@ -39,7 +39,7 @@ async def test_past_job_log_allows_unlinked_id_name_and_blocks_future_dates(
     assert res.status_code == 201, res.text
     created = res.json()
     assert created["status"] == "CLSD"
-    assert created["requester_name"] == "Walk-In Conductor Santos"
+    assert created["requester_name"] == "Santos, Walk-In Conductor"
     assert created["employee_id"] is None
 
     # 2. Custom Name with zero ID also works
@@ -49,7 +49,7 @@ async def test_past_job_log_allows_unlinked_id_name_and_blocks_future_dates(
         headers=accounts["tech"],
     )
     assert res2.status_code == 201, res2.text
-    assert res2.json()["requester_name"] == "Booth Clerk Reyes"
+    assert res2.json()["requester_name"] == "Reyes, Booth Clerk"
 
     # 3. Future date_started or date_finished rejected with 422 (#22)
     bad_start = await client.post(

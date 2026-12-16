@@ -128,12 +128,14 @@ class Ticket(Base, TimestampMixin):
     )
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     ticket_code: Mapped[str] = mapped_column(String(30), unique=True)
-    employee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("employees.id"))
+    employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
     requester_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("requesters.id"), nullable=True
     )
     reporter_employee_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("employees.id"), nullable=True
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
     )
     reporter_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     creator_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
