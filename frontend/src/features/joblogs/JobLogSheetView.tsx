@@ -10,11 +10,13 @@ import {
   RefreshCw,
   X,
   Link2,
+  History,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { COMPANIES } from '../../constants/domain';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { LinkTicketRequesterModal } from '../../components/tickets/LinkTicketRequesterModal';
+import { PastJobLogModal } from '../../components/tickets/PastJobLogModal';
 import { ticketsApi } from '../../api/client';
 import { mapStaffTicket } from '../../utils/mapStaffTicket';
 import { formatDurationCompact, formatStandardTime } from '../../utils/timeFormat';
@@ -42,6 +44,7 @@ export const JobLogSheetView: React.FC = () => {
   const [sheetSearch, setSheetSearch] = useState('');
   const [unlinkedOnly, setUnlinkedOnly] = useState(false);
   const [ticketToLink, setTicketToLink] = useState<Ticket | null>(null);
+  const [isPastJobModalOpen, setIsPastJobModalOpen] = useState(false);
 
   const isSupervisorOrAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
   const canLinkRequester =
@@ -225,6 +228,17 @@ export const JobLogSheetView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          {canLinkRequester && (
+            <button
+              type="button"
+              onClick={() => setIsPastJobModalOpen(true)}
+              className="py-1.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors press-fx shrink-0"
+              title="Temporary tool: record resolved IT work completed outside Tiketa"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>Log Past Job</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={loadAuthoritativeHistory}
@@ -543,6 +557,15 @@ export const JobLogSheetView: React.FC = () => {
         ticket={ticketToLink}
         onClose={() => setTicketToLink(null)}
         onLinked={() => {
+          loadAuthoritativeHistory();
+          useAppStore.getState().fetchQueueApi?.();
+        }}
+      />
+
+      <PastJobLogModal
+        isOpen={isPastJobModalOpen}
+        onClose={() => setIsPastJobModalOpen(false)}
+        onCreated={() => {
           loadAuthoritativeHistory();
           useAppStore.getState().fetchQueueApi?.();
         }}

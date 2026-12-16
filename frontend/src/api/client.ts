@@ -324,6 +324,24 @@ export interface RequesterItem {
     is_active: boolean;
 }
 
+export interface PastJobLogInput {
+    employee_id?: string | null;
+    requester_id?: string | null;
+    location_id?: string | null;
+    department_id?: string | null;
+    site_location?: string | null;
+    task_code: string;
+    subcategory_code?: string | null;
+    mode: SupportMode;
+    assigned_tech_id?: string | null;
+    date_started: string;
+    time_started: string;
+    date_finished: string;
+    time_finished: string;
+    description?: string;
+    resolution_notes?: string | null;
+}
+
 export interface NonEmployeeRequesterCreateInput {
     full_name: string;
     email?: string | null;
@@ -772,6 +790,10 @@ export const ticketsApi = {
     mode: SupportMode;
     }): Promise<StaffTicketResponse> => {
     const res = await apiClient.post<StaffTicketResponse>('/tickets/quick-intake', payload);
+    return res.data;
+    },
+    createPastJobLog: async (payload: PastJobLogInput): Promise<StaffTicketResponse> => {
+    const res = await apiClient.post<StaffTicketResponse>('/tickets/past-job', payload);
     return res.data;
     },
     getComments: async (ticketId: string) => {
