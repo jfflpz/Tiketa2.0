@@ -2375,8 +2375,7 @@
                 "enum": [
                   "Low",
                   "Medium",
-                  "High",
-                  "Critical"
+                  "High"
                 ],
                 "type": "string"
               },
@@ -2669,8 +2668,7 @@
                 "enum": [
                   "Low",
                   "Medium",
-                  "High",
-                  "Critical"
+                  "High"
                 ],
                 "type": "string"
               },
@@ -5011,8 +5009,8 @@
             "title": "Asset Id"
           },
           "description": {
+            "default": "",
             "maxLength": 20000,
-            "minLength": 10,
             "title": "Description",
             "type": "string"
           },
@@ -5125,8 +5123,7 @@
           }
         },
         "required": [
-          "task_code",
-          "description"
+          "task_code"
         ],
         "title": "QuickIntakeInput",
         "type": "object"

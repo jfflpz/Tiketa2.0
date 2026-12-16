@@ -20,8 +20,8 @@ async def test_g1_category_catalog_hierarchy_inheritance_deactivation_and_audit(
     assert net_children["NET-CFG-WIFI"]["default_risk"] is None
     assert net_children["NET-CFG-WIFI"]["effective_risk"] == "High"
     assert net_children["NET-CFG-WIFI"]["risk_source"] == "inherited"
-    assert net_children["NET-CFG-OUT"]["default_risk"] == "Critical"
-    assert net_children["NET-CFG-OUT"]["effective_risk"] == "Critical"
+    assert net_children["NET-CFG-OUT"]["default_risk"] == "High"
+    assert net_children["NET-CFG-OUT"]["effective_risk"] == "High"
     assert net_children["NET-CFG-OUT"]["risk_source"] == "explicit"
 
     tree = await client.get("/api/v1/categories/tree", headers=accounts["tech"])

@@ -241,6 +241,7 @@ class TicketInput(Input):
 
 
 class QuickIntakeInput(TicketInput):
+    description: str = Field(default="", max_length=20000)
     mode: Literal["REM", "SITE"] | None = None
     reporter_employee_id: str | None = Field(
         default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
@@ -1223,6 +1224,7 @@ class AssetServiceAgeReportResponse(BaseModel):
 
 
 RiskLevel = Literal["Low", "Medium", "High", "Critical"]
+CategorySeverity = Literal["Low", "Medium", "High"]
 RiskSource = Literal["explicit", "inherited", "missing"]
 
 
@@ -1232,7 +1234,7 @@ class CategoryCreate(Input):
     parent_code: str | None = Field(
         default=None, min_length=2, max_length=50, pattern=r"^[A-Za-z0-9-]+$"
     )
-    default_risk: RiskLevel | None = None
+    default_risk: CategorySeverity | None = None
 
     @model_validator(mode="after")
     def normalize_codes(self):
@@ -1248,7 +1250,7 @@ class CategoryUpdate(BaseModel):
     parent_code: str | None = Field(
         default=None, min_length=2, max_length=50, pattern=r"^[A-Za-z0-9-]+$"
     )
-    default_risk: RiskLevel | None = None
+    default_risk: CategorySeverity | None = None
     is_active: bool | None = None
 
     @model_validator(mode="after")
