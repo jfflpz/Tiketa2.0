@@ -34,6 +34,7 @@ export function useEmployeeIntake() {
   const [employeeId, setEmployeeId] = useState('');
   const [registeredEmail, setRegisteredEmail] = useState('');
   const [selectedTask, setSelectedTask] = useState<TaskCategoryCode>('PRN-TS');
+  const [siteLocation, setSiteLocation] = useState('');
   const [description, setDescription] = useState('');
   const [isReportingOnBehalf, setIsReportingOnBehalf] = useState(false);
   const [actualRequesterEmployeeId, setActualRequesterEmployeeId] = useState('');
@@ -384,6 +385,7 @@ export function useEmployeeIntake() {
       actualRequesterProfile: resolvedCoworker,
       taskCode: selectedTask,
       description: finalDescription,
+      siteLocation: siteLocation.trim() || undefined,
       matchToken,
       observationId: locationState.observationId,
       companyName: employeeProfile?.company ?? 'Pangasinan Five Star Bus Co.',
@@ -395,12 +397,14 @@ export function useEmployeeIntake() {
     setIsSubmitting(false);
     if (created) {
       setSubmittedTicket(created);
+      setSiteLocation('');
       setDescription('');
     }
   };
 
   const resetIntake = () => {
     setSubmittedTicket(null);
+    setSiteLocation('');
     setDescription('');
     setIsReportingOnBehalf(false);
     setActualRequesterEmployeeId('');
@@ -415,6 +419,8 @@ export function useEmployeeIntake() {
     setRegisteredEmail: handleEmailChange,
     selectedTask,
     setSelectedTask,
+    siteLocation,
+    setSiteLocation,
     description,
     setDescription,
     isReportingOnBehalf,

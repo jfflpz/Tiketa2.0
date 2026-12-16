@@ -208,6 +208,11 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
                 <strong className="text-ink text-sm font-semibold">
                   {activeTicket.location} • {activeTicket.department}
                 </strong>
+                {activeTicket.siteLocation && (
+                  <span className="block text-xs text-ink-muted mt-0.5">
+                    Site: {activeTicket.siteLocation}
+                  </span>
+                )}
               </div>
             </div>
 

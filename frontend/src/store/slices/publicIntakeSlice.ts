@@ -60,6 +60,7 @@ export interface PublicIntakeSlice {
     } | null;
     taskCode: TaskCategoryCode;
     description: string;
+    siteLocation?: string | null;
     taskTitle?: string;
     matchToken: string;
     observationId?: string | null;
@@ -171,6 +172,7 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
           task_code: input.taskCode,
           reported_issue_code: input.taskCode,
           description: input.description,
+          ...(input.siteLocation?.trim() ? { site_location: input.siteLocation.trim() } : {}),
           match_token: input.matchToken,
           observation_id: input.observationId ?? null,
         },
@@ -210,6 +212,7 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
         status: (res.status as any) || 'OPEN',
         location: res.location_name ?? affectedProfile?.location ?? input.locationName ?? 'Pasay Terminal',
         locationCode: 'PSY',
+        siteLocation: res.site_location ?? (input.siteLocation?.trim() || null),
         priority: taskMeta ? taskMeta.defaultPriority : 'Medium',
         intakeSource: 'PC Kiosk',
         createdAt: res.created_at || now.toISOString(),
@@ -263,6 +266,7 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
           companyCode: existing?.companyCode || 'FS',
           location: (res as any).location_name || existing?.location || 'Terminal Station',
           locationCode: existing?.locationCode || 'TERM',
+          siteLocation: (res as any).site_location ?? existing?.siteLocation ?? null,
           department: (res as any).department_name || existing?.department || 'Operations',
           departmentCode: existing?.departmentCode || 'OPS',
           requestor: (res as any).requester_name || existing?.requestor || 'Terminal Employee',
