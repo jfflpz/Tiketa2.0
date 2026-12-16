@@ -32,6 +32,7 @@ import { IncompleteCredentialsDrawer } from './components/IncompleteCredentialsD
 import { getAvailabilityMeta } from '../../utils/availability';
 import { hasPermission } from '../../utils/permissions';
 import { mapStaffTicket } from '../../utils/mapStaffTicket';
+import { formatDurationHMS } from '../../utils/timeFormat';
 import type { Ticket } from '../../types/ticket';
 
 const MONTH_NAMES = [
@@ -205,7 +206,7 @@ export const ITOverviewDashboard: React.FC = () => {
     resolvedWithDuration.length > 0
       ? resolvedWithDuration.reduce((acc, t) => acc + (t.duration || 0), 0) / resolvedWithDuration.length
       : null;
-  const avgDurationMinutes = avgDurationHrs !== null ? `${Math.round(avgDurationHrs * 60)} mins` : '0 mins';
+  const avgDurationMinutes = avgDurationHrs !== null ? formatDurationHMS(avgDurationHrs) : '0s';
 
   // Dynamic Mode breakdown from actual authorized tickets
   const modeCounts = useMemo(() => {

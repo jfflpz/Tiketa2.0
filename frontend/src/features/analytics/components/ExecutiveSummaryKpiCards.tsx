@@ -1,6 +1,7 @@
 import React from 'react';
 import { CheckCircle2, Clock, ShieldAlert, Zap } from 'lucide-react';
 import type { ReportKPIs } from '../../../api/client';
+import { formatMinutesHMS } from '../../../utils/timeFormat';
 
 export interface ExecutiveSummaryKpiCardsProps {
   kpis: ReportKPIs | null;
@@ -26,9 +27,9 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
         tabIndex={0}
         onClick={() => onSelectReport(1)}
         onKeyDown={(e) => handleKeyDown(e, 1)}
-        aria-label="View Monthly SLA & Resolution Summary"
+        aria-label="View Monthly Ticket Summary"
         className="rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 text-white p-4 shadow-md transition-all cursor-pointer group flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-orange-500 animate-card-in stagger-1 card-hover-lift"
-        title="Click to view Monthly SLA & Volume Summary"
+        title="Click to view Monthly Ticket Summary"
       >
         <div>
           <div className="flex items-center justify-between mb-3">
@@ -40,7 +41,7 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
             </span>
           </div>
           <p className="text-xs font-semibold text-orange-100 uppercase tracking-wider">
-            Overall Resolution Rate
+            On-Time Completion Rate
           </p>
           <div className="flex items-baseline gap-2 mt-1">
             <span className="text-2xl font-extrabold tracking-tight text-white tabular-nums">
@@ -57,12 +58,12 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
             </span>
           </div>
           <p className="text-[11px] text-orange-100/90 mt-1.5 line-clamp-2">
-            Authoritative monthly resolution rate across transit terminals without hardcoded fallbacks.
+            Share of monthly tickets resolved within the 2-day target across all terminals.
           </p>
         </div>
         <div className="mt-3 pt-2.5 border-t border-white/15 flex items-center justify-between">
           <span className="text-[11px] font-semibold text-orange-100">
-            Monthly SLA
+            Monthly Summary
           </span>
           <span className="text-[11px] font-bold text-white group-hover:translate-x-0.5 transition-transform">
             View Report &rarr;
@@ -70,15 +71,15 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
         </div>
       </div>
 
-      {/* Card 2: Mean Active Labor */}
+      {/* Card 2: Average Repair Time */}
       <div
         role="button"
         tabIndex={0}
         onClick={() => onSelectReport(2)}
         onKeyDown={(e) => handleKeyDown(e, 2)}
-        aria-label="View Staff Labor & Bench Utilization"
+        aria-label="View Technician Workload & Time"
         className="bg-surface border border-line rounded-2xl p-4 shadow-card hover:border-orange-500/50 transition-all cursor-pointer group flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-orange-500 animate-card-in stagger-2 card-hover-lift"
-        title="Click to view Staff Labor & Transit Disaggregation"
+        title="Click to view Technician Workload & Time"
       >
         <div>
           <div className="flex items-center justify-between mb-3">
@@ -86,16 +87,16 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
               <Clock className="w-4 h-4" />
             </div>
             <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[10px] font-bold border border-sky-200/60">
-              Avg Bench Labor
+              Avg Repair Time
             </span>
           </div>
           <p className="text-xs font-semibold text-ink-subtle uppercase tracking-wider">
-            Mean Active Labor Time
+            Average Hands-On Repair Time
           </p>
           <div className="flex items-baseline gap-2 mt-1">
             <span className="text-2xl font-bold tracking-tight text-ink tabular-nums">
               {kpis?.avg_labor_minutes != null
-                ? `${Math.round(kpis.avg_labor_minutes)} mins`
+                ? formatMinutesHMS(kpis.avg_labor_minutes)
                 : '--'}
             </span>
             <span className="text-xs text-ink-subtle font-medium">
@@ -103,12 +104,12 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
             </span>
           </div>
           <p className="text-[11px] text-ink-subtle mt-1.5 line-clamp-2">
-            Technician bench time per incident, disaggregated from inter-depot courier transit lag.
+            Average time spent actively fixing each issue, separate from travel or waiting time.
           </p>
         </div>
         <div className="mt-3 pt-2.5 border-t border-line/60 flex items-center justify-between">
           <span className="text-[11px] font-semibold text-ink-subtle">
-            Staff Productivity
+            Technician Workload
           </span>
           <span className="text-[11px] font-bold text-orange-600 group-hover:translate-x-0.5 transition-transform">
             View Report &rarr;
@@ -116,15 +117,15 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
         </div>
       </div>
 
-      {/* Card 3: Critical Aging Backlog */}
+      {/* Card 3: Open Over 2 Days */}
       <div
         role="button"
         tabIndex={0}
         onClick={() => onSelectReport(4)}
         onKeyDown={(e) => handleKeyDown(e, 4)}
-        aria-label="View Critical Aging Backlog Exception Report"
+        aria-label="View Open Over 2 Days Report"
         className="bg-surface border border-line rounded-2xl p-4 shadow-card hover:border-orange-500/50 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-orange-500"
-        title="Click to view Critical Aging Backlog Exception Report"
+        title="Click to view Open Over 2 Days Report"
       >
         <div>
           <div className="flex items-center justify-between mb-3">
@@ -132,11 +133,11 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
               <ShieldAlert className="w-4 h-4" />
             </div>
             <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold border border-rose-200/60">
-              SLA Breach &gt;48h
+              Over 48 Hours
             </span>
           </div>
           <p className="text-xs font-semibold text-ink-subtle uppercase tracking-wider">
-            Critical Aging Backlog
+            Open Over 2 Days
           </p>
           <div className="flex items-baseline gap-2 mt-1">
             <span className="text-2xl font-bold tracking-tight text-ink tabular-nums">
@@ -145,16 +146,16 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
                 : '--'}
             </span>
             <span className="text-xs text-rose-600 font-semibold">
-              {kpis?.overdue_backlog ? 'Requires escalation' : 'Clear'}
+              {kpis?.overdue_backlog ? 'Needs follow-up' : 'Clear'}
             </span>
           </div>
           <p className="text-[11px] text-ink-subtle mt-1.5 line-clamp-2">
-            Stalled tickets exceeding 48-hour resolution threshold awaiting parts or supervisor sign-off.
+            Open tickets waiting longer than 2 days for parts, site visit, or follow-up.
           </p>
         </div>
         <div className="mt-3 pt-2.5 border-t border-line/60 flex items-center justify-between">
           <span className="text-[11px] font-semibold text-ink-subtle">
-            Aging Exceptions
+            Overdue Tickets
           </span>
           <span className="text-[11px] font-bold text-orange-600 group-hover:translate-x-0.5 transition-transform">
             View Report &rarr;
@@ -162,15 +163,15 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
         </div>
       </div>
 
-      {/* Card 4: Same-Day Resolution Rate (Distinct from SLA Compliance) */}
+      {/* Card 4: Same-Day Completion Rate */}
       <div
         role="button"
         tabIndex={0}
         onClick={() => onSelectReport(7)}
         onKeyDown={(e) => handleKeyDown(e, 7)}
-        aria-label="View Fleet PMS Compliance Audit"
+        aria-label="View Preventive Checkup Status"
         className="bg-surface border border-line rounded-2xl p-4 shadow-card hover:border-orange-500/50 hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between focus:outline-none focus:ring-2 focus:ring-orange-500"
-        title="Click to view Fleet PMS Compliance Audit"
+        title="Click to view Preventive Checkup Status"
       >
         <div>
           <div className="flex items-center justify-between mb-3">
@@ -178,11 +179,11 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
               <Zap className="w-4 h-4" />
             </div>
             <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200/60">
-              Same-Day Turnaround
+              Same-Day Close
             </span>
           </div>
           <p className="text-xs font-semibold text-ink-subtle uppercase tracking-wider">
-            Same-Day Resolution Rate
+            Same-Day Completion Rate
           </p>
           <div className="flex items-baseline gap-2 mt-1">
             <span className="text-2xl font-bold tracking-tight text-ink tabular-nums">
@@ -191,16 +192,16 @@ export const ExecutiveSummaryKpiCards: React.FC<ExecutiveSummaryKpiCardsProps> =
                 : '--'}
             </span>
             <span className="text-xs text-amber-700 font-semibold">
-              Resolved day-of
+              Finished same day
             </span>
           </div>
           <p className="text-[11px] text-ink-subtle mt-1.5 line-clamp-2">
-            Distinct from 48h SLA compliance; measures rapid same-calendar-day ticket turnaround.
+            Share of tickets resolved on the same calendar day they were reported.
           </p>
         </div>
         <div className="mt-3 pt-2.5 border-t border-line/60 flex items-center justify-between">
           <span className="text-[11px] font-semibold text-zinc-500">
-            PMS Compliance
+            Checkup Status
           </span>
           <span className="text-[11px] font-bold text-orange-600 group-hover:translate-x-0.5 transition-transform">
             View Report &rarr;

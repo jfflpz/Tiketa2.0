@@ -7,7 +7,7 @@ import type { Ticket, SupportMode, TicketStatus } from '../../../types/ticket';
 import type { TeamMember } from '../../../types/team';
 import { DiagnosedTaskSelector } from '../DiagnosedTaskSelector';
 import { TicketChecklistSection } from '../checklist/TicketChecklistSection';
-import { formatStandardTime } from '../../../utils/timeFormat';
+import { formatDurationHMS, formatMinutesHMS, formatStandardTime } from '../../../utils/timeFormat';
 
 export interface JobLogDrawerRecordFormProps {
   ticket: Ticket;
@@ -48,14 +48,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   const [isTogglingPause, setIsTogglingPause] = useState(false);
   const [pauseError, setPauseError] = useState<string | null>(null);
 
-  const formatMinutes = (mins?: number) => {
-    if (mins == null || Number.isNaN(mins)) return '—';
-    const rounded = Math.round(mins);
-    if (rounded < 60) return `${rounded} min`;
-    const hrs = Math.floor(rounded / 60);
-    const rem = rounded % 60;
-    return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
-  };
+  const formatMinutes = (mins?: number) => formatMinutesHMS(mins);
 
   const handleTogglePause = async () => {
     if (isTogglingPause) return;
@@ -102,6 +95,15 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   const [editResolvedRisk, setEditResolvedRisk] = useState<RiskLevel | ''>(
     ticket.riskSource === 'override' && ticket.resolvedRisk ? ticket.resolvedRisk : ''
   );
+  const [editDescription, setEditDescription] = useState(ticket.description || '');
+  const [editMode, setEditMode] = useState<SupportMode>(ticket.mode || 'SITE');
+  const [editAssignedTechId, setEditAssignedTechId] = useState(
+    ticket.assigned_tech_id || ticket.workedById || ''
+  );
+  const [editDateStarted, setEditDateStarted] = useState(ticket.dateStarted || '');
+  const [editTimeStarted, setEditTimeStarted] = useState(ticket.timeStarted || '');
+  const [editDateFinished, setEditDateFinished] = useState(ticket.dateFinished || '');
+  const [editTimeFinished, setEditTimeFinished] = useState(ticket.timeFinished || '');
   const [companyAssets, setCompanyAssets] = useState<AssetOut[]>([]);
   const [isSavingInfo, setIsSavingInfo] = useState(false);
 
@@ -122,6 +124,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   const initialOverrideRisk =
     ticket.riskSource === 'override' && ticket.resolvedRisk ? ticket.resolvedRisk : '';
   const initialDiagnosis = ticket.technicianDiagnosis || ticket.description || '';
+  const initialAssignedTechId = ticket.assigned_tech_id || ticket.workedById || '';
 
   const isInfoDirty =
     isEditingInfo &&
@@ -132,7 +135,14 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
       editRequestor !== initialRequestor ||
       editAssetId !== (ticket.assetId || '') ||
       editServiceCost !== initialServiceCost ||
-      editResolvedRisk !== initialOverrideRisk);
+      editResolvedRisk !== initialOverrideRisk ||
+      editDescription !== (ticket.description || '') ||
+      editMode !== (ticket.mode || 'SITE') ||
+      editAssignedTechId !== initialAssignedTechId ||
+      editDateStarted !== (ticket.dateStarted || '') ||
+      editTimeStarted !== (ticket.timeStarted || '') ||
+      editDateFinished !== (ticket.dateFinished || '') ||
+      editTimeFinished !== (ticket.timeFinished || ''));
 
   const isDiagnosisDirty = isEditingDiagnosis && editDiagnosis !== initialDiagnosis;
 
@@ -157,6 +167,13 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
     setEditResolvedRisk(
       ticket.riskSource === 'override' && ticket.resolvedRisk ? ticket.resolvedRisk : ''
     );
+    setEditDescription(ticket.description || '');
+    setEditMode(ticket.mode || 'SITE');
+    setEditAssignedTechId(ticket.assigned_tech_id || ticket.workedById || '');
+    setEditDateStarted(ticket.dateStarted || '');
+    setEditTimeStarted(ticket.timeStarted || '');
+    setEditDateFinished(ticket.dateFinished || '');
+    setEditTimeFinished(ticket.timeFinished || '');
     setEditDiagnosis(ticket.technicianDiagnosis || ticket.description || '');
     setIsEditingInfo(false);
     setIsEditingDiagnosis(false);
@@ -188,6 +205,10 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
         ticket.riskSource === 'override' && ticket.resolvedRisk ? ticket.resolvedRisk : '';
       const riskChanged =
         currentUser?.role !== 'intern' && editResolvedRisk !== initialOverride;
+      const normalizeTimeVal = (val: string) => {
+        const clean = val.trim();
+        return /^\d{2}:\d{2}$/.test(clean) ? `${clean}:00` : clean;
+      };
       await ticketsApi.updateServiceRecord(ticket.id, {
         company_id: editCompanyId || undefined,
         location_id: editLocationId || undefined,
@@ -196,6 +217,25 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
         requester_name: editRequestor.trim() || 'Unspecified',
         asset_id: editAssetId || null,
         service_cost: editServiceCost.trim() ? Number(editServiceCost) : null,
+        ...(editDescription !== (ticket.description || '')
+          ? { description: editDescription.trim() }
+          : {}),
+        ...(editMode !== (ticket.mode || 'SITE') ? { mode: editMode } : {}),
+        ...(isSupervisorOrAdmin && editAssignedTechId && editAssignedTechId !== initialAssignedTechId
+          ? { assigned_tech_id: editAssignedTechId }
+          : {}),
+        ...(editDateStarted && editDateStarted !== (ticket.dateStarted || '')
+          ? { date_started: editDateStarted }
+          : {}),
+        ...(editTimeStarted && editTimeStarted !== (ticket.timeStarted || '')
+          ? { time_started: normalizeTimeVal(editTimeStarted) }
+          : {}),
+        ...(editDateFinished && editDateFinished !== (ticket.dateFinished || '')
+          ? { date_finished: editDateFinished }
+          : {}),
+        ...(editTimeFinished && editTimeFinished !== (ticket.timeFinished || '')
+          ? { time_finished: normalizeTimeVal(editTimeFinished) }
+          : {}),
         ...(riskChanged
           ? { resolved_risk: editResolvedRisk ? editResolvedRisk : null }
           : {}),
@@ -253,10 +293,10 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
     },
     {
       no: '11',
-      label: 'Duration (Hours)',
+      label: 'Repair Duration',
       value:
         ticket.duration !== undefined
-          ? `${ticket.duration.toFixed(2)} hrs`
+          ? formatDurationHMS(ticket.duration)
           : '— (Computed on Resolution)',
     },
   ];
@@ -324,6 +364,13 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                           setEditAssetId(ticket.assetId || '');
                           setEditServiceCost(initialServiceCost);
                           setEditResolvedRisk(initialOverrideRisk);
+                          setEditDescription(ticket.description || '');
+                          setEditMode(ticket.mode || 'SITE');
+                          setEditAssignedTechId(initialAssignedTechId);
+                          setEditDateStarted(ticket.dateStarted || '');
+                          setEditTimeStarted(ticket.timeStarted || '');
+                          setEditDateFinished(ticket.dateFinished || '');
+                          setEditTimeFinished(ticket.timeFinished || '');
                           setConfirmDiscardTarget(null);
                           setIsEditingInfo(false);
                         }}
@@ -589,6 +636,57 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                 </select>
               )}
             </div>
+
+            {isEditingInfo && (
+              <>
+                <div className="px-3.5 py-2 flex items-center justify-between gap-4 text-xs">
+                  <span className="text-ink-subtle font-medium">Support Mode</span>
+                  <select
+                    aria-label="Edit Support Mode"
+                    value={editMode}
+                    onChange={(e) => setEditMode(e.target.value as SupportMode)}
+                    className="px-2 py-1 bg-surface border border-line rounded-lg text-xs font-semibold text-ink focus:border-orange-500 focus:outline-none"
+                  >
+                    <option value="SITE">SITE (On-Site)</option>
+                    <option value="REM">REM (Remote)</option>
+                  </select>
+                </div>
+
+                {isSupervisorOrAdmin && (
+                  <div className="px-3.5 py-2 flex items-center justify-between gap-4 text-xs">
+                    <span className="text-ink-subtle font-medium">Worked By</span>
+                    <select
+                      aria-label="Edit Worked By"
+                      value={editAssignedTechId}
+                      onChange={(e) => setEditAssignedTechId(e.target.value)}
+                      className="px-2 py-1 bg-surface border border-line rounded-lg text-xs font-semibold text-ink focus:border-orange-500 focus:outline-none"
+                    >
+                      <option value="" disabled>Select Technician...</option>
+                      {itTeamMembers
+                        .filter((m) => m.is_active !== false)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="px-3.5 py-2 flex flex-col gap-1.5 text-xs">
+                  <span className="text-ink-subtle font-medium">Intake Description</span>
+                  <textarea
+                    rows={2}
+                    maxLength={20000}
+                    aria-label="Edit Intake Description"
+                    value={editDescription}
+                    onChange={(e) => setEditDescription(e.target.value)}
+                    placeholder="Optional work or symptom details..."
+                    className="w-full px-2.5 py-1.5 bg-surface border border-line rounded-lg text-xs font-medium text-ink focus:border-orange-500 focus:outline-none"
+                  />
+                </div>
+              </>
+            )}
           </div>
 
         {/* Group 2: Issue & Assignment */}
@@ -887,9 +985,45 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
               <span className="text-ink-subtle font-medium">
                 {f.label}
               </span>
-              <span className="font-mono font-semibold text-ink text-right">
-                {f.value}
-              </span>
+              {isEditingInfo && f.no === '08' ? (
+                <input
+                  type="date"
+                  aria-label="Edit Date Started"
+                  value={editDateStarted}
+                  onChange={(e) => setEditDateStarted(e.target.value)}
+                  className="px-2 py-1 bg-surface border border-line rounded-lg text-xs font-mono font-semibold text-ink focus:border-orange-500 focus:outline-none"
+                />
+              ) : isEditingInfo && f.no === '09' ? (
+                <input
+                  type="time"
+                  step="1"
+                  aria-label="Edit Time Started"
+                  value={editTimeStarted}
+                  onChange={(e) => setEditTimeStarted(e.target.value)}
+                  className="px-2 py-1 bg-surface border border-line rounded-lg text-xs font-mono font-semibold text-ink focus:border-orange-500 focus:outline-none"
+                />
+              ) : isEditingInfo && f.no === '12' ? (
+                <input
+                  type="date"
+                  aria-label="Edit Date Finished"
+                  value={editDateFinished}
+                  onChange={(e) => setEditDateFinished(e.target.value)}
+                  className="px-2 py-1 bg-surface border border-line rounded-lg text-xs font-mono font-semibold text-ink focus:border-orange-500 focus:outline-none"
+                />
+              ) : isEditingInfo && f.no === '10' ? (
+                <input
+                  type="time"
+                  step="1"
+                  aria-label="Edit Time Finished"
+                  value={editTimeFinished}
+                  onChange={(e) => setEditTimeFinished(e.target.value)}
+                  className="px-2 py-1 bg-surface border border-line rounded-lg text-xs font-mono font-semibold text-ink focus:border-orange-500 focus:outline-none"
+                />
+              ) : (
+                <span className="font-mono font-semibold text-ink text-right">
+                  {f.value}
+                </span>
+              )}
             </div>
           ))}
         </div>

@@ -90,12 +90,12 @@ export const HourlyPeakDemandChart: React.FC<HourlyPeakDemandChartProps> = ({ ti
       <div>
         <div className="flex items-center justify-between mb-1">
           <h2 className="text-sm font-bold text-ink">
-            Hourly Support Surge Histogram
+            Busiest Hours of the Day
           </h2>
           <span className="text-[11px] font-mono text-ink-subtle">06:00–17:00 Window</span>
         </div>
         <p className="text-xs text-ink-subtle mb-4">
-          Aggregates Asia/Manila Time Started into 60-minute dispatch bins ({totalEvaluated} ticket{totalEvaluated !== 1 ? 's' : ''} evaluated).
+          Groups tickets by start hour in Manila time ({totalEvaluated} ticket{totalEvaluated !== 1 ? 's' : ''} counted).
         </p>
       </div>
       <div className="h-56 w-full">

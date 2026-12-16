@@ -134,14 +134,31 @@ export function formatManilaReceiptDateTime(
   return `${datePart} • ${timePart}`;
 }
 
-export function formatDurationCompact(hours?: number | null): string {
+export function formatDurationHMS(hours?: number | null): string {
   if (hours == null || Number.isNaN(hours)) return '—';
-  const totalSec = Math.max(0, Math.round(hours * 3600));
-  if (totalSec < 60) return `${totalSec}s`;
-  const mins = Math.floor(totalSec / 60);
+  const sign = hours < 0 ? '-' : '';
+  const totalSec = Math.round(Math.abs(hours) * 3600);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
   const secs = totalSec % 60;
-  if (mins < 60) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
-  const hrs = Math.floor(mins / 60);
-  const remMins = mins % 60;
-  return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+  if (hrs > 0) {
+    if (secs > 0) return `${sign}${hrs}h ${mins}m ${secs}s`;
+    return mins > 0 ? `${sign}${hrs}h ${mins}m` : `${sign}${hrs}h`;
+  }
+  if (mins > 0) return secs > 0 ? `${sign}${mins}m ${secs}s` : `${sign}${mins}m`;
+  return `${sign}${secs}s`;
+}
+
+export function formatMinutesHMS(minutes?: number | null): string {
+  if (minutes == null || Number.isNaN(minutes)) return '—';
+  return formatDurationHMS(minutes / 60);
+}
+
+export function formatDaysHMS(days?: number | null): string {
+  if (days == null || Number.isNaN(days)) return '—';
+  return formatDurationHMS(days * 24);
+}
+
+export function formatDurationCompact(hours?: number | null): string {
+  return formatDurationHMS(hours);
 }

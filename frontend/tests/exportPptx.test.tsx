@@ -241,7 +241,8 @@ describe('PPTX Export Suite — Tiketa Executive Standards', () => {
 
       expect(explanation.text).toContain('**50 requests**');
       expect(explanation.text).toContain('**45 completed**');
-      expect(explanation.text).toContain('**48-hour SLA resolution compliance stands at 92.5%**');
+      expect(explanation.text).toContain('**On-time resolution (within 2 days) stands at 92.5%**');
+      expect(explanation.text).toContain('**2h 24m**');
       expect(explanation.text).not.toContain('software renewal');
     });
 
@@ -635,11 +636,11 @@ describe('PPTX Export Suite — Tiketa Executive Standards', () => {
 
       const expl = generateExplanation(1, multiMonthData, { dateFrom: '2026-08-01', dateTo: '2026-09-30' });
       expect(expl.text).toContain('Across **2 months** (2026-08 to 2026-09)');
-      expect(expl.text).toContain('For the latest month (**2026-09**), **48-hour SLA resolution compliance is 94.0%**');
+      expect(expl.text).toContain('For the latest month (**2026-09**), **on-time resolution (within 2 days) is 94.0%**');
 
       const newestFirstExpl = generateExplanation(1, [...multiMonthData].reverse(), { dateFrom: '2026-08-01', dateTo: '2026-09-30' });
       expect(newestFirstExpl.text).toContain('Across **2 months** (2026-08 to 2026-09)');
-      expect(newestFirstExpl.text).toContain('For the latest month (**2026-09**), **48-hour SLA resolution compliance is 94.0%**');
+      expect(newestFirstExpl.text).toContain('For the latest month (**2026-09**), **on-time resolution (within 2 days) is 94.0%**');
     });
 
     it('produces mode-specific heuristic recommendations and retains negative lag review flags', () => {
@@ -677,10 +678,10 @@ describe('PPTX Export Suite — Tiketa Executive Standards', () => {
       ];
 
       const expl = generateExplanation(5, transitData, { dateFrom: '2026-10-01', dateTo: '2026-10-27' });
-      expect(expl.text).toContain('operational advice, not an SLA target');
+      expect(expl.text).toContain('Travel vs. repair time compares waiting or travel duration');
       expect(expl.text).toContain('review travel scheduling for **1 on-site routes** (ratio >= 24)');
       expect(expl.text).toContain('review queue wait for **1 remote routes** (ratio >= 24)');
-      expect(expl.text).toContain('Note: **1 record(s) flagged for data review** due to negative lag calculation');
+      expect(expl.text).toContain('Note: **1 record(s) need timestamp review** because end time appeared earlier than travel start.');
     });
   });
 });

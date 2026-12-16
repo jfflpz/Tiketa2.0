@@ -27,6 +27,7 @@ import {
   type AssetStatus,
 } from '../../api/client';
 import { useAppStore } from '../../store/useAppStore';
+import { formatDurationHMS } from '../../utils/timeFormat';
 
 const STATUS_BADGE: Record<AssetStatus, string> = {
   active:
@@ -627,11 +628,11 @@ export const AssetRegistryView: React.FC = () => {
                   </div>
                   <div className="p-2.5 rounded-xl bg-canvas border border-line">
                     <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                      <span>Labor Hrs</span>
+                      <span>Repair Time</span>
                       <Clock className="w-3 h-3 text-sky-500" />
                     </div>
                     <div className="mt-1 text-base font-extrabold text-ink tabular-nums">
-                      {history.total_labor_hours ?? '0'} hrs
+                      {formatDurationHMS(Number(history.total_labor_hours ?? 0))}
                     </div>
                     <div className="text-[10px] text-ink-subtle">Recorded time</div>
                   </div>

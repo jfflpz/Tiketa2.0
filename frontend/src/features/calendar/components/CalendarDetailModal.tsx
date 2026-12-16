@@ -21,6 +21,7 @@ import { ticketsApi, type StaffTicketResponse } from '../../../api/client';
 import { StaffAvatar } from '../../../components/common/StaffAvatar';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { getAvailabilityMeta } from '../../../utils/availability';
+import { formatDurationHMS } from '../../../utils/timeFormat';
 import type { BranchScheduleItem, CalendarAssignmentItem } from '../../../types/calendar';
 import type { TicketStatus } from '../../../types/ticket';
 
@@ -390,7 +391,7 @@ export const CalendarDetailModal: React.FC<CalendarDetailModalProps> = ({
                     Logged Work &amp; Precise Timeline (PHT)
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-surface border border-line text-[10px] font-bold text-ink tabular-nums">
-                    {displayDuration != null ? `${Number(displayDuration).toFixed(2)} hrs logged` : 'Timing Log'}
+                    {displayDuration != null ? `${formatDurationHMS(Number(displayDuration))} logged` : 'Timing Log'}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
