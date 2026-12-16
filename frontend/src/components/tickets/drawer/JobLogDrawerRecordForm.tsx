@@ -16,6 +16,7 @@ export interface JobLogDrawerRecordFormProps {
   isSavingNotes?: boolean;
   onSaveJobLog?: () => void;
   onUpdateMode?: (mode: SupportMode) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   isAdmin: boolean;
   itTeamMembers: TeamMember[];
   onAssignTicket: (ticketId: string, techName: string, techId: string) => void;
@@ -27,6 +28,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   itTeamMembers,
   onAssignTicket,
   onUpdateMode,
+  onDirtyChange,
 }) => {
   const currentUser = useAppStore((state) => state.currentUser);
   const isOwner = canEditTicket(currentUser, ticket);
@@ -105,6 +107,36 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   const [isEditingDiagnosis, setIsEditingDiagnosis] = useState(false);
   const [editDiagnosis, setEditDiagnosis] = useState(ticket.technicianDiagnosis || ticket.description || '');
   const [isSavingDiagnosis, setIsSavingDiagnosis] = useState(false);
+  const [confirmSaveTarget, setConfirmSaveTarget] = useState<'info' | 'diagnosis' | null>(null);
+  const [confirmDiscardTarget, setConfirmDiscardTarget] = useState<'info' | 'diagnosis' | null>(null);
+
+  const initialCompanyId =
+    ticket.companyId ||
+    serverDictionaries?.companies.find(
+      (c) => c.code === ticket.companyCode || c.name === ticket.company
+    )?.id ||
+    '';
+  const initialRequestor = ticket.requestor === 'Unspecified' ? '' : ticket.requestor;
+  const initialServiceCost = ticket.serviceCost != null ? String(ticket.serviceCost) : '';
+  const initialOverrideRisk =
+    ticket.riskSource === 'override' && ticket.resolvedRisk ? ticket.resolvedRisk : '';
+  const initialDiagnosis = ticket.technicianDiagnosis || ticket.description || '';
+
+  const isInfoDirty =
+    isEditingInfo &&
+    (editCompanyId !== initialCompanyId ||
+      editLocationId !== (ticket.locationId || '') ||
+      editDepartmentId !== (ticket.departmentId || '') ||
+      editRequestor !== initialRequestor ||
+      editAssetId !== (ticket.assetId || '') ||
+      editServiceCost !== initialServiceCost ||
+      editResolvedRisk !== initialOverrideRisk);
+
+  const isDiagnosisDirty = isEditingDiagnosis && editDiagnosis !== initialDiagnosis;
+
+  React.useEffect(() => {
+    onDirtyChange?.(isInfoDirty || isDiagnosisDirty);
+  }, [isInfoDirty, isDiagnosisDirty, onDirtyChange]);
 
   React.useEffect(() => {
     setEditCompanyId(
@@ -125,6 +157,8 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
     setEditDiagnosis(ticket.technicianDiagnosis || ticket.description || '');
     setIsEditingInfo(false);
     setIsEditingDiagnosis(false);
+    setConfirmSaveTarget(null);
+    setConfirmDiscardTarget(null);
   }, [ticket, serverDictionaries]);
 
   React.useEffect(() => {
@@ -271,37 +305,92 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                   <span>Edit Record</span>
                 </button>
               ) : (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={isSavingInfo}
-                    onClick={() => {
-                      setEditCompanyId(
-                        ticket.companyId ||
-                          serverDictionaries?.companies.find(
-                            (c) => c.code === ticket.companyCode || c.name === ticket.company
-                          )?.id ||
-                          ''
-                      );
-                      setEditLocationId(ticket.locationId || '');
-                      setEditDepartmentId(ticket.departmentId || '');
-                      setEditRequestor(ticket.requestor === 'Unspecified' ? '' : ticket.requestor);
-                      setIsEditingInfo(false);
-                    }}
-                    className="px-2 py-0.5 rounded-lg text-[11px] font-semibold text-zinc-500 hover:text-zinc-700"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isSavingInfo}
-                    onClick={handleSaveInfo}
-                    className="px-2.5 py-0.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-semibold shadow-xs press-fx
-                    inline-flex items-center gap-1"
-                  >
-                    <Check className="w-3 h-3" />
-                    <span>{isSavingInfo ? 'Saving...' : 'Save'}</span>
-                  </button>
+                <div className="flex items-center gap-2 flex-wrap justify-end">
+                  {confirmDiscardTarget === 'info' ? (
+                    <>
+                      <span className="text-[11px] font-semibold text-amber-700">Discard edits?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditCompanyId(initialCompanyId);
+                          setEditLocationId(ticket.locationId || '');
+                          setEditDepartmentId(ticket.departmentId || '');
+                          setEditRequestor(initialRequestor);
+                          setEditAssetId(ticket.assetId || '');
+                          setEditServiceCost(initialServiceCost);
+                          setEditResolvedRisk(initialOverrideRisk);
+                          setConfirmDiscardTarget(null);
+                          setIsEditingInfo(false);
+                        }}
+                        className="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold"
+                      >
+                        Discard
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDiscardTarget(null)}
+                        className="px-2 py-0.5 rounded-lg text-[11px] font-semibold text-zinc-600 hover:text-zinc-800"
+                      >
+                        Keep Editing
+                      </button>
+                    </>
+                  ) : confirmSaveTarget === 'info' ? (
+                    <>
+                      <span className="text-[11px] font-semibold text-orange-700">Save changes?</span>
+                      <button
+                        type="button"
+                        disabled={isSavingInfo}
+                        onClick={() => {
+                          setConfirmSaveTarget(null);
+                          void handleSaveInfo();
+                        }}
+                        className="px-2.5 py-0.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-semibold"
+                      >
+                        {isSavingInfo ? 'Saving...' : 'Confirm Save'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSavingInfo}
+                        onClick={() => setConfirmSaveTarget(null)}
+                        className="px-2 py-0.5 rounded-lg text-[11px] font-semibold text-zinc-600 hover:text-zinc-800"
+                      >
+                        Back
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isSavingInfo}
+                        onClick={() => {
+                          if (isInfoDirty) {
+                            setConfirmDiscardTarget('info');
+                          } else {
+                            setIsEditingInfo(false);
+                          }
+                        }}
+                        className="px-2 py-0.5 rounded-lg text-[11px] font-semibold text-zinc-500 hover:text-zinc-700"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSavingInfo}
+                        onClick={() => {
+                          if (isInfoDirty) {
+                            setConfirmSaveTarget('info');
+                          } else {
+                            setIsEditingInfo(false);
+                          }
+                        }}
+                        className="px-2.5 py-0.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-semibold shadow-xs press-fx
+                        inline-flex items-center gap-1"
+                      >
+                        <Check className="w-3 h-3" />
+                        <span>{isSavingInfo ? 'Saving...' : 'Save'}</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               ))}
             </div>
@@ -605,25 +694,86 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                       leading-relaxed"
                       placeholder="Enter technical diagnosis & resolution..."
                     />
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={isSavingDiagnosis}
-                        onClick={() => setIsEditingDiagnosis(false)}
-                        className="px-2 py-0.5 rounded-lg text-[11px] font-semibold text-zinc-500 hover:text-zinc-700"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isSavingDiagnosis}
-                        onClick={handleSaveDiagnosis}
-                        className="px-2.5 py-0.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-semibold shadow-xs press-fx inline-flex
-                        items-center gap-1"
-                      >
-                        <Check className="w-3 h-3" />
-                        <span>{isSavingDiagnosis ? 'Saving...' : 'Save'}</span>
-                      </button>
+                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                      {confirmDiscardTarget === 'diagnosis' ? (
+                        <>
+                          <span className="text-[11px] font-semibold text-amber-700">Discard edits?</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditDiagnosis(initialDiagnosis);
+                              setConfirmDiscardTarget(null);
+                              setIsEditingDiagnosis(false);
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[11px] font-semibold"
+                          >
+                            Discard
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDiscardTarget(null)}
+                            className="px-2 py-0.5 rounded-lg text-[11px] font-semibold text-zinc-600"
+                          >
+                            Keep Editing
+                          </button>
+                        </>
+                      ) : confirmSaveTarget === 'diagnosis' ? (
+                        <>
+                          <span className="text-[11px] font-semibold text-orange-700">Save changes?</span>
+                          <button
+                            type="button"
+                            disabled={isSavingDiagnosis}
+                            onClick={() => {
+                              setConfirmSaveTarget(null);
+                              void handleSaveDiagnosis();
+                            }}
+                            className="px-2.5 py-0.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-semibold"
+                          >
+                            {isSavingDiagnosis ? 'Saving...' : 'Confirm Save'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSavingDiagnosis}
+                            onClick={() => setConfirmSaveTarget(null)}
+                            className="px-2 py-0.5 rounded-lg text-[11px] font-semibold text-zinc-600"
+                          >
+                            Back
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isSavingDiagnosis}
+                            onClick={() => {
+                              if (isDiagnosisDirty) {
+                                setConfirmDiscardTarget('diagnosis');
+                              } else {
+                                setIsEditingDiagnosis(false);
+                              }
+                            }}
+                            className="px-2 py-0.5 rounded-lg text-[11px] font-semibold text-zinc-500 hover:text-zinc-700"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSavingDiagnosis}
+                            onClick={() => {
+                              if (isDiagnosisDirty) {
+                                setConfirmSaveTarget('diagnosis');
+                              } else {
+                                setIsEditingDiagnosis(false);
+                              }
+                            }}
+                            className="px-2.5 py-0.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-semibold shadow-xs press-fx inline-flex
+                            items-center gap-1"
+                          >
+                            <Check className="w-3 h-3" />
+                            <span>{isSavingDiagnosis ? 'Saving...' : 'Save'}</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 )

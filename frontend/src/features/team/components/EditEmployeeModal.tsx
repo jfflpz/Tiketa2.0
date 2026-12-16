@@ -124,10 +124,6 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
       return;
     }
 
-    const selectedComp = serverDictionaries?.companies.find((c) => c.id === companyId);
-    const selectedLoc = serverDictionaries?.locations.find((l) => l.id === locationId);
-    const selectedDept = serverDictionaries?.departments.find((d) => d.id === deptId);
-
     setIsSubmitting(true);
     try {
       const payload: Partial<AdminEmployeeItem> = {
@@ -135,11 +131,8 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
         full_name: cleanName,
         email: cleanEmail || null,
         company_id: companyId,
-        company_name: selectedComp?.name || employee.company_name,
         location_id: locationId,
-        location_name: selectedLoc?.name || employee.location_name,
         department_id: deptId,
-        department_name: selectedDept?.name || employee.department_name,
         is_active: isActive,
       };
 

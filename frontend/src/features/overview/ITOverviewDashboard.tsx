@@ -63,6 +63,9 @@ export const ITOverviewDashboard: React.FC = () => {
   const fetchKPIsApi = useAppStore((state) => state.fetchKPIsApi);
 
   const [chartGranularity, setChartGranularity] = useState<'monthly' | 'total'>('monthly');
+  const [kpiPreset, setKpiPreset] = useState<'all' | 'today' | 'week' | 'month' | 'custom'>('all');
+  const [kpiDateFrom, setKpiDateFrom] = useState('');
+  const [kpiDateTo, setKpiDateTo] = useState('');
   const [recentQuery, setRecentQuery] = useState('');
   const [recentStatusFilter, setRecentStatusFilter] = useState<'ALL' | 'OPEN' | 'PROG' | 'RESL' | 'CLSD'>('ALL');
   const [incompleteSummary, setIncompleteSummary] = useState<IncompleteSummaryOut | null>(null);
@@ -144,24 +147,58 @@ export const ITOverviewDashboard: React.FC = () => {
     return [...tickets, ...closedHistory.filter((t) => !seen.has(t.id))];
   }, [tickets, closedHistory]);
 
-  // Personal KPI calculations for the logged-in IT Specialist (Strict UUID matching first)
-    const myTickets = useMemo(() => {
-      return mergedTickets.filter(
-        (t) =>
-          (currentUser?.id &&
-            (t.assigned_tech_id === currentUser.id ||
-              t.workedById === currentUser.id ||
-              t.collaborator_ids?.includes(currentUser.id))) ||
-          (techName && t.workedBy === techName)
-      );
-    }, [mergedTickets, currentUser?.id, techName]);
+  const myTickets = useMemo(() => {
+    return mergedTickets.filter(
+      (t) =>
+        (currentUser?.id &&
+          (t.assigned_tech_id === currentUser.id ||
+            t.workedById === currentUser.id ||
+            t.collaborator_ids?.includes(currentUser.id))) ||
+        (techName && t.workedBy === techName)
+    );
+  }, [mergedTickets, currentUser?.id, techName]);
+
+  const kpiDateBounds = useMemo(() => {
+    const manilaNow = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    if (kpiPreset === 'all') return { from: '', to: '' };
+    if (kpiPreset === 'today') return { from: manilaNow, to: manilaNow };
+    if (kpiPreset === 'month') {
+      return { from: `${manilaNow.slice(0, 7)}-01`, to: manilaNow };
+    }
+    if (kpiPreset === 'week') {
+      const [y, m, d] = manilaNow.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+      const dayOfWeek = (dt.getUTCDay() + 6) % 7; // Monday = 0
+      dt.setUTCDate(dt.getUTCDate() - dayOfWeek);
+      const weekStart = dt.toISOString().slice(0, 10);
+      return { from: weekStart, to: manilaNow };
+    }
+    return { from: kpiDateFrom, to: kpiDateTo };
+  }, [kpiPreset, kpiDateFrom, kpiDateTo]);
+
+  const scopedMyTickets = useMemo(() => {
+    const { from, to } = kpiDateBounds;
+    if (!from && !to) return myTickets;
+    return myTickets.filter((t) => {
+      const raw = (t.dateFinished || t.dateStarted || '').slice(0, 10);
+      if (!raw) return false;
+      if (from && raw < from) return false;
+      if (to && raw > to) return false;
+      return true;
+    });
+  }, [myTickets, kpiDateBounds]);
 
   const myActiveRepairs = myTickets.filter((t) => t.status === 'PROG');
-  const myResolvedCount = myTickets.filter((t) => t.status === 'RESL' || t.status === 'CLSD').length;
+  const myResolvedCount = scopedMyTickets.filter((t) => t.status === 'RESL' || t.status === 'CLSD').length;
   const openPoolCount = tickets.filter((t) => t.status === 'OPEN').length;
   const activeProgFleetCount = tickets.filter((t) => t.status === 'PROG').length;
 
-  const resolvedWithDuration = myTickets.filter(
+  const resolvedWithDuration = scopedMyTickets.filter(
     (t) => (t.status === 'RESL' || t.status === 'CLSD') && typeof t.duration === 'number' && t.duration > 0
   );
   const avgDurationHrs =
@@ -175,7 +212,7 @@ export const ITOverviewDashboard: React.FC = () => {
     let remote = 0;
     let onsite = 0;
     let other = 0;
-    myTickets.forEach((t) => {
+    scopedMyTickets.forEach((t) => {
       const m = t.mode?.toLowerCase() || '';
       if (m.includes('rem') || m.includes('remote') || m.includes('anydesk')) {
         remote++;
@@ -185,8 +222,8 @@ export const ITOverviewDashboard: React.FC = () => {
         other++;
       }
     });
-    return { remote, onsite, other, total: myTickets.length };
-  }, [myTickets]);
+    return { remote, onsite, other, total: scopedMyTickets.length };
+  }, [scopedMyTickets]);
 
   // Real monthly output trend for 2026 aggregated from authorized tickets
   const monthlyOutputTrendData = useMemo(() => {
@@ -198,7 +235,7 @@ export const ITOverviewDashboard: React.FC = () => {
     }));
 
     const targetYear = String(new Date().getFullYear());
-    myTickets.forEach((t) => {
+    scopedMyTickets.forEach((t) => {
       if (t.status !== 'RESL' && t.status !== 'CLSD') return;
       const dateStr = t.dateFinished || t.dateStarted || (t as any).created_at || '';
       if (dateStr && !String(dateStr).startsWith(targetYear)) return;
@@ -235,7 +272,7 @@ export const ITOverviewDashboard: React.FC = () => {
     });
 
     return months;
-  }, [myTickets]);
+  }, [scopedMyTickets]);
 
   const totalResolvedInYear = useMemo(
     () => monthlyOutputTrendData.reduce((acc, curr) => acc + curr.resolved, 0),
@@ -280,7 +317,7 @@ export const ITOverviewDashboard: React.FC = () => {
   }, [avgDurationHrs, resolvedWithDuration.length]);
 
   const signOffMetric = useMemo(() => {
-    const closedOrResl = myTickets.filter((t) => t.status === 'RESL' || t.status === 'CLSD');
+    const closedOrResl = scopedMyTickets.filter((t) => t.status === 'RESL' || t.status === 'CLSD');
     if (closedOrResl.length === 0) {
       return {
         rateStr: '0.0%',
@@ -295,7 +332,7 @@ export const ITOverviewDashboard: React.FC = () => {
       label: `${signedOff.length}/${closedOrResl.length} confirmed`,
       hasData: true,
     };
-  }, [myTickets]);
+  }, [scopedMyTickets]);
 
   const totalFleetFromTickets = tickets.length;
   const completedFleetFromTickets = tickets.filter(
@@ -361,6 +398,57 @@ export const ITOverviewDashboard: React.FC = () => {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
         {/* LEFT MAIN CONTENT AREA (8 Columns) */}
         <div className="xl:col-span-8 flex flex-col gap-5">
+          {/* Personal KPI Date Filter Bar */}
+          <div className="bg-white border border-line rounded-2xl px-4 py-2.5 shadow-card flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-ink">
+              <CalendarDays className="w-4 h-4 text-orange-500" />
+              <span>Personal KPI Range</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ['all', 'All Time'],
+                  ['today', 'Today'],
+                  ['week', 'This Week'],
+                  ['month', 'This Month'],
+                  ['custom', 'Custom'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setKpiPreset(key)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                    kpiPreset === key
+                      ? 'bg-orange-500 text-white shadow-xs'
+                      : 'bg-canvas text-ink-subtle hover:text-ink border border-line'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              {kpiPreset === 'custom' && (
+                <div className="flex items-center gap-1.5 ml-1">
+                  <input
+                    type="date"
+                    aria-label="Personal KPI from date"
+                    value={kpiDateFrom}
+                    onChange={(e) => setKpiDateFrom(e.target.value)}
+                    className="px-2 py-1 rounded-lg bg-canvas border border-line text-[11px] text-ink"
+                  />
+                  <span className="text-[11px] text-ink-subtle">to</span>
+                  <input
+                    type="date"
+                    aria-label="Personal KPI to date"
+                    value={kpiDateTo}
+                    onChange={(e) => setKpiDateTo(e.target.value)}
+                    className="px-2 py-1 rounded-lg bg-canvas border border-line text-[11px] text-ink"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* ROW 1: 3 Hero KPI Cards (1 Orange Gradient Focal Card + 2 Crisp Surface Cards) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {/* KPI 1: Hero Orange Gradient Focal Card */}
@@ -369,7 +457,7 @@ export const ITOverviewDashboard: React.FC = () => {
               <div className="relative z-10 flex items-start justify-between gap-2">
                 <div>
                   <p className="text-xs font-semibold text-orange-100">
-                    Resolved Output ({currentMonthName})
+                    Resolved Output ({kpiPreset === 'all' ? currentMonthName : kpiPreset === 'today' ? 'Today' : kpiPreset === 'week' ? 'This Week' : kpiPreset === 'month' ? 'This Month' : 'Custom'})
                   </p>
                   <h3 className="text-2xl sm:text-3xl font-extrabold mt-1 tabular-nums tracking-tight">
                     {myResolvedCount} Tickets

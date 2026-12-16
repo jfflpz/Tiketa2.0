@@ -27,7 +27,7 @@ const STEPPER_STAGES: {
   label: string;
   sublabel: string;
 }[] = [
-  { status: 'OPEN', step: 1, label: '1. Registered', sublabel: 'Queued in IT triage' },
+  { status: 'OPEN', step: 1, label: '1. Registered', sublabel: 'Waiting in IT queue' },
   { status: 'PROG', step: 2, label: '2. In Progress', sublabel: 'Technician assigned' },
   { status: 'RESL', step: 3, label: '3. Resolved', sublabel: 'Pending verification' },
   { status: 'CLSD', step: 4, label: '4. Closed', sublabel: 'Verified & archived' },
@@ -230,7 +230,7 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
                   Assigned Technician
                 </span>
                 <span className="text-ink font-medium">
-                  {activeTicket.workedBy || 'Awaiting Triage Claim'}
+                  {activeTicket.workedBy || 'Waiting for IT Staff'}
                 </span>
               </div>
             </div>

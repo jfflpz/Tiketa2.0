@@ -1,5 +1,5 @@
 import React from 'react';
-import { Building2, Plus, Trash2, Pencil, RotateCcw } from 'lucide-react';
+import { Building2, Plus, Trash2, Pencil, RotateCcw, Search, X } from 'lucide-react';
 import type { EmployeeProfile } from '../../../types';
 
 export interface VerifiedEmployeeTableProps {
@@ -32,6 +32,8 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
   onOpenAddModal,
   onEditEmployee,
   onDeleteEmployee,
+  employeeSearch = '',
+  onSearchChange,
   companyFilter = 'ALL',
   onCompanyFilterChange,
   departmentFilter = 'ALL',
@@ -64,6 +66,29 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
 
         {/* Filters in Card Header */}
         <div className="flex flex-wrap items-center gap-2">
+          {onSearchChange && (
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                aria-label="Search employees by name or ID"
+                value={employeeSearch}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search name or ID..."
+                className="pl-8 pr-7 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink placeholder:text-zinc-400 focus:outline-none focus:border-orange-400 w-44 sm:w-52"
+              />
+              {employeeSearch && (
+                <button
+                  type="button"
+                  aria-label="Clear employee search"
+                  onClick={() => onSearchChange('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-ink"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
           {onCompanyFilterChange && (
             <select
               value={companyFilter}
