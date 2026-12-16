@@ -401,6 +401,20 @@ async def _resolve_default_past_scope(db, body, actor: User):
                     raise HTTPException(422, "No active department configured")
                 dept_id = any_dept.id
 
+    await db.execute(
+        insert(LocationDepartment)
+        .values(location_id=loc_id, department_id=dept_id, is_active=True)
+        .on_conflict_do_nothing()
+    ) if (
+        await db.scalar(
+            select(Department.id).where(
+                Department.id == dept_id,
+                func.upper(Department.code).in_(["NA", "N/A"]),
+                Department.is_active.is_(True),
+            )
+        )
+    ) else None
+
     await validate_scope(db, loc_id, dept_id, comp.id)
     return comp.id, loc_id, dept_id
 
@@ -410,28 +424,65 @@ async def create_past_job_log(db, body, actor: User) -> Ticket:
     if actor.role not in ("intern", "it", "supervisor", "admin"):
         raise HTTPException(403, "Not authorized to record past job logs")
 
-    has_requester_ref = bool(
-        getattr(body, "requester_id", None) or getattr(body, "employee_id", None)
-    )
+    today_local = local(now()).date()
+    if body.date_started and body.date_started > today_local:
+        raise HTTPException(422, "Past job start date cannot be in the future")
+    if body.date_finished and body.date_finished > today_local:
+        raise HTTPException(422, "Past job finish date cannot be in the future")
+
+    raw_emp_id = (getattr(body, "employee_id", None) or "").strip() or None
+    custom_name = (getattr(body, "requester_name", None) or "").strip() or None
+    has_requester_id = bool(getattr(body, "requester_id", None))
+
     target_employee: Employee | None = None
     target_requester: Requester | None = None
-    if has_requester_ref:
+    if has_requester_id:
         target_employee, target_requester = await _resolve_staff_requester(db, body)
         eff_company_id = target_requester.company_id
         eff_location_id, eff_department_id = await _resolve_ticket_scope(
             db, body, target_requester
         )
-        req_display_name = target_requester.full_name
+        req_display_name = custom_name or target_requester.full_name
         contact_email = (
             target_employee.email if target_employee else target_requester.email
         )
+    elif raw_emp_id:
+        matched_emp = await db.scalar(
+            select(Employee).where(
+                Employee.employee_id == raw_emp_id,
+                Employee.is_active.is_(True),
+            )
+        )
+        if matched_emp:
+            await validate_scope(
+                db,
+                matched_emp.location_id,
+                matched_emp.department_id,
+                matched_emp.company_id,
+            )
+            target_employee = matched_emp
+            target_requester = await ensure_employee_requester(db, matched_emp)
+            eff_company_id = target_requester.company_id
+            eff_location_id, eff_department_id = await _resolve_ticket_scope(
+                db, body, target_requester
+            )
+            req_display_name = custom_name or target_requester.full_name
+            contact_email = target_employee.email
+        else:
+            (
+                eff_company_id,
+                eff_location_id,
+                eff_department_id,
+            ) = await _resolve_default_past_scope(db, body, actor)
+            req_display_name = custom_name or f"Employee #{raw_emp_id}"
+            contact_email = None
     else:
         (
             eff_company_id,
             eff_location_id,
             eff_department_id,
         ) = await _resolve_default_past_scope(db, body, actor)
-        req_display_name = "Unspecified"
+        req_display_name = custom_name or "Unspecified"
         contact_email = None
 
     tech_id = body.assigned_tech_id or actor.id
@@ -446,7 +497,7 @@ async def create_past_job_log(db, body, actor: User) -> Ticket:
         raise HTTPException(422, "Assigned technician not found or inactive")
 
     tz = ZoneInfo(settings.BUSINESS_TIMEZONE)
-    eff_date_start = body.date_started or local(now()).date()
+    eff_date_start = body.date_started or today_local
     eff_time_start = body.time_started or time(9, 0, 0)
     eff_date_finish = body.date_finished or eff_date_start
     eff_time_finish = body.time_finished or eff_time_start

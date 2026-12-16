@@ -70,7 +70,7 @@ async def test_delegation_supports_recorded_nonemployee_by_external_ref(
     assert list_res.status_code == 200
     assert any(row["delegate_external_ref"] == "NE-8801" for row in list_res.json())
 
-    # Visible in My Tickets for non-employee delegate
+    # Delegated ticket is excluded from My Tickets (strictly own tickets under name), while verify-access succeeds
     session_id = "ne-del-sess-1"
     ne_token = issue_match_token("NE-8801", session_id=session_id)
     my_res = await client.get(
@@ -81,7 +81,7 @@ async def test_delegation_supports_recorded_nonemployee_by_external_ref(
         },
     )
     assert my_res.status_code == 200
-    assert any(t["id"] == ticket_id for t in my_res.json())
+    assert all(t["id"] != ticket_id for t in my_res.json())
 
     # Resolve ticket then confirm closure as non-employee delegate
     assert (

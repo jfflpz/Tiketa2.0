@@ -252,10 +252,9 @@ class QuickIntakeInput(TicketInput):
 
 
 class PastJobLogInput(Input):
-    employee_id: str | None = Field(
-        default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
-    )
+    employee_id: str | None = Field(default=None, max_length=50)
     requester_id: UUID | None = None
+    requester_name: str | None = Field(default=None, max_length=150)
     location_id: UUID | None = None
     department_id: UUID | None = None
     site_location: str | None = Field(default=None, max_length=150)
@@ -1373,3 +1372,38 @@ class ClassificationRiskReportResponse(BaseModel):
     overridden_tickets: int
     risk_totals: dict[str, int]
     categories: list[ClassificationCategoryRow]
+
+
+class EmployeeProfileRequestCreate(Input):
+    employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
+    full_name: str = Field(min_length=2, max_length=150)
+    email: EmailStr | None = Field(default=None, max_length=150)
+    company_id: UUID
+    location_id: UUID
+    department_id: UUID
+
+
+class EmployeeProfileRequestRejectInput(Input):
+    rejection_reason: str = Field(min_length=3, max_length=500)
+
+
+class EmployeeProfileRequestOut(BaseModel):
+    id: UUID
+    employee_id: str
+    full_name: str
+    email: str | None = None
+    company_id: UUID
+    company_name: str = ""
+    location_id: UUID
+    location_name: str = ""
+    department_id: UUID
+    department_name: str = ""
+    status: Literal["pending", "approved", "rejected"]
+    rejection_reason: str | None = None
+    requested_by_id: UUID
+    requester_name: str | None = None
+    reviewed_by_id: UUID | None = None
+    reviewer_name: str | None = None
+    reviewed_at: datetime | None = None
+    approved_employee_id: UUID | None = None
+    created_at: datetime

@@ -122,28 +122,6 @@ router = APIRouter(prefix="/tickets", tags=["Tickets"])
 queue_adapter = TypeAdapter(list[TicketOut])
 
 
-def _delegated_ticket_subquery(
-    current_time: datetime,
-    *,
-    employee_id: UUID | None = None,
-    requester_id: UUID | None = None,
-):
-    target_cond = (
-        TicketDelegation.delegate_employee_id == employee_id
-        if employee_id is not None
-        else TicketDelegation.delegate_requester_id == requester_id
-    )
-    return select(TicketDelegation.ticket_id).where(
-        target_cond,
-        TicketDelegation.can_track.is_(True),
-        TicketDelegation.revoked_at.is_(None),
-        or_(
-            TicketDelegation.expires_at.is_(None),
-            TicketDelegation.expires_at > current_time,
-        ),
-    )
-
-
 async def get_requester_identity(
     request: Request,
     db: DB,
@@ -356,15 +334,7 @@ async def my_tickets(request: Request, db: DB):
         linked_req = await db.scalar(
             select(Requester).where(Requester.employee_record_id == emp.id)
         )
-        current_time = now()
-        delegated_ticket_ids = _delegated_ticket_subquery(
-            current_time, employee_id=emp.id
-        )
-        owner_filters = [
-            Ticket.employee_id == emp.id,
-            Ticket.reporter_employee_id == emp.id,
-            Ticket.id.in_(delegated_ticket_ids),
-        ]
+        owner_filters = [Ticket.employee_id == emp.id]
         if linked_req:
             owner_filters.append(Ticket.requester_id == linked_req.id)
         where_clause = or_(*owner_filters)
@@ -379,14 +349,7 @@ async def my_tickets(request: Request, db: DB):
         )
         if not nonemp_req:
             return []
-        current_time = now()
-        delegated_ticket_ids = _delegated_ticket_subquery(
-            current_time, requester_id=nonemp_req.id
-        )
-        where_clause = or_(
-            Ticket.requester_id == nonemp_req.id,
-            Ticket.id.in_(delegated_ticket_ids),
-        )
+        where_clause = Ticket.requester_id == nonemp_req.id
 
     ticket_rows = (
         await db.scalars(
