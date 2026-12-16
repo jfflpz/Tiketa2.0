@@ -118,14 +118,14 @@ describe('EP3 F-R3: Directory Missing Email, Non-Employees & Promotion', () => {
     render(<AddEmployeeModal isOpen onClose={onClose} onSubmit={onSubmit} />);
 
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. 1042/i), { target: { value: '7701' } });
-    fireEvent.change(screen.getByPlaceholderText(/Elena R\. Bautista/i), { target: { value: 'Crew Member' } });
+    fireEvent.change(screen.getByPlaceholderText(/Bautista, Elena R\./i), { target: { value: 'Crew Member' } });
     fireEvent.submit(screen.getByRole('button', { name: /Save Profile/i }).closest('form')!);
 
     await waitFor(() => {
         expect(onSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
             employee_id: '7701',
-            full_name: 'Crew Member',
+            full_name: 'Member, Crew',
             email: null,
         })
         );
@@ -186,7 +186,7 @@ describe('EP3 F-R3: Directory Missing Email, Non-Employees & Promotion', () => {
         'req-ne-1',
         expect.objectContaining({
             employee_id: '002048',
-            full_name: 'Part Time Helper',
+            full_name: 'Helper, Part Time',
         })
         );
     });

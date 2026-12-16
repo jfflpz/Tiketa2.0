@@ -7,6 +7,7 @@ import type { Ticket, SupportMode, TicketStatus } from '../../../types/ticket';
 import type { TeamMember } from '../../../types/team';
 import { DiagnosedTaskSelector } from '../DiagnosedTaskSelector';
 import { TicketChecklistSection } from '../checklist/TicketChecklistSection';
+import { formatPersonNameLastFirst } from '../../../utils/nameFormat';
 import { formatDurationHMS, formatMinutesHMS, formatStandardTime } from '../../../utils/timeFormat';
 
 export interface JobLogDrawerRecordFormProps {
@@ -214,7 +215,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
         location_id: editLocationId || undefined,
         department_id: editDepartmentId || undefined,
         site_location: editSiteLocation.trim() || null,
-        requester_name: editRequestor.trim() || 'Unspecified',
+        requester_name: formatPersonNameLastFirst(editRequestor) || 'Unspecified',
         asset_id: editAssetId || null,
         service_cost: editServiceCost.trim() ? Number(editServiceCost) : null,
         ...(editDescription !== (ticket.description || '')
@@ -551,9 +552,10 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
               ) : (
                 <input
                   type="text"
-                  placeholder="Employee Name"
+                  placeholder="Bautista, Elena R."
                   value={editRequestor}
                   onChange={(e) => setEditRequestor(e.target.value)}
+                  onBlur={() => setEditRequestor((prev) => formatPersonNameLastFirst(prev))}
                   className="px-2.5 py-1 bg-surface border border-line rounded-lg text-xs font-semibold text-ink focus:border-orange-500
                   focus:outline-none w-48 text-right"
                 />

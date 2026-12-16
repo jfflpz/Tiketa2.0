@@ -5,6 +5,7 @@ import { CheckCircle2, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { TASK_CATEGORIES } from '../../constants/domain';
 import type { TaskCategoryCode } from '../../types/ticket';
+import { formatPersonNameLastFirst } from '../../utils/nameFormat';
 import { useQuickIntake } from './useQuickIntake';
 
 const fieldClass = 'w-full px-3 py-2 bg-canvas border border-line rounded-xl text-sm text-ink';
@@ -152,9 +153,10 @@ export const QuickIntakeModal = () => {
                     <div className="space-y-2.5 pt-1">
                       <input
                         type="text"
-                        placeholder="Full name (e.g. Alex Reyes)"
+                        placeholder="Full name (e.g. Reyes, Alex)"
                         value={form.newNonEmpName}
                         onChange={(e) => form.setNewNonEmpName(e.target.value)}
+                        onBlur={() => form.setNewNonEmpName((prev) => formatPersonNameLastFirst(prev))}
                         className={fieldClass}
                       />
                       <div className="grid grid-cols-2 gap-2">

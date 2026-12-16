@@ -7,6 +7,7 @@ import {
   type RequesterItem,
 } from '../../api/client';
 import { useAppStore } from '../../store/useAppStore';
+import { formatPersonNameLastFirst } from '../../utils/nameFormat';
 import type { SupportMode, TaskCategoryCode, Ticket } from '../../types/ticket';
 
 export const useQuickIntake = () => {
@@ -262,7 +263,7 @@ export const useQuickIntake = () => {
     setError('');
     try {
       const created = await directoryApi.registerNonEmployeeRequester({
-        full_name: newNonEmpName.trim(),
+        full_name: formatPersonNameLastFirst(newNonEmpName),
         email: newNonEmpEmail.trim() || null,
         external_ref: newNonEmpRef.trim() || null,
         company_id: newNonEmpCompanyId,
