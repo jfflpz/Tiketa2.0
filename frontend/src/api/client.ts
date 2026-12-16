@@ -4,7 +4,7 @@ export type { StaffRole };
 import { readableError } from '../utils/errorMessages';
 import type { SupportMode, TicketStatus } from '../types/ticket';
 import { getOrCreateKioskSessionId } from '../utils/session';
-import { AccountRequest, AvailabilityStatus, StaffAvailabilityItem } from '../types/team';
+import { AccountRequest, AvailabilityStatus, EmployeeProfileRequest, StaffAvailabilityItem } from '../types/team';
 import type {
     BranchScheduleCreateInput,
     BranchScheduleItem,
@@ -327,6 +327,7 @@ export interface RequesterItem {
 export interface PastJobLogInput {
     employee_id?: string | null;
     requester_id?: string | null;
+    requester_name?: string | null;
     location_id?: string | null;
     department_id?: string | null;
     site_location?: string | null;
@@ -608,6 +609,15 @@ export const directoryApi = {
     },
     completeEmail: async (payload: CompleteEmailInput): Promise<IncompleteEmailRecordOut> => {
     const res = await apiClient.patch<IncompleteEmailRecordOut>('/directory/complete-email', payload);
+    return res.data;
+    },
+    getStaffEmployees: async (params?: {
+    offset?: number;
+    limit?: number;
+    missing_email?: boolean;
+    q?: string;
+    }): Promise<EmployeeLookupResult[]> => {
+    const res = await apiClient.get<EmployeeLookupResult[]>('/employees', { params });
     return res.data;
     },
 };
@@ -1752,6 +1762,29 @@ export const accountRequestsApi = {
     },
     reject: async (id: string, reason: string): Promise<AccountRequest> => {
     const res = await apiClient.post<AccountRequest>(`/account-requests/${id}/reject`, {
+        rejection_reason: reason,
+    });
+    return res.data;
+    },
+};
+
+export const employeeRequestsApi = {
+    list: async (status?: 'pending' | 'approved' | 'rejected'): Promise<EmployeeProfileRequest[]> => {
+    const res = await apiClient.get<EmployeeProfileRequest[]>('/employee-requests', {
+        params: status ? { status } : undefined,
+    });
+    return res.data;
+    },
+    create: async (payload: EmployeeCreateInput): Promise<EmployeeProfileRequest> => {
+    const res = await apiClient.post<EmployeeProfileRequest>('/employee-requests', payload);
+    return res.data;
+    },
+    approve: async (id: string): Promise<EmployeeProfileRequest> => {
+    const res = await apiClient.post<EmployeeProfileRequest>(`/employee-requests/${id}/approve`);
+    return res.data;
+    },
+    reject: async (id: string, reason: string): Promise<EmployeeProfileRequest> => {
+    const res = await apiClient.post<EmployeeProfileRequest>(`/employee-requests/${id}/reject`, {
         rejection_reason: reason,
     });
     return res.data;

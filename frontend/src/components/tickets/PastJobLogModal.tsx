@@ -10,6 +10,7 @@ import {
 } from '../../api/client';
 import { TASK_CATEGORIES } from '../../constants/domain';
 import { useAppStore } from '../../store/useAppStore';
+import { getManilaDateIso } from '../../utils/manilaDate';
 import { formatDurationCompact } from '../../utils/timeFormat';
 import type { SupportMode } from '../../types/ticket';
 
@@ -64,7 +65,8 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
   const [requesterType, setRequesterType] = useState<'employee' | 'nonemployee'>('employee');
   const [employeeId, setEmployeeId] = useState('');
   const [employee, setEmployee] = useState<EmployeeLookupResult | null>(null);
-  const [lookupStatus, setLookupStatus] = useState('Enter Employee ID (e.g. 1042)');
+  const [requesterName, setRequesterName] = useState('');
+  const [lookupStatus, setLookupStatus] = useState('Optional: enter Employee ID (e.g. 1042) or leave blank');
   const [isLookingUp, setIsLookingUp] = useState(false);
 
   const [nonEmployees, setNonEmployees] = useState<RequesterItem[]>([]);
@@ -93,6 +95,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
     setRequesterType('employee');
     setEmployeeId('');
     setEmployee(null);
+    setRequesterName('');
     setLookupStatus('Optional: enter Employee ID (e.g. 1042) or leave blank');
     setSelectedNonEmpId('');
     setLocationId('');
@@ -131,11 +134,12 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
     const clean = employeeId.trim();
     setEmployee(null);
     if (!clean) {
-      setLookupStatus('Enter Employee ID (e.g. 1042)');
+      setLookupStatus('Optional: enter Employee ID (e.g. 1042) or leave blank');
       return;
     }
     if (!/^[0-9]{1,50}$/.test(clean)) {
-      setLookupStatus('Use 1–50 numeric digits only.');
+      setIsLookingUp(false);
+      setLookupStatus('No directory match — you can still save with an optional Name below.');
       return;
     }
     let cancelled = false;
@@ -150,10 +154,11 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
           return;
         }
         setEmployee(res);
+        setRequesterName((prev) => (prev.trim() ? prev : res.full_name));
         setLookupStatus(`${res.full_name} • ${res.location_name} • ${res.department_name}`);
       } catch (err: unknown) {
         if (cancelled) return;
-        setLookupStatus(extractApiErrorMessage(err, 'Employee not found in directory.'));
+        setLookupStatus(extractApiErrorMessage(err, 'No directory match — you can still save with an optional Name below.'));
       } finally {
         if (!cancelled) setIsLookingUp(false);
       }
@@ -171,6 +176,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
       ? dictionaries.tasks
       : TASK_CATEGORIES.map((t) => ({ id: t.code, code: t.code, name: t.name }));
 
+  const todayManila = getManilaDateIso(0);
   const durationHours = computePastDurationHours(
     dateStarted,
     timeStarted,
@@ -192,22 +198,33 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (requesterType === 'employee' && employeeId.trim() && !employee) {
-      setError('Clear the Employee ID field or wait for the employee lookup to match.');
-      return;
-    }
     if (hasInvalidFinish) {
       setError('Finished date and time must not be before started date and time.');
       return;
     }
+    if ((dateStarted && dateStarted > todayManila) || (dateFinished && dateFinished > todayManila)) {
+      setError('Past job start and finish dates cannot be in the future.');
+      return;
+    }
+
+    const cleanEmpId = employee?.employee_id || employeeId.trim();
+    const cleanCustomName = requesterName.trim();
+    const scopeUnlinked =
+      (requesterType === 'employee' && !employee) ||
+      (requesterType === 'nonemployee' && !selectedNonEmpId);
 
     setIsSubmitting(true);
     try {
       const created = await ticketsApi.createPastJobLog({
-        ...(requesterType === 'employee' && employee ? { employee_id: employee.employee_id } : {}),
+        ...(requesterType === 'employee' && cleanEmpId ? { employee_id: cleanEmpId } : {}),
         ...(requesterType === 'nonemployee' && selectedNonEmpId ? { requester_id: selectedNonEmpId } : {}),
-        ...(locationId ? { location_id: locationId } : {}),
-        ...(departmentId ? { department_id: departmentId } : {}),
+        ...(cleanCustomName ? { requester_name: cleanCustomName } : {}),
+        ...((scopeUnlinked || requesterType === 'nonemployee') && locationId
+          ? { location_id: locationId }
+          : {}),
+        ...((scopeUnlinked || requesterType === 'nonemployee') && departmentId
+          ? { department_id: departmentId }
+          : {}),
         ...(siteLocation.trim() ? { site_location: siteLocation.trim() } : {}),
         ...(taskCode ? { task_code: taskCode } : {}),
         ...(mode ? { mode } : {}),
@@ -274,7 +291,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
           </button>
         </header>
 
-        <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <form onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
               Temporary backlog entry: all fields are optional so you can save quickly and edit any missing details later in Job Logs without sending emails.
@@ -313,20 +330,72 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
             </div>
 
             {requesterType === 'employee' ? (
-              <div>
+              <div className="space-y-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-ink">
+                    Employee ID (optional)
+                    <input
+                      type="text"
+                      value={employeeId}
+                      onChange={(e) => setEmployeeId(e.target.value)}
+                      placeholder="e.g. 1042"
+                      className={fieldClass + ' mt-1'}
+                    />
+                  </label>
+                  <p className={`text-[11px] mt-1 ${employee ? 'text-emerald-700 font-medium' : 'text-ink-subtle'}`}>
+                    {isLookingUp ? 'Looking up employee...' : lookupStatus}
+                  </p>
+                </div>
+
                 <label className="block text-xs font-semibold text-ink">
-                  Employee ID
+                  Employee / Requester Name (optional)
                   <input
                     type="text"
-                    value={employeeId}
-                    onChange={(e) => setEmployeeId(e.target.value)}
-                    placeholder="e.g. 1042"
+                    maxLength={150}
+                    aria-label="Past Job Requester Name"
+                    value={requesterName}
+                    onChange={(e) => setRequesterName(e.target.value)}
+                    placeholder="Enter name if ID is not linked or left blank"
                     className={fieldClass + ' mt-1'}
                   />
                 </label>
-                <p className={`text-[11px] mt-1 ${employee ? 'text-emerald-700 font-medium' : 'text-ink-subtle'}`}>
-                  {isLookingUp ? 'Looking up employee...' : lookupStatus}
-                </p>
+
+                {!employee && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="text-[11px] font-semibold text-ink">
+                      Terminal Hub (optional)
+                      <select
+                        aria-label="Past Job Terminal Hub"
+                        value={locationId}
+                        onChange={(e) => setLocationId(e.target.value)}
+                        className={fieldClass + ' mt-1'}
+                      >
+                        <option value="">Default / N/A</option>
+                        {(dictionaries?.locations ?? []).map((loc) => (
+                          <option key={loc.id} value={loc.id}>
+                            {loc.name} ({loc.code})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[11px] font-semibold text-ink">
+                      Department (optional)
+                      <select
+                        aria-label="Past Job Department"
+                        value={departmentId}
+                        onChange={(e) => setDepartmentId(e.target.value)}
+                        className={fieldClass + ' mt-1'}
+                      >
+                        <option value="">Default / N/A</option>
+                        {(dictionaries?.departments ?? []).map((dept) => (
+                          <option key={dept.id} value={dept.id}>
+                            {dept.name} ({dept.code})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -338,7 +407,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                     onChange={(e) => handleSelectNonEmp(e.target.value)}
                     className={fieldClass + ' mt-1'}
                   >
-                    <option value="">Select non-employee...</option>
+                    <option value="">Select non-employee or leave blank...</option>
                     {nonEmployees.map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.full_name}{r.external_ref ? ` (${r.external_ref})` : ''}
@@ -346,6 +415,21 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                     ))}
                   </select>
                 </label>
+
+                {!selectedNonEmpId && (
+                  <label className="block text-xs font-semibold text-ink">
+                    Requester Name (optional)
+                    <input
+                      type="text"
+                      maxLength={150}
+                      aria-label="Past Job Requester Name"
+                      value={requesterName}
+                      onChange={(e) => setRequesterName(e.target.value)}
+                      placeholder="Enter visitor / vendor name if not in list"
+                      className={fieldClass + ' mt-1'}
+                    />
+                  </label>
+                )}
 
                 <div className="grid grid-cols-2 gap-2">
                   <label className="text-[11px] font-semibold text-ink">
@@ -457,6 +541,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                 Date Started (optional)
                 <input
                   type="date"
+                  max={todayManila}
                   aria-label="Past Job Date Started"
                   value={dateStarted}
                   onChange={(e) => setDateStarted(e.target.value)}
@@ -478,6 +563,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                 Date Finished (optional)
                 <input
                   type="date"
+                  max={todayManila}
                   aria-label="Past Job Date Finished"
                   value={dateFinished}
                   onChange={(e) => setDateFinished(e.target.value)}

@@ -321,13 +321,8 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
         if (currentSeq !== verificationSequence) return false;
         if (Array.isArray(res)) {
           const mapped = res.map((item) => mapStaffTicket(item, get().serverDictionaries));
-          const serverCodes = new Set(mapped.map((t) => t.ticketCode.toUpperCase()));
-          const localOnly = get().employeeTickets.filter(
-            (t) => !serverCodes.has(t.ticketCode.toUpperCase())
-          );
-          const combined = [...mapped, ...localOnly];
-          set({ employeeTickets: combined });
-          persistEmployeeTickets(combined);
+          set({ employeeTickets: mapped });
+          persistEmployeeTickets(mapped);
           return true;
         }
         return false;

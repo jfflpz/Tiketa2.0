@@ -25,6 +25,8 @@ export interface VerifiedEmployeeTableProps {
   locationsList?: string[];
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
+  canEdit?: boolean;
+  addButtonLabel?: string;
 }
 
 export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
@@ -50,6 +52,8 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
   locationsList = [],
   hasActiveFilters = false,
   onResetFilters,
+  canEdit = true,
+  addButtonLabel = 'Add Employee',
 }) => {
   return (
     <div className="bg-white border border-[#ECEEF2] rounded-3xl p-5 shadow-card space-y-4">
@@ -180,7 +184,7 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             className="py-1.5 px-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors press-fx"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Employee</span>
+            <span>{addButtonLabel}</span>
           </button>
         </div>
       </div>
@@ -196,13 +200,13 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
               <th className="py-2.5 px-3">Assigned Location</th>
               <th className="py-2.5 px-3">Department</th>
               <th className="py-2.5 px-3">Status</th>
-              <th className="py-2.5 px-3 text-right">Actions</th>
+              {canEdit && <th className="py-2.5 px-3 text-right">Actions</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-[#ECEEF2]">
             {employees.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-zinc-400 space-y-1">
+                <td colSpan={canEdit ? 8 : 7} className="py-8 text-center text-zinc-400 space-y-1">
                   <p className="text-xs font-semibold">No employee profiles match the selected filters.</p>
                   {hasActiveFilters && onResetFilters && (
                     <button
@@ -222,11 +226,11 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
                 return (
                   <tr
                     key={emp.id || emp.employee_id}
-                    onClick={() => onEditEmployee(emp)}
-                    className={`hover:bg-orange-50/60 cursor-pointer transition-colors ${
+                    onClick={canEdit ? () => onEditEmployee(emp) : undefined}
+                    className={`transition-colors ${canEdit ? 'hover:bg-orange-50/60 cursor-pointer' : 'hover:bg-zinc-50/50'} ${
                       isDeactivated ? 'opacity-60 bg-zinc-50/40' : ''
                     }`}
-                    title="Click row to view details and edit employee"
+                    title={canEdit ? 'Click row to view details and edit employee' : undefined}
                   >
                     <td className="py-3 px-3">
                       <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-zinc-900 text-white">
@@ -264,34 +268,36 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
                         {isDeactivated ? 'Inactive' : 'Active'}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onEditEmployee(emp);
-                          }}
-                          className="p-1 rounded-lg text-zinc-400 hover:text-orange-600 hover:bg-orange-50 transition-colors"
-                          title="Edit Employee"
-                          aria-label="Edit Employee"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteEmployee(emp.employee_id, emp.full_name);
-                          }}
-                          className="p-1 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                          title="Delete Employee"
-                          aria-label="Delete Employee"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
+                    {canEdit && (
+                      <td className="py-3 px-3 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditEmployee(emp);
+                            }}
+                            className="p-1 rounded-lg text-zinc-400 hover:text-orange-600 hover:bg-orange-50 transition-colors"
+                            title="Edit Employee"
+                            aria-label="Edit Employee"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteEmployee(emp.employee_id, emp.full_name);
+                            }}
+                            className="p-1 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            title="Delete Employee"
+                            aria-label="Delete Employee"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })

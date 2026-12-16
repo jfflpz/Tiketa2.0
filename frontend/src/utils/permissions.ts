@@ -39,8 +39,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, string[]> = {
 };
 
 export const ROLE_ALLOWED_VIEWS: Record<StaffRole, ActiveView[]> = {
-  intern: ['overview', 'workbench', 'calendar', 'assets', 'notes', 'joblogs'],
-  it: ['overview', 'tickets', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'terminals'],
+  intern: ['overview', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'directory'],
+  it: ['overview', 'tickets', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'terminals', 'directory'],
   supervisor: [
     'overview',
     'tickets',
@@ -72,7 +72,7 @@ export const ROLE_ALLOWED_VIEWS: Record<StaffRole, ActiveView[]> = {
 };
 
 const PERMISSION_TO_VIEWS: Record<string, ActiveView[]> = {
-  'workbench:access': ['overview', 'workbench', 'joblogs'],
+  'workbench:access': ['overview', 'workbench', 'joblogs', 'directory'],
   'notes:view': ['notes'],
   'notes:edit': ['notes'],
   'tickets:view': ['tickets'],

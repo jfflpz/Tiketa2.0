@@ -34,6 +34,7 @@ export const EmployeeTicketScreen: React.FC = () => {
   const copyTicketShareLink = useAppStore((state) => state.copyTicketShareLink);
   const fetchMyEmployeeTickets = useAppStore((state) => state.fetchMyEmployeeTickets);
   const verifyTicketWithMatchSession = useAppStore((state) => state.verifyTicketWithMatchSession);
+  const employeeMatchToken = useAppStore((state) => state.employeeMatchToken);
   const employeeProfile = useAppStore((state) => state.employeeProfile);
 
   const initialTrackCode = React.useMemo(() => {
@@ -50,6 +51,20 @@ export const EmployeeTicketScreen: React.FC = () => {
   const [copiedTicketId, setCopiedTicketId] = useState<string | null>(null);
 
   const intake = useEmployeeIntake();
+  const isVerifiedInCreateTab = Boolean(intake.isMatched && employeeMatchToken);
+
+  useEffect(() => {
+    if (!isVerifiedInCreateTab && tab === 'my_tickets') {
+      setTab('create');
+      setDetailTicketId(null);
+    }
+  }, [isVerifiedInCreateTab, tab]);
+
+  useEffect(() => {
+    if (isVerifiedInCreateTab) {
+      void fetchMyEmployeeTickets();
+    }
+  }, [isVerifiedInCreateTab, fetchMyEmployeeTickets]);
 
   useEffect(() => {
     if (verifyTicketCode && verificationStatus === 'idle') {
@@ -265,30 +280,32 @@ export const EmployeeTicketScreen: React.FC = () => {
                     <span>Create Ticket</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('my_tickets');
-                      fetchMyEmployeeTickets();
-                    }}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
-                      tab === 'my_tickets'
-                        ? 'bg-zinc-900 text-white shadow-xs'
-                        : 'text-ink-subtle hover:text-ink'
-                    }`}
-                  >
-                    <ListFilter className="w-3.5 h-3.5" />
-                    <span>My Tickets</span>
-                    <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono tabular-nums ${
+                  {isVerifiedInCreateTab && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab('my_tickets');
+                        fetchMyEmployeeTickets();
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
                         tab === 'my_tickets'
-                          ? 'bg-white/20 text-white'
-                          : 'bg-surface border border-line text-ink-subtle'
+                          ? 'bg-zinc-900 text-white shadow-xs'
+                          : 'text-ink-subtle hover:text-ink'
                       }`}
                     >
-                      {employeeTickets.length}
-                    </span>
-                  </button>
+                      <ListFilter className="w-3.5 h-3.5" />
+                      <span>My Tickets</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono tabular-nums ${
+                          tab === 'my_tickets'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-surface border border-line text-ink-subtle'
+                        }`}
+                      >
+                        {employeeTickets.length}
+                      </span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -349,7 +366,7 @@ export const EmployeeTicketScreen: React.FC = () => {
               />
             )}
 
-            {tab === 'my_tickets' && (
+            {tab === 'my_tickets' && isVerifiedInCreateTab && (
               selectedEmployeeTicket ? (
                 <EmployeeTicketDetails
                   ticket={selectedEmployeeTicket}

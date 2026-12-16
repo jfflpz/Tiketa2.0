@@ -6,6 +6,7 @@ import { Sidebar } from '../src/components/layout/Sidebar';
 import { useAppStore } from '../src/store/useAppStore';
 import { calendarApi, ticketsApi } from '../src/api/client';
 import type { CalendarResponse, RescheduleRequestItem } from '../src/types/calendar';
+import { getManilaDateIso } from '../src/utils/manilaDate';
 
 vi.mock('../src/api/client', async () => {
   const actual = await vi.importActual<typeof import('../src/api/client')>('../src/api/client');
@@ -201,6 +202,7 @@ describe('Sub-sprint 4 F-D3: Shared Calendar & Approved Rescheduling', () => {
     expect(screen.queryByRole('button', { name: 'Request Reschedule' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close detail modal' }));
 
+    const futureDate1 = getManilaDateIso(5);
     // Nathaniel owns tkt-1 -> Request Reschedule button appears inside detail modal
     const nathanielBtn = screen.getByRole('button', {
       name: /Nathaniel D\. Esguerra — Pasay Terminal/i,
@@ -211,7 +213,7 @@ describe('Sub-sprint 4 F-D3: Shared Calendar & Approved Rescheduling', () => {
     fireEvent.click(reqBtn);
 
     const dateInput = screen.getByLabelText('Proposed date');
-    fireEvent.change(dateInput, { target: { value: '2026-12-05' } });
+    fireEvent.change(dateInput, { target: { value: futureDate1 } });
     fireEvent.change(screen.getByPlaceholderText(/Waiting on parts/i), {
       target: { value: 'Parts delayed' },
     });
@@ -220,7 +222,7 @@ describe('Sub-sprint 4 F-D3: Shared Calendar & Approved Rescheduling', () => {
 
     await waitFor(() => {
       expect(calendarApi.rescheduleAssignment).toHaveBeenCalledWith('tkt-1', {
-        proposed_date: '2026-12-05',
+        proposed_date: futureDate1,
         reason: 'Parts delayed',
       });
     });
@@ -275,6 +277,7 @@ describe('Sub-sprint 4 F-D3: Shared Calendar & Approved Rescheduling', () => {
         tasks: [{ id: 'task-1', code: 'PC-PMS', name: 'Preventive Maintenance' }],
       },
     });
+    const futureSchedDate = getManilaDateIso(6);
     vi.mocked(calendarApi.createBranchSchedule).mockResolvedValueOnce({
       id: 'sched-1',
       technician_id: 'tech-1',
@@ -282,7 +285,7 @@ describe('Sub-sprint 4 F-D3: Shared Calendar & Approved Rescheduling', () => {
       technician_availability_status: 'busy',
       location_id: 'loc-1',
       location_name: 'Pasay Terminal',
-      scheduled_date: '2026-12-15',
+      scheduled_date: futureSchedDate,
       visit_type: 'PMS',
       notes: 'Inspect Booth 2 POS printer and UPS battery',
       status: 'scheduled',
@@ -312,7 +315,7 @@ describe('Sub-sprint 4 F-D3: Shared Calendar & Approved Rescheduling', () => {
     // Open detailed Schedule Visit modal
     fireEvent.click(screen.getByRole('button', { name: 'Schedule Visit' }));
     fireEvent.change(screen.getByLabelText('Scheduled Date *'), {
-      target: { value: '2026-12-15' },
+      target: { value: futureSchedDate },
     });
     fireEvent.click(screen.getByRole('button', { name: 'PMS' }));
     fireEvent.change(screen.getByLabelText(/Detailed Reason for Site Visit/i), {
@@ -325,7 +328,7 @@ describe('Sub-sprint 4 F-D3: Shared Calendar & Approved Rescheduling', () => {
         expect.objectContaining({
           technician_id: 'tech-1',
           location_id: 'loc-1',
-          scheduled_date: '2026-12-15',
+          scheduled_date: futureSchedDate,
           visit_type: 'PMS',
           task_code: 'PC-PMS',
           mode: 'SITE',

@@ -172,21 +172,18 @@ describe('Employee Ticket Verification Flow', () => {
     expect(toast?.title).toBe('Copy Failed');
   });
 
-  it('3. scopes My Tickets count to verified employee and isolates from shared queue', async () => {
-    // Unauthenticated fresh employee session starts with 0 verified tickets
+  it('3. hides My Tickets publicly and isolates count from shared queue until verified', async () => {
+    // Unauthenticated fresh employee session must hide My Tickets tab completely
     useAppStore.setState({
       tickets: [MOCK_TICKET_1, MOCK_TICKET_2], // global 2 items
-      employeeTickets: [], // employee has 0 verified tickets
+      employeeTickets: [],
+      employeeMatchToken: null,
       verifyTicketCode: null,
     });
 
     render(<EmployeeTicketScreen />);
 
-    // Top greeting 3-tab selector has "My Tickets"
-    // Badge must be 0, NOT 2 (the global queue length)
-    const myTicketsBtn = screen.getByRole('button', { name: /My Tickets/i });
-    expect(myTicketsBtn.textContent).toContain('0');
-    expect(myTicketsBtn.textContent).not.toContain('2');
+    expect(screen.queryByRole('button', { name: /My Tickets/i })).toBeNull();
   });
 
   it('4. enforces server-side identity gate: prompts for ID and rejects mismatched employee ID', async () => {

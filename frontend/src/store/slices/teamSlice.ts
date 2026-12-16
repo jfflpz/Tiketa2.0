@@ -1,12 +1,13 @@
 // @spec BF-08: IT accounts, employee directory profiles & server dictionaries
 import type { AppSliceCreator } from '../types';
-import type { TeamMember, TeamRole, TeamMemberStatus, AvailabilityStatus, StaffAvailabilityItem } from '../../types/team';
+import type { TeamMember, TeamRole, TeamMemberStatus, AvailabilityStatus, StaffAvailabilityItem, EmployeeProfileRequest } from '../../types/team';
 import type { EmployeeProfile, StaffRole } from '../../types';
 import {
   adminApi,
   directoryApi,
   usersApi,
   accountRequestsApi,
+  employeeRequestsApi,
   extractApiErrorMessage,
   setAccessToken,
   BackendUser,
@@ -69,6 +70,7 @@ export interface TeamSlice {
     payload: PromoteRequesterInput
   ) => Promise<PromoteRequesterOut | null>;
   createEmployeeApi: (payload: EmployeeCreateInput) => Promise<boolean>;
+  createEmployeeProposalApi: (payload: EmployeeCreateInput) => Promise<EmployeeProfileRequest | null>;
   updateEmployeeApi: (
     id: string,
     payload: Partial<AdminEmployeeItem>
@@ -477,8 +479,13 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
   fetchEmployees: async () => {
     try {
+      const role = get().currentUser?.role;
+      const fetcher =
+        role === 'admin' || role === 'supervisor'
+          ? adminApi.getEmployees
+          : directoryApi.getStaffEmployees;
       const employees = await fetchAllDirectoryPages<EmployeeLookupResult>((offset, limit) =>
-        adminApi.getEmployees({ offset, limit })
+        fetcher({ offset, limit })
       );
       const mapped: EmployeeProfile[] = employees.map((e) => ({
         id: e.id,
@@ -546,6 +553,31 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       const msg = extractApiErrorMessage(err, 'Failed to create employee profile in directory');
       get().addToast('Employee Registration Failed', msg, 'warning');
       return false;
+    }
+  },
+
+  createEmployeeProposalApi: async (payload: EmployeeCreateInput) => {
+    try {
+      const created = await employeeRequestsApi.create(payload);
+      if (created.status === 'approved') {
+        await get().fetchEmployees();
+        get().addToast(
+          'Employee Profile Created',
+          `${created.full_name} (${created.employee_id}) added to company directory.`,
+          'success'
+        );
+      } else {
+        get().addToast(
+          'Submitted for Validation',
+          `Employee profile for ${created.full_name} (${created.employee_id}) is pending Admin or Supervisor approval.`,
+          'success'
+        );
+      }
+      return created;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to submit employee profile proposal');
+      get().addToast('Submission Failed', msg, 'warning');
+      return null;
     }
   },
 

@@ -17,7 +17,6 @@ import {
 } from '../../api/client';
 import {
   getOrCreateKioskSessionId,
-  getPersistedEmployeeTickets,
   persistEmployeeTickets,
   getPersistedMatchToken,
   persistMatchToken,
@@ -85,18 +84,24 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
     setMatchToken(token);
     persistMatchToken(token);
     persistEmployeeProfile(profile);
+    if (!token) {
+      persistEmployeeTickets([]);
+    }
     set({
       employeeMatchToken: token,
       employeeProfile: profile,
+      ...(token ? {} : { employeeTickets: [], publicReceipt: null }),
     });
   },
   clearPublicIntake: () => {
     setMatchToken(null);
     persistMatchToken(null);
     persistEmployeeProfile(null);
+    persistEmployeeTickets([]);
     set({
       trackedTicket: null,
       publicReceipt: null,
+      employeeTickets: [],
       employeeMatchToken: null,
       employeeProfile: null,
     });
@@ -251,35 +256,23 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
     try {
       const res = await ticketsApi.trackTicket(cleanCode);
       if (res && res.ticket_code) {
-        const existing = get().employeeTickets.find(
-          (t) => t.ticketCode.toUpperCase() === cleanCode
-        );
-
-        const taskMeta = TASK_CATEGORIES.find((c) => c.code === (res as any).task_code);
         const createdAt = res.created_at || new Date().toISOString();
         const dateObj = new Date(createdAt);
 
         const trackedTicket: Ticket = {
-          id: (res as any).id || existing?.id || 'tracked-' + res.ticket_code,
+          id: (res as any).id || 'tracked-' + res.ticket_code,
           ticketCode: res.ticket_code,
-          company: (res as any).company_name || existing?.company || 'Pangasinan Five Star Bus Co.',
-          companyCode: existing?.companyCode || 'FS',
-          location: (res as any).location_name || existing?.location || 'Terminal Station',
-          locationCode: existing?.locationCode || 'TERM',
-          siteLocation: (res as any).site_location ?? existing?.siteLocation ?? null,
-          department: (res as any).department_name || existing?.department || 'Operations',
-          departmentCode: existing?.departmentCode || 'OPS',
-          requestor: (res as any).requester_name || existing?.requestor || 'Terminal Employee',
-          task:
-            (res as any).task_name ||
-            (taskMeta ? taskMeta.name : (res as any).task_code) ||
-            existing?.task ||
-            'IT Support Request',
-          taskCode: ((res as any).task_code as TaskCategoryCode) || existing?.taskCode || 'NET-CFG',
-          description:
-            (res as any).description ||
-            existing?.description ||
-            `Ticket ${res.ticket_code} status: ${res.status}`,
+          company: '',
+          companyCode: '',
+          location: '',
+          locationCode: '',
+          siteLocation: null,
+          department: '',
+          departmentCode: '',
+          requestor: '',
+          task: '',
+          taskCode: 'NET-CFG',
+          description: '',
           month: dateObj.toLocaleString('default', {
             month: 'long',
             year: 'numeric',
@@ -290,12 +283,12 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
           timeStarted: createdAt.includes('T')
             ? new Date(createdAt).toLocaleTimeString([], { hour12: false })
             : '00:00:00',
-          status: (res.status as any) || existing?.status || 'OPEN',
-          priority: existing?.priority || (taskMeta ? taskMeta.defaultPriority : 'Medium'),
+          status: (res.status as any) || 'OPEN',
+          priority: 'Medium',
           createdAt: createdAt,
-          mode: existing?.mode || 'SITE',
+          mode: 'SITE',
           intakeSource: 'PC Kiosk',
-          messages: existing?.messages || [],
+          messages: [],
         };
 
         // Note: Store dedicated trackedTicket / publicReceipt.
@@ -308,10 +301,8 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
         return trackedTicket;
       }
     } catch (err) {
-      // Fall back to existing cached ticket if network fails
       const cached =
-        get().employeeTickets.find((t) => t.ticketCode.toUpperCase() === cleanCode) ||
-        (get().trackedTicket?.ticketCode.toUpperCase() === cleanCode ? get().trackedTicket : null);
+        get().trackedTicket?.ticketCode.toUpperCase() === cleanCode ? get().trackedTicket : null;
       if (cached) {
         set({ trackedTicket: cached, publicReceipt: cached });
         return cached;
@@ -322,10 +313,14 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
   },
 
   hydrateKioskEmployeeTickets: async () => {
-    // 1. Restore match token and profile from localStorage if not already in memory
     const persistedToken = getPersistedMatchToken();
     const persistedProfile = getPersistedEmployeeProfile();
-    if (persistedToken && !get().employeeMatchToken) {
+    const activeToken = get().employeeMatchToken || persistedToken;
+    if (!activeToken) {
+      set({ employeeTickets: [], employeeMatchToken: null, employeeProfile: null });
+      return;
+    }
+    if (!get().employeeMatchToken && persistedToken) {
       setMatchToken(persistedToken);
       set({
         employeeMatchToken: persistedToken,
@@ -333,68 +328,6 @@ export const createPublicIntakeSlice: AppSliceCreator<PublicIntakeSlice> = (set,
       });
     }
 
-    // 2. Restore recent employee tickets from localStorage
-    const persistedTickets = getPersistedEmployeeTickets();
-    if (persistedTickets && persistedTickets.length > 0) {
-      const current = get().employeeTickets || [];
-      const currentCodes = new Set(current.map((t) => t.ticketCode?.toUpperCase()));
-      const toAdd = persistedTickets.filter(
-        (t) => t && t.ticketCode && !currentCodes.has(t.ticketCode.toUpperCase())
-      );
-      if (toAdd.length > 0) {
-        set({ employeeTickets: [...toAdd, ...current] });
-      }
-    }
-
-    // 3. If we have a match token, pull authoritative server tickets first to avoid N+1 trackTicket calls
-    const beforeRefreshCodes = new Set(
-      (get().employeeTickets || []).map((t) => t.ticketCode?.toUpperCase()).filter(Boolean)
-    );
-    let myTicketsSucceeded = false;
-    if (get().employeeMatchToken) {
-      try {
-        myTicketsSucceeded = Boolean(await get().fetchMyEmployeeTickets());
-      } catch {
-        myTicketsSucceeded = false;
-      }
-    }
-
-    // 4. Refresh remaining recent local tickets not covered by my-tickets (or when unauthenticated)
-      const allTickets = get().employeeTickets || [];
-      const activeCandidates = allTickets
-        .filter((t) => t.ticketCode && t.status !== 'CLSD' && (!myTicketsSucceeded || !beforeRefreshCodes.has(t.ticketCode.toUpperCase())))
-        .slice(0, 4);
-
-      if (activeCandidates.length > 0) {
-        const updatedTickets = [...allTickets];
-        let hasUpdates = false;
-
-        await Promise.allSettled(
-          activeCandidates.map(async (t) => {
-            try {
-              const live = await ticketsApi.trackTicket(t.ticketCode);
-              if (live && live.status && live.status !== t.status) {
-                const idx = updatedTickets.findIndex(
-                  (item) => item.ticketCode?.toUpperCase() === t.ticketCode.toUpperCase()
-                );
-                if (idx !== -1) {
-                  updatedTickets[idx] = {
-                    ...updatedTickets[idx],
-                    status: live.status as any,
-                  };
-                  hasUpdates = true;
-                }
-              }
-            } catch {
-              // Ignore rate-limit / network hiccups silently
-            }
-          })
-        );
-
-        if (hasUpdates) {
-          set({ employeeTickets: updatedTickets });
-          persistEmployeeTickets(updatedTickets);
-        }
-      }
+    await get().fetchMyEmployeeTickets();
   },
 });

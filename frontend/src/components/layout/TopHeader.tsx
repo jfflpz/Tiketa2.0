@@ -18,6 +18,7 @@ const VIEW_BREADCRUMB_LABELS: Record<ActiveView, string> = {
   notes: 'Saved Repair Notes',
   joblogs: 'Job Logs',
   terminals: 'Locations',
+  directory: 'Employee Directory',
   team: 'IT Team & Accounts',
   categories: 'Category Catalog',
   analytics: 'Analytics',

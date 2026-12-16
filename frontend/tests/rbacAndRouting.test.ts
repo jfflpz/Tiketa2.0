@@ -46,9 +46,9 @@ describe('Route Utils & Canonical Paths', () => {
 });
 
 describe('Role-Based Access Control (RBAC) Matrix', () => {
-  it('intern has access ONLY to overview, workbench, calendar, assets, notes, joblogs', () => {
+  it('intern has access ONLY to overview, workbench, calendar, assets, notes, joblogs, directory', () => {
     const allowed = ROLE_ALLOWED_VIEWS.intern;
-    expect(allowed).toEqual(['overview', 'workbench', 'calendar', 'assets', 'notes', 'joblogs']);
+    expect(allowed).toEqual(['overview', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'directory']);
     expect(allowed).not.toContain('tickets');
     expect(allowed).not.toContain('terminals');
     expect(allowed).not.toContain('analytics');
@@ -56,11 +56,12 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     expect(allowed).not.toContain('team');
   });
 
-  it('it role has access to operational fleet views', () => {
+  it('it role has access to operational fleet views plus directory', () => {
     const allowed = ROLE_ALLOWED_VIEWS.it;
-    expect(allowed).toEqual(['overview', 'tickets', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'terminals']);
+    expect(allowed).toEqual(['overview', 'tickets', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'terminals', 'directory']);
     expect(allowed).toContain('tickets');
     expect(allowed).toContain('terminals');
+    expect(allowed).toContain('directory');
     expect(allowed).not.toContain('analytics');
     expect(allowed).not.toContain('reports');
     expect(allowed).not.toContain('team');
@@ -112,7 +113,7 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     };
     expect(getEffectivePermissions(partTimer)).toEqual(['workbench:access', 'notes:view']);
     expect(hasPermission(partTimer, 'tickets:claim')).toBe(false);
-    expect(getAllowedViewsForUser(partTimer)).toEqual(['calendar', 'assets', 'overview', 'workbench', 'joblogs', 'notes']);
+    expect(getAllowedViewsForUser(partTimer)).toEqual(['calendar', 'assets', 'overview', 'workbench', 'joblogs', 'directory', 'notes']);
 
     const promotedIntern = {
       role: 'intern' as const,
