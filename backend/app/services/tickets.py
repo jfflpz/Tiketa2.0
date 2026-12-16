@@ -1,6 +1,6 @@
 import secrets
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -14,7 +14,11 @@ from app.core.cache import invalidate_queue_version
 from app.core.config import settings
 from app.core.security import decrypt, encrypt, verify_match_token
 from app.models import (
+    Company,
+    Department,
     Employee,
+    Location,
+    LocationDepartment,
     LocationObservation,
     Requester,
     TaskCategory,
@@ -348,15 +352,87 @@ async def submit(db, body, creator_id=None, session_id=None):
     return row
 
 
+async def _resolve_default_past_scope(db, body, actor: User):
+    comp = await db.scalar(
+        select(Company)
+        .where(Company.is_active.is_(True))
+        .order_by(Company.code.asc(), Company.id.asc())
+    )
+    if not comp:
+        raise HTTPException(422, "No active company configured for past job log")
+
+    loc_id = getattr(body, "location_id", None) or getattr(actor, "location_id", None)
+    if not loc_id:
+        loc = await db.scalar(
+            select(Location)
+            .where(Location.is_active.is_(True))
+            .order_by(Location.code.asc(), Location.id.asc())
+        )
+        if not loc:
+            raise HTTPException(422, "No active location configured for past job log")
+        loc_id = loc.id
+
+    dept_id = getattr(body, "department_id", None)
+    if not dept_id:
+        na_dept = await db.scalar(
+            select(Department).where(
+                func.upper(Department.code).in_(["NA", "N/A"]),
+                Department.is_active.is_(True),
+            )
+        )
+        if na_dept:
+            dept_id = na_dept.id
+        else:
+            mapped = await db.scalar(
+                select(LocationDepartment.department_id).where(
+                    LocationDepartment.location_id == loc_id,
+                    LocationDepartment.is_active.is_(True),
+                )
+            )
+            if mapped:
+                dept_id = mapped
+            else:
+                any_dept = await db.scalar(
+                    select(Department)
+                    .where(Department.is_active.is_(True))
+                    .order_by(Department.code.asc(), Department.id.asc())
+                )
+                if not any_dept:
+                    raise HTTPException(422, "No active department configured")
+                dept_id = any_dept.id
+
+    await validate_scope(db, loc_id, dept_id, comp.id)
+    return comp.id, loc_id, dept_id
+
+
 async def create_past_job_log(db, body, actor: User) -> Ticket:
     """Record a forgotten/outside-system resolved ticket directly as CLSD without SMTP email."""
     if actor.role not in ("intern", "it", "supervisor", "admin"):
         raise HTTPException(403, "Not authorized to record past job logs")
 
-    target_employee, target_requester = await _resolve_staff_requester(db, body)
-    eff_location_id, eff_department_id = await _resolve_ticket_scope(
-        db, body, target_requester
+    has_requester_ref = bool(
+        getattr(body, "requester_id", None) or getattr(body, "employee_id", None)
     )
+    target_employee: Employee | None = None
+    target_requester: Requester | None = None
+    if has_requester_ref:
+        target_employee, target_requester = await _resolve_staff_requester(db, body)
+        eff_company_id = target_requester.company_id
+        eff_location_id, eff_department_id = await _resolve_ticket_scope(
+            db, body, target_requester
+        )
+        req_display_name = target_requester.full_name
+        contact_email = (
+            target_employee.email if target_employee else target_requester.email
+        )
+    else:
+        (
+            eff_company_id,
+            eff_location_id,
+            eff_department_id,
+        ) = await _resolve_default_past_scope(db, body, actor)
+        req_display_name = "Unspecified"
+        contact_email = None
 
     tech_id = body.assigned_tech_id or actor.id
     if actor.role in ("intern", "it") and tech_id != actor.id:
@@ -370,8 +446,13 @@ async def create_past_job_log(db, body, actor: User) -> Ticket:
         raise HTTPException(422, "Assigned technician not found or inactive")
 
     tz = ZoneInfo(settings.BUSINESS_TIMEZONE)
-    started_local = datetime.combine(body.date_started, body.time_started, tzinfo=tz)
-    finished_local = datetime.combine(body.date_finished, body.time_finished, tzinfo=tz)
+    eff_date_start = body.date_started or local(now()).date()
+    eff_time_start = body.time_started or time(9, 0, 0)
+    eff_date_finish = body.date_finished or eff_date_start
+    eff_time_finish = body.time_finished or eff_time_start
+
+    started_local = datetime.combine(eff_date_start, eff_time_start, tzinfo=tz)
+    finished_local = datetime.combine(eff_date_finish, eff_time_finish, tzinfo=tz)
     if finished_local < started_local:
         raise HTTPException(
             422, "Finish date and time must not be before start date and time"
@@ -382,42 +463,54 @@ async def create_past_job_log(db, body, actor: User) -> Ticket:
     active_sec = int((finished_utc - started_utc).total_seconds())
     duration = Decimal(str(active_sec / 3600)).quantize(Decimal("0.0001"))
 
+    eff_task_code = (getattr(body, "task_code", None) or "").strip()
+    if not eff_task_code:
+        fallback_cat = await db.scalar(
+            select(TaskCategory).where(
+                TaskCategory.code.in_(["NA", "SW-ASST", "PRN-TS"]),
+                TaskCategory.is_active.is_(True),
+            )
+        ) or await db.scalar(
+            select(TaskCategory)
+            .where(TaskCategory.is_active.is_(True))
+            .order_by(TaskCategory.code.asc())
+        )
+        if not fallback_cat:
+            raise HTTPException(422, "No active task category configured")
+        eff_task_code = fallback_cat.code
+
     selected_cat, parent_cat = await validate_ticket_classification(
         db,
-        task_code=body.task_code,
+        task_code=eff_task_code,
         subcategory_code=body.subcategory_code,
         is_public=False,
     )
     resolved_risk, risk_source = resolve_category_risk(selected_cat, parent_cat)
 
-    contact_email = (
-        target_employee.email
-        if target_employee
-        else (target_requester.email if target_requester else None)
-    )
     site_loc = (body.site_location or "").strip() or None
     res_notes = (body.resolution_notes or "").strip() or None
+    eff_mode = body.mode or "SITE"
 
     row = Ticket(
-        ticket_code=await next_code(db, body.date_started),
+        ticket_code=await next_code(db, eff_date_start),
         employee_id=target_employee.id if target_employee else None,
         requester_id=target_requester.id if target_requester else None,
         creator_id=actor.id,
-        company_id=target_requester.company_id,
+        company_id=eff_company_id,
         location_id=eff_location_id,
         department_id=eff_department_id,
         site_location=site_loc,
-        requester_name=target_requester.full_name,
+        requester_name=req_display_name,
         requester_contact_enc=encrypt(contact_email) if contact_email else None,
         task_code=selected_cat.code,
         resolved_risk=resolved_risk,
         risk_source=risk_source,
         description_enc=encrypt((body.description or "").strip()),
         resolution_notes_enc=encrypt(res_notes) if res_notes else None,
-        mode=body.mode,
-        date_started=body.date_started,
-        date_finished=body.date_finished,
-        month=body.date_started.strftime("%B %Y"),
+        mode=eff_mode,
+        date_started=eff_date_start,
+        date_finished=eff_date_finish,
+        month=eff_date_start.strftime("%B %Y"),
         started_at=started_utc,
         repair_started_at=started_utc,
         resolved_at=finished_utc,
@@ -761,6 +854,40 @@ def _check_delegation_capability(
         raise HTTPException(403, "Delegation does not permit confirmation or reopening")
 
 
+async def _resolve_active_delegation_for_target(
+    db,
+    ticket_id: UUID,
+    *,
+    action: Literal["track", "comment", "reopen", "confirm"],
+    employee_id: UUID | None = None,
+    requester_id: UUID | None = None,
+) -> TicketDelegation:
+    target_filter = (
+        TicketDelegation.delegate_employee_id == employee_id
+        if employee_id is not None
+        else TicketDelegation.delegate_requester_id == requester_id
+    )
+    delegations = (
+        await db.scalars(
+            select(TicketDelegation)
+            .where(TicketDelegation.ticket_id == ticket_id, target_filter)
+            .order_by(TicketDelegation.created_at.desc(), TicketDelegation.id.desc())
+        )
+    ).all()
+    active = next((d for d in delegations if delegation_is_active(d)), None)
+    if not active:
+        if delegations:
+            raise HTTPException(
+                403, "Delegated ticket access has been revoked or expired"
+            )
+        raise HTTPException(
+            403,
+            "Registered Email & Employee ID does not match the ticket requester",
+        )
+    _check_delegation_capability(active, action)
+    return active
+
+
 async def resolve_match_access(
     db,
     ticket: Ticket,
@@ -772,12 +899,17 @@ async def resolve_match_access(
     clean = employee_number.strip()
     if not clean.isdigit():
         req = await get_active_nonemployee_by_ref(db, clean)
-        if req and ticket.requester_id and req.id == ticket.requester_id:
+        if not req:
+            raise HTTPException(
+                403,
+                "Registered Email & Employee ID does not match the ticket requester",
+            )
+        if ticket.requester_id and req.id == ticket.requester_id:
             return None, None
-        raise HTTPException(
-            403,
-            "Registered Email & Employee ID does not match the ticket requester",
+        active = await _resolve_active_delegation_for_target(
+            db, ticket.id, action=action, requester_id=req.id
         )
+        return None, active
 
     emp = await get_active_employee_by_number(db, clean)
     if not emp:
@@ -800,27 +932,9 @@ async def resolve_match_access(
             "Only the affected employee or an authorized delegate may perform this action",
         )
 
-    delegations = (
-        await db.scalars(
-            select(TicketDelegation)
-            .where(
-                TicketDelegation.ticket_id == ticket.id,
-                TicketDelegation.delegate_employee_id == emp.id,
-            )
-            .order_by(TicketDelegation.created_at.desc(), TicketDelegation.id.desc())
-        )
-    ).all()
-    active = next((d for d in delegations if delegation_is_active(d)), None)
-    if not active:
-        if delegations:
-            raise HTTPException(
-                403, "Delegated ticket access has been revoked or expired"
-            )
-        raise HTTPException(
-            403,
-            "Registered Email & Employee ID does not match the ticket requester",
-        )
-    _check_delegation_capability(active, action)
+    active = await _resolve_active_delegation_for_target(
+        db, ticket.id, action=action, employee_id=emp.id
+    )
     return emp, active
 
 
@@ -905,9 +1019,17 @@ async def resolve_ticket_access_claims(
                 raise HTTPException(
                     403, "Delegated ticket access has been revoked or expired"
                 )
-            delegate_emp = await db.get(Employee, delegation.delegate_employee_id)
-            if not delegate_emp or not delegate_emp.is_active:
-                raise HTTPException(403, "Delegate employee is inactive")
+            delegate_emp: Employee | None = None
+            if delegation.delegate_employee_id:
+                delegate_emp = await db.get(Employee, delegation.delegate_employee_id)
+                if not delegate_emp or not delegate_emp.is_active:
+                    raise HTTPException(403, "Delegate employee is inactive")
+            elif delegation.delegate_requester_id:
+                delegate_req = await db.get(Requester, delegation.delegate_requester_id)
+                if not delegate_req or not delegate_req.is_active:
+                    raise HTTPException(403, "Delegate requester is inactive")
+            else:
+                raise HTTPException(403, "Invalid delegation target")
             _check_delegation_capability(delegation, action)
             return delegate_emp, delegation
 
@@ -971,16 +1093,42 @@ async def require_delegation_manager(
     raise HTTPException(403, "Not authorized to manage delegations for this ticket")
 
 
+async def resolve_delegation_actor_name(
+    db,
+    delegation: TicketDelegation | None,
+    actor_emp: Employee | None,
+    fallback: str,
+) -> str:
+    if actor_emp:
+        return actor_emp.full_name
+    if delegation and delegation.delegate_requester_id:
+        delegate_req = await db.get(Requester, delegation.delegate_requester_id)
+        if delegate_req:
+            return delegate_req.full_name
+    return fallback
+
+
 def build_delegation_out(
-    delegation: TicketDelegation, delegate_emp: Employee | None
+    delegation: TicketDelegation,
+    delegate_emp: Employee | None,
+    delegate_req: Requester | None = None,
 ) -> dict:
+    is_nonemployee = delegation.delegate_requester_id is not None and not delegate_emp
+    name = (
+        delegate_emp.full_name
+        if delegate_emp
+        else (delegate_req.full_name if delegate_req else None)
+    )
     return {
         "id": delegation.id,
         "ticket_id": delegation.ticket_id,
         "requester_id": delegation.requester_id,
         "delegate_employee_id": delegation.delegate_employee_id,
         "delegate_employee_number": delegate_emp.employee_id if delegate_emp else None,
-        "delegate_name": delegate_emp.full_name if delegate_emp else None,
+        "delegate_requester_id": delegation.delegate_requester_id,
+        "delegate_external_ref": delegate_req.external_ref if delegate_req else None,
+        "delegate_type": "nonemployee" if is_nonemployee else "employee",
+        "delegate_name": name,
         "can_track": delegation.can_track,
         "can_confirm": delegation.can_confirm,
         "expires_at": delegation.expires_at,

@@ -1,11 +1,12 @@
 import logging
 import secrets
 import smtplib
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import jwt
 from fastapi import (
@@ -106,6 +107,7 @@ from app.services.tickets import (
     open_work_interval,
     record_ticket_event,
     require_delegation_manager,
+    resolve_delegation_actor_name,
     resolve_match_access,
     resolve_ticket_access_claims,
     submit,
@@ -118,6 +120,28 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tickets", tags=["Tickets"])
 
 queue_adapter = TypeAdapter(list[TicketOut])
+
+
+def _delegated_ticket_subquery(
+    current_time: datetime,
+    *,
+    employee_id: UUID | None = None,
+    requester_id: UUID | None = None,
+):
+    target_cond = (
+        TicketDelegation.delegate_employee_id == employee_id
+        if employee_id is not None
+        else TicketDelegation.delegate_requester_id == requester_id
+    )
+    return select(TicketDelegation.ticket_id).where(
+        target_cond,
+        TicketDelegation.can_track.is_(True),
+        TicketDelegation.revoked_at.is_(None),
+        or_(
+            TicketDelegation.expires_at.is_(None),
+            TicketDelegation.expires_at > current_time,
+        ),
+    )
 
 
 async def get_requester_identity(
@@ -333,14 +357,8 @@ async def my_tickets(request: Request, db: DB):
             select(Requester).where(Requester.employee_record_id == emp.id)
         )
         current_time = now()
-        delegated_ticket_ids = select(TicketDelegation.ticket_id).where(
-            TicketDelegation.delegate_employee_id == emp.id,
-            TicketDelegation.can_track.is_(True),
-            TicketDelegation.revoked_at.is_(None),
-            or_(
-                TicketDelegation.expires_at.is_(None),
-                TicketDelegation.expires_at > current_time,
-            ),
+        delegated_ticket_ids = _delegated_ticket_subquery(
+            current_time, employee_id=emp.id
         )
         owner_filters = [
             Ticket.employee_id == emp.id,
@@ -361,7 +379,14 @@ async def my_tickets(request: Request, db: DB):
         )
         if not nonemp_req:
             return []
-        where_clause = Ticket.requester_id == nonemp_req.id
+        current_time = now()
+        delegated_ticket_ids = _delegated_ticket_subquery(
+            current_time, requester_id=nonemp_req.id
+        )
+        where_clause = or_(
+            Ticket.requester_id == nonemp_req.id,
+            Ticket.id.in_(delegated_ticket_ids),
+        )
 
     ticket_rows = (
         await db.scalars(
@@ -1415,6 +1440,121 @@ async def update_service_record(
             }
         row.service_cost = body.service_cost
 
+    if "mode" in body.model_fields_set and body.mode:
+        if row.mode != body.mode:
+            changes["mode"] = {"from": row.mode, "to": body.mode}
+        row.mode = body.mode
+
+    if "description" in body.model_fields_set and body.description is not None:
+        clean_desc = body.description.strip()
+        row.description_enc = encrypt(clean_desc)
+        changes["description"] = {"updated": True}
+
+    if "assigned_tech_id" in body.model_fields_set and body.assigned_tech_id:
+        if user.role in ("intern", "it") and body.assigned_tech_id != user.id:
+            raise HTTPException(
+                403,
+                "Technicians may only assign service records to themselves",
+            )
+        target_tech = await db.get(User, body.assigned_tech_id)
+        if (
+            not target_tech
+            or not target_tech.is_active
+            or target_tech.role not in ("intern", "it", "supervisor", "admin")
+        ):
+            raise HTTPException(422, "Assigned technician not found or inactive")
+        if row.assigned_tech_id != target_tech.id:
+            changes["assigned_tech_id"] = {
+                "from": str(row.assigned_tech_id) if row.assigned_tech_id else None,
+                "to": str(target_tech.id),
+            }
+            row.assigned_tech_id = target_tech.id
+            await db.execute(
+                delete(TicketTechnician).where(
+                    TicketTechnician.ticket_id == row.id,
+                    TicketTechnician.is_primary.is_(True),
+                )
+            )
+            db.add(
+                TicketTechnician(
+                    ticket_id=row.id,
+                    technician_id=target_tech.id,
+                    assigned_at=now(),
+                    is_primary=True,
+                )
+            )
+
+    if any(
+        field in body.model_fields_set
+        for field in ("date_started", "time_started", "date_finished", "time_finished")
+    ):
+        tz = ZoneInfo(settings.BUSINESS_TIMEZONE)
+        cur_start_local = (
+            local(row.started_at)
+            if row.started_at
+            else datetime.combine(row.date_started, time(9, 0, 0), tzinfo=tz)
+        )
+        eff_date_start = (
+            body.date_started
+            if "date_started" in body.model_fields_set and body.date_started
+            else row.date_started
+        )
+        eff_time_start = (
+            body.time_started
+            if "time_started" in body.model_fields_set and body.time_started
+            else cur_start_local.time()
+        )
+        started_local = datetime.combine(eff_date_start, eff_time_start, tzinfo=tz)
+        started_utc = started_local.astimezone(UTC)
+
+        has_finish_input = (
+            "date_finished" in body.model_fields_set
+            or "time_finished" in body.model_fields_set
+        )
+        if (
+            row.resolved_at is not None
+            or has_finish_input
+            or row.status in ("RESL", "CLSD")
+        ):
+            cur_finish_local = (
+                local(row.resolved_at)
+                if row.resolved_at
+                else datetime.combine(
+                    row.date_finished or eff_date_start, eff_time_start, tzinfo=tz
+                )
+            )
+            eff_date_finish = (
+                body.date_finished
+                if "date_finished" in body.model_fields_set and body.date_finished
+                else (row.date_finished or eff_date_start)
+            )
+            eff_time_finish = (
+                body.time_finished
+                if "time_finished" in body.model_fields_set and body.time_finished
+                else cur_finish_local.time()
+            )
+            finished_local = datetime.combine(
+                eff_date_finish, eff_time_finish, tzinfo=tz
+            )
+            if finished_local < started_local:
+                raise HTTPException(
+                    422, "Finish date and time must not be before start date and time"
+                )
+            finished_utc = finished_local.astimezone(UTC)
+            active_sec = int((finished_utc - started_utc).total_seconds())
+            row.date_finished = eff_date_finish
+            row.resolved_at = finished_utc
+            if row.status == "CLSD":
+                row.closed_at = finished_utc
+            row.active_labor_seconds = active_sec
+            row.elapsed_seconds = active_sec
+            row.duration = Decimal(str(active_sec / 3600)).quantize(Decimal("0.0001"))
+        row.date_started = eff_date_start
+        row.month = eff_date_start.strftime("%B %Y")
+        row.started_at = started_utc
+        row.repair_started_at = started_utc
+        changes["schedule_times"] = {"updated": True}
+
     event_time = now()
     if "resolved_risk" in body.model_fields_set:
         if body.resolved_risk is not None:
@@ -1900,7 +2040,9 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
 
     prev_status = row.status
     confirm_time = now()
-    confirming_name = confirm_emp.full_name if confirm_emp else row.requester_name
+    confirming_name = await resolve_delegation_actor_name(
+        db, delegation, confirm_emp, row.requester_name
+    )
 
     row.status = "CLSD"
     row.closure_token_hash = None
@@ -2051,8 +2193,11 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
         sender_name = staff_user.full_name
         sender_role = "it"
         event_actor_role = staff_user.role
-    elif delegation and reopen_emp:
-        sender_name = f"{reopen_emp.full_name} (on behalf of {row.requester_name})"
+    elif delegation:
+        delegate_name = await resolve_delegation_actor_name(
+            db, delegation, reopen_emp, row.requester_name
+        )
+        sender_name = f"{delegate_name} (on behalf of {row.requester_name})"
         sender_role = "delegate"
         event_actor_role = "delegate"
     else:
@@ -2159,11 +2304,13 @@ async def comment(
         )
 
         user_id = None
-        author_name = (
-            f"{comment_emp.full_name} (on behalf of {row.requester_name})"
-            if (delegation and comment_emp)
-            else row.requester_name
-        )
+        if delegation:
+            delegate_name = await resolve_delegation_actor_name(
+                db, delegation, comment_emp, row.requester_name
+            )
+            author_name = f"{delegate_name} (on behalf of {row.requester_name})"
+        else:
+            author_name = row.requester_name
         author_role = "delegate" if delegation else "employee"
         is_internal = False
 
@@ -2383,14 +2530,28 @@ async def list_delegations(ticket_id: UUID, request: Request, db: DB):
             .order_by(TicketDelegation.created_at.desc(), TicketDelegation.id.desc())
         )
     ).all()
-    emp_ids = {r.delegate_employee_id for r in rows}
+    emp_ids = {r.delegate_employee_id for r in rows if r.delegate_employee_id}
+    req_ids = {r.delegate_requester_id for r in rows if r.delegate_requester_id}
     emp_map: dict[UUID, Employee] = {}
+    req_map: dict[UUID, Requester] = {}
     if emp_ids:
         emps = (
             await db.scalars(select(Employee).where(Employee.id.in_(emp_ids)))
         ).all()
         emp_map = {e.id: e for e in emps}
-    return [build_delegation_out(r, emp_map.get(r.delegate_employee_id)) for r in rows]
+    if req_ids:
+        reqs = (
+            await db.scalars(select(Requester).where(Requester.id.in_(req_ids)))
+        ).all()
+        req_map = {req.id: req for req in reqs}
+    return [
+        build_delegation_out(
+            r,
+            emp_map.get(r.delegate_employee_id) if r.delegate_employee_id else None,
+            req_map.get(r.delegate_requester_id) if r.delegate_requester_id else None,
+        )
+        for r in rows
+    ]
 
 
 @router.post("/{ticket_id}/delegations", status_code=201, response_model=DelegationOut)
@@ -2405,40 +2566,76 @@ async def grant_delegation(
     if body.expires_at and body.expires_at <= grant_time:
         raise HTTPException(422, "Delegation expires_at must be in the future")
 
-    if body.delegate_employee_id:
-        delegate_emp = await db.scalar(
-            select(Employee).where(
-                Employee.id == body.delegate_employee_id,
-                Employee.is_active.is_(True),
+    delegate_emp: Employee | None = None
+    delegate_req: Requester | None = None
+    raw_emp_num = (body.delegate_employee_number or "").strip()
+    raw_ext_ref = (body.delegate_external_ref or "").strip()
+
+    if (
+        body.delegate_requester_id
+        or raw_ext_ref
+        or (raw_emp_num and not raw_emp_num.isdigit())
+    ):
+        target_ref = (raw_ext_ref or raw_emp_num).upper()
+        if body.delegate_requester_id:
+            delegate_req = await db.scalar(
+                select(Requester).where(
+                    Requester.id == body.delegate_requester_id,
+                    Requester.requester_type == "nonemployee",
+                    Requester.is_active.is_(True),
+                )
             )
-        )
+        else:
+            delegate_req = await db.scalar(
+                select(Requester).where(
+                    Requester.requester_type == "nonemployee",
+                    Requester.external_ref.is_not(None),
+                    func.upper(Requester.external_ref) == target_ref,
+                    Requester.is_active.is_(True),
+                )
+            )
+        if not delegate_req:
+            raise HTTPException(404, "Delegate non-employee not found or inactive")
     else:
-        delegate_emp = await db.scalar(
-            select(Employee).where(
-                Employee.employee_id == (body.delegate_employee_number or "").strip(),
-                Employee.is_active.is_(True),
+        if body.delegate_employee_id:
+            delegate_emp = await db.scalar(
+                select(Employee).where(
+                    Employee.id == body.delegate_employee_id,
+                    Employee.is_active.is_(True),
+                )
             )
-        )
+        else:
+            delegate_emp = await db.scalar(
+                select(Employee).where(
+                    Employee.employee_id == raw_emp_num,
+                    Employee.is_active.is_(True),
+                )
+            )
+        if not delegate_emp:
+            raise HTTPException(404, "Delegate employee not found or inactive")
 
-    if not delegate_emp:
-        raise HTTPException(404, "Delegate employee not found or inactive")
-
+    dup_filter = (
+        TicketDelegation.delegate_employee_id == delegate_emp.id
+        if delegate_emp
+        else TicketDelegation.delegate_requester_id == delegate_req.id
+    )
     existing = (
         await db.scalars(
             select(TicketDelegation).where(
                 TicketDelegation.ticket_id == ticket.id,
-                TicketDelegation.delegate_employee_id == delegate_emp.id,
+                dup_filter,
                 TicketDelegation.revoked_at.is_(None),
             )
         )
     ).all()
     if any(delegation_is_active(d, grant_time) for d in existing):
-        raise HTTPException(409, "Active delegation already exists for this employee")
+        raise HTTPException(409, "Active delegation already exists for this delegate")
 
     delegation = TicketDelegation(
         ticket_id=ticket.id,
         requester_id=ticket.requester_id,
-        delegate_employee_id=delegate_emp.id,
+        delegate_employee_id=delegate_emp.id if delegate_emp else None,
+        delegate_requester_id=delegate_req.id if delegate_req else None,
         can_track=body.can_track,
         can_confirm=body.can_confirm,
         expires_at=body.expires_at,
@@ -2458,8 +2655,13 @@ async def grant_delegation(
         actor_role=staff_user.role if staff_user else "employee",
         changes={
             "delegation_id": str(delegation.id),
-            "delegate_employee_id": delegate_emp.employee_id,
-            "delegate_name": delegate_emp.full_name,
+            "delegate_employee_id": delegate_emp.employee_id if delegate_emp else None,
+            "delegate_external_ref": delegate_req.external_ref
+            if delegate_req
+            else None,
+            "delegate_name": (
+                delegate_emp.full_name if delegate_emp else delegate_req.full_name
+            ),
             "can_track": body.can_track,
             "can_confirm": body.can_confirm,
             "represented_requester": ticket.requester_name,
@@ -2468,7 +2670,7 @@ async def grant_delegation(
     )
     await db.commit()
     await db.refresh(delegation)
-    return build_delegation_out(delegation, delegate_emp)
+    return build_delegation_out(delegation, delegate_emp, delegate_req)
 
 
 @router.delete("/{ticket_id}/delegations/{delegation_id}", response_model=DelegationOut)
@@ -2487,7 +2689,21 @@ async def revoke_delegation(
 
     revoke_time = now()
     delegation.revoked_at = revoke_time
-    delegate_emp = await db.get(Employee, delegation.delegate_employee_id)
+    delegate_emp = (
+        await db.get(Employee, delegation.delegate_employee_id)
+        if delegation.delegate_employee_id
+        else None
+    )
+    delegate_req = (
+        await db.get(Requester, delegation.delegate_requester_id)
+        if delegation.delegate_requester_id
+        else None
+    )
+    delegate_name = (
+        delegate_emp.full_name
+        if delegate_emp
+        else (delegate_req.full_name if delegate_req else None)
+    )
 
     record_ticket_event(
         db,
@@ -2498,14 +2714,14 @@ async def revoke_delegation(
         actor_role=staff_user.role if staff_user else "employee",
         changes={
             "delegation_id": str(delegation.id),
-            "delegate_name": delegate_emp.full_name if delegate_emp else None,
+            "delegate_name": delegate_name,
             "represented_requester": ticket.requester_name,
         },
         at=revoke_time,
     )
     await db.commit()
     await db.refresh(delegation)
-    return build_delegation_out(delegation, delegate_emp)
+    return build_delegation_out(delegation, delegate_emp, delegate_req)
 
 
 @router.post("/link-requester", response_model=LinkTicketRequesterOut)

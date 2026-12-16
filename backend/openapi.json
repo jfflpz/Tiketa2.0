@@ -3679,6 +3679,30 @@
             ],
             "title": "Delegate Employee Number"
           },
+          "delegate_external_ref": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delegate External Ref"
+          },
+          "delegate_requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delegate Requester Id"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -3711,9 +3735,16 @@
             "type": "string"
           },
           "delegate_employee_id": {
-            "format": "uuid",
-            "title": "Delegate Employee Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delegate Employee Id"
           },
           "delegate_employee_number": {
             "anyOf": [
@@ -3726,6 +3757,17 @@
             ],
             "title": "Delegate Employee Number"
           },
+          "delegate_external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delegate External Ref"
+          },
           "delegate_name": {
             "anyOf": [
               {
@@ -3736,6 +3778,27 @@
               }
             ],
             "title": "Delegate Name"
+          },
+          "delegate_requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delegate Requester Id"
+          },
+          "delegate_type": {
+            "default": "employee",
+            "enum": [
+              "employee",
+              "nonemployee"
+            ],
+            "title": "Delegate Type",
+            "type": "string"
           },
           "expires_at": {
             "anyOf": [
@@ -3811,7 +3874,6 @@
         "required": [
           "id",
           "ticket_id",
-          "delegate_employee_id",
           "can_track",
           "can_confirm",
           "created_at"
@@ -4797,14 +4859,28 @@
             "title": "Assigned Tech Id"
           },
           "date_finished": {
-            "format": "date",
-            "title": "Date Finished",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Finished"
           },
           "date_started": {
-            "format": "date",
-            "title": "Date Started",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Started"
           },
           "department_id": {
             "anyOf": [
@@ -4850,12 +4926,19 @@
             "title": "Location Id"
           },
           "mode": {
-            "enum": [
-              "REM",
-              "SITE"
+            "anyOf": [
+              {
+                "enum": [
+                  "REM",
+                  "SITE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Mode",
-            "type": "string"
+            "title": "Mode"
           },
           "requester_id": {
             "anyOf": [
@@ -4906,30 +4989,42 @@
             "title": "Subcategory Code"
           },
           "task_code": {
-            "maxLength": 50,
-            "minLength": 1,
-            "title": "Task Code",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Code"
           },
           "time_finished": {
-            "format": "time",
-            "title": "Time Finished",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Finished"
           },
           "time_started": {
-            "format": "time",
-            "title": "Time Started",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Started"
           }
         },
-        "required": [
-          "task_code",
-          "mode",
-          "date_started",
-          "time_started",
-          "date_finished",
-          "time_finished"
-        ],
         "title": "PastJobLogInput",
         "type": "object"
       },
@@ -5989,6 +6084,18 @@
             ],
             "title": "Asset Id"
           },
+          "assigned_tech_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Tech Id"
+          },
           "company_id": {
             "anyOf": [
               {
@@ -6001,6 +6108,30 @@
             ],
             "title": "Company Id"
           },
+          "date_finished": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Finished"
+          },
+          "date_started": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Started"
+          },
           "department_id": {
             "anyOf": [
               {
@@ -6012,6 +6143,18 @@
               }
             ],
             "title": "Department Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "diagnosis": {
             "anyOf": [
@@ -6036,6 +6179,21 @@
               }
             ],
             "title": "Location Id"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "REM",
+                  "SITE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
           },
           "requester_name": {
             "anyOf": [
@@ -6128,6 +6286,30 @@
               }
             ],
             "title": "Task Code"
+          },
+          "time_finished": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Finished"
+          },
+          "time_started": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Started"
           }
         },
         "title": "ServiceRecordUpdate",
