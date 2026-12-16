@@ -56,6 +56,14 @@ from app.services.tickets import (
 router = APIRouter(prefix="/calendar", tags=["Calendar"])
 
 
+def _ensure_not_past_date(target_date: date, label: str = "Scheduled date") -> None:
+    today_local = local(now()).date()
+    if target_date < today_local:
+        raise HTTPException(
+            422, f"{label} cannot be in the past (before {today_local.isoformat()})"
+        )
+
+
 async def _build_reschedule_out(
     db, req: RescheduleRequest, ticket_code: str
 ) -> RescheduleRequestOut:
@@ -394,6 +402,7 @@ async def create_branch_schedule(
     db: DB,
     user: SupervisorOrAdmin,
 ):
+    _ensure_not_past_date(body.scheduled_date, "Scheduled date")
     tech = await db.get(User, body.technician_id)
     if not tech or not tech.is_active:
         raise HTTPException(404, "Assigned technician not found or inactive")
@@ -684,6 +693,8 @@ async def update_branch_schedule(
             active_linked.location_id = body.location_id
             active_linked.updated_at = now()
     if body.scheduled_date is not None:
+        if body.scheduled_date != sched.scheduled_date:
+            _ensure_not_past_date(body.scheduled_date, "Scheduled date")
         sched.scheduled_date = body.scheduled_date
         if active_linked:
             active_linked.scheduled_date = body.scheduled_date
@@ -767,6 +778,7 @@ async def reschedule_assignment(
         raise HTTPException(403, "You can only reschedule your own assigned work")
     if ticket.scheduled_date == body.proposed_date:
         raise HTTPException(409, "Proposed date matches the current scheduled date")
+    _ensure_not_past_date(body.proposed_date, "Proposed reschedule date")
 
     reason = body.reason.strip() if body.reason else None
     action_time = now()

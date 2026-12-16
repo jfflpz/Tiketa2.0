@@ -3,7 +3,7 @@ from app.models.asset import Asset
 from app.models.base import Base
 from app.models.company import Company
 from app.models.department import Department
-from app.models.employee import Employee, Requester
+from app.models.employee import Employee, EmployeeProfileRequest, Requester
 from app.models.location import Location
 from app.models.location_observation import LocationObservation
 from app.models.repair_note import (
@@ -37,6 +37,7 @@ __all__ = [
     "Company",
     "Department",
     "Employee",
+    "EmployeeProfileRequest",
     "Location",
     "LocationDepartment",
     "LocationObservation",
