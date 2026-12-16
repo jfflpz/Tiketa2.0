@@ -883,8 +883,15 @@ export const ticketsApi = {
     );
     return res.data;
     },
-    downloadJobLogsXLSX: async (signal?: AbortSignal) => {
+    downloadJobLogsXLSX: async (
+    paramsOrSignal?: { date_from?: string; date_to?: string } | AbortSignal,
+    maybeSignal?: AbortSignal
+    ) => {
+    const isSignal = paramsOrSignal instanceof AbortSignal;
+    const params = isSignal ? undefined : paramsOrSignal;
+    const signal = isSignal ? paramsOrSignal : maybeSignal;
     const res = await apiClient.get('/tickets/job-logs/export', {
+        params,
         responseType: 'blob',
         signal,
     });

@@ -73,7 +73,7 @@ export const QuickIntakeModal = () => {
           </div>
         ) : (
           <form onSubmit={form.handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-            <div className={`flex-1 overflow-y-auto p-6 space-y-4 min-h-0 ${form.isSubmitting ? 'opacity-70 pointer-events-none' : ''}`}>
+            <div className={`flex-1 overflow-y-auto overflow-x-hidden p-6 space-y-4 min-h-0 ${form.isSubmitting ? 'opacity-70 pointer-events-none' : ''}`}>
               <div className="grid grid-cols-2 gap-1.5 bg-canvas p-1 rounded-xl border border-line">
                 <button
                   type="button"
@@ -265,8 +265,8 @@ export const QuickIntakeModal = () => {
                   className={fieldClass + ' mt-1'}
                 />
               </label>
-              <label className="block text-xs font-semibold text-ink">Issue / Task Category
-                <select value={form.taskCode} onChange={(event) => form.setTaskCode(event.target.value as TaskCategoryCode)} className={fieldClass + ' mt-1'}>
+              <label className="block min-w-0 text-xs font-semibold text-ink">Issue / Task Category
+                <select value={form.taskCode} onChange={(event) => form.setTaskCode(event.target.value as TaskCategoryCode)} className={fieldClass + ' mt-1 min-w-0 max-w-full truncate'}>
                   {tasks.map((task) => <option key={task.code} value={task.code}>{task.name}</option>)}
                 </select>
               </label>

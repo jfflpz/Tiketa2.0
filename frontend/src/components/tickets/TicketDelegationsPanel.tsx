@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Users, Plus, Trash2, ShieldCheck, Eye, Clock, Loader2 } from 'lucide-react';
+import { directoryApi } from '../../api/client';
+import { getOrCreateKioskSessionId } from '../../utils/session';
 import { useAppStore } from '../../store/useAppStore';
 
 export interface TicketDelegationsPanelProps {
@@ -18,6 +20,8 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
   const delegations = useAppStore(
     (state) => state.ticketDelegations[ticketId] ?? EMPTY_DELEGATIONS
   );
+  const currentUser = useAppStore((state) => state.currentUser);
+  const employeeMatchToken = useAppStore((state) => state.employeeMatchToken);
   const fetchTicketDelegations = useAppStore((state) => state.fetchTicketDelegations);
   const grantTicketDelegation = useAppStore((state) => state.grantTicketDelegation);
   const revokeTicketDelegation = useAppStore((state) => state.revokeTicketDelegation);
@@ -28,10 +32,71 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
   const [showGrantForm, setShowGrantForm] = useState(false);
 
   const [delegateEmpNum, setDelegateEmpNum] = useState('');
+  const [delegatePreview, setDelegatePreview] = useState<{
+    name: string;
+    scope: string;
+  } | null>(null);
+  const [isLookingUpDelegate, setIsLookingUpDelegate] = useState(false);
+  const [delegateLookupError, setDelegateLookupError] = useState<string | null>(null);
+  const lookupSeqRef = useRef(0);
   const [canTrack, setCanTrack] = useState(true);
   const [canConfirm, setCanConfirm] = useState(false);
   const [expiresAt, setExpiresAt] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const seq = ++lookupSeqRef.current;
+    setDelegatePreview(null);
+    setDelegateLookupError(null);
+    const cleanDigits = delegateEmpNum.trim().replace(/^FS-/i, '');
+    if (!showGrantForm || !/^[0-9]{1,50}$/.test(cleanDigits)) {
+      setIsLookingUpDelegate(false);
+      return;
+    }
+    if (!currentUser && !employeeMatchToken) {
+      setIsLookingUpDelegate(false);
+      return;
+    }
+    let cancelled = false;
+    setIsLookingUpDelegate(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        if (currentUser) {
+          const emp = await directoryApi.lookupEmployee(cleanDigits);
+          if (cancelled || seq !== lookupSeqRef.current) return;
+          if (!emp.is_active) {
+            setDelegateLookupError('Employee account is inactive.');
+          } else {
+            setDelegatePreview({
+              name: emp.full_name,
+              scope: `${emp.location_name} — ${emp.department_name}`,
+            });
+          }
+        } else if (employeeMatchToken) {
+          const preview = await directoryApi.previewCoworker(
+            { employee_id: cleanDigits, match_token: employeeMatchToken },
+            getOrCreateKioskSessionId()
+          );
+          if (cancelled || seq !== lookupSeqRef.current) return;
+          setDelegatePreview({
+            name: preview.employee.full_name,
+            scope: `${preview.employee.location_name} — ${preview.employee.department_name}`,
+          });
+        }
+      } catch {
+        if (cancelled || seq !== lookupSeqRef.current) return;
+        setDelegateLookupError('Employee ID not found or inactive.');
+      } finally {
+        if (!cancelled && seq === lookupSeqRef.current) {
+          setIsLookingUpDelegate(false);
+        }
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [delegateEmpNum, showGrantForm, currentUser, employeeMatchToken]);
 
   useEffect(() => {
     if (!ticketId || ticketId.startsWith('t-') || ticketId.startsWith('tracked-')) return;
@@ -139,6 +204,25 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
                 disabled={isSubmitting}
                 className="w-full px-3 py-1.5 rounded-xl bg-surface border border-line text-xs text-ink font-mono focus:outline-none focus:border-zinc-500"
               />
+              {isLookingUpDelegate && (
+                <p className="mt-1 text-[11px] text-ink-subtle inline-flex items-center gap-1">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <span>Looking up owner...</span>
+                </p>
+              )}
+              {!isLookingUpDelegate && delegatePreview && (
+                <p
+                  data-testid="delegate-owner-preview"
+                  className="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+                >
+                  Owner: {delegatePreview.name} ({delegatePreview.scope})
+                </p>
+              )}
+              {!isLookingUpDelegate && delegateLookupError && (
+                <p className="mt-1 text-[11px] font-medium text-rose-600">
+                  {delegateLookupError}
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-ink mb-1">

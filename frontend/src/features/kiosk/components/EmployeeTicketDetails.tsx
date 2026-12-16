@@ -215,7 +215,7 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
           </div>
           <div>
             <span className="text-ink-subtle block text-[11px]">Assigned Technician:</span>
-            <span className="font-semibold text-brand">{ticket.workedBy || 'Awaiting Triage'}</span>
+            <span className="font-semibold text-brand">{ticket.workedBy || 'Waiting for IT Staff'}</span>
           </div>
         </div>
         <div className="pt-2 border-t border-line/60">

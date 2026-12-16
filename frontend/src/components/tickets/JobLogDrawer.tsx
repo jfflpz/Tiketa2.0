@@ -44,6 +44,27 @@ export const JobLogDrawer: React.FC = () => {
   const [notesDraft, setNotesDraft] = useState('');
   const [drawerTab, setDrawerTab] = useState<'CHAT' | 'JOB_LOG' | 'HISTORY'>('JOB_LOG');
   const [, setIsSavingNotes] = useState(false);
+  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+
+  const requestGuardedAction = useCallback(
+    (action: () => void) => {
+      if (hasUnsavedEdits) {
+        setPendingAction(() => action);
+      } else {
+        action();
+      }
+    },
+    [hasUnsavedEdits]
+  );
+
+  const closeDrawer = useCallback(() => {
+    requestGuardedAction(() => {
+      setHasUnsavedEdits(false);
+      setPendingAction(null);
+      setSelectedTicketId(null);
+    });
+  }, [requestGuardedAction, setSelectedTicketId]);
 
   const drawerRef = useRef<HTMLDivElement>(null);
   const triggerElementRef = useRef<HTMLElement | null>(null);
@@ -87,12 +108,12 @@ export const JobLogDrawer: React.FC = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        setSelectedTicketId(null);
+        closeDrawer();
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [selectedTicketId, setSelectedTicketId]);
+  }, [selectedTicketId, closeDrawer]);
 
   // Focus containment (Tab trap inside topmost drawer)
   const handleDrawerKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -250,7 +271,7 @@ export const JobLogDrawer: React.FC = () => {
     <div className="fixed inset-0 z-[70] flex justify-end bg-black/30 backdrop-blur-[1px] animate-fade-in">
       <div
         className="fixed inset-0"
-        onClick={() => setSelectedTicketId(null)}
+        onClick={closeDrawer}
         aria-hidden="true"
       />
       <aside
@@ -263,11 +284,43 @@ export const JobLogDrawer: React.FC = () => {
           ticket={ticket}
           drawerTab={drawerTab}
           messageCount={messages.length}
-          onSelectTab={setDrawerTab}
+          onSelectTab={(tab) => requestGuardedAction(() => setDrawerTab(tab))}
           onCopyShareLink={() => copyTicketShareLink(ticket.ticketCode, ticket.id)}
           onRequestValidation={() => requestValidation(ticket.id)}
-          onClose={() => setSelectedTicketId(null)}
+          onClose={closeDrawer}
         />
+
+        {pendingAction && (
+          <div
+            role="alert"
+            className="mx-3.5 sm:mx-5 mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <span className="font-semibold text-amber-900">
+              You have unsaved ticket edits. Discard changes?
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingAction(null)}
+                className="px-2.5 py-1 rounded-lg bg-white border border-line text-ink font-semibold"
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = pendingAction;
+                  setHasUnsavedEdits(false);
+                  setPendingAction(null);
+                  act();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold"
+              >
+                Discard Changes
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Drawer Body */}
         <div className="p-3.5 sm:p-5 pb-4 overflow-y-auto flex-1 space-y-3.5">
@@ -413,6 +466,7 @@ export const JobLogDrawer: React.FC = () => {
                 onAssignTicket={assignTicket}
                 onSaveJobLog={handleSaveJobLog}
                 onUpdateMode={(mode) => updateTicketMode(ticket.id, mode)}
+                onDirtyChange={setHasUnsavedEdits}
               />
               <TicketDelegationsPanel
                 ticketId={ticket.id}
@@ -475,7 +529,7 @@ export const JobLogDrawer: React.FC = () => {
             )}
             <button
               type="button"
-              onClick={() => setSelectedTicketId(null)}
+              onClick={closeDrawer}
               className="px-3 py-2 bg-surface hover:bg-zinc-100 text-ink-subtle border border-line text-xs font-medium rounded-xl transition-colors press-fx shrink-0"
             >
               Close

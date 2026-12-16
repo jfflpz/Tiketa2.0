@@ -29,7 +29,7 @@ export const TechnicianActivityFeed: React.FC<TechnicianActivityFeedProps> = ({
           onClick={onOpenQueue}
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-bold transition-colors press-fx"
         >
-          <span>Open Full IT Triage Queue</span>
+          <span>Open Full IT Ticket Queue</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>
