@@ -20,6 +20,7 @@ from app.models import (
     TaskCategory,
     TechnicianSchedule,
     Ticket,
+    TicketComment,
     TicketTechnician,
     User,
     UserProfilePhoto,
@@ -707,9 +708,44 @@ async def delete_branch_schedule(
     db: DB,
     user: SupervisorOrAdmin,
 ):
-    sched = await db.get(TechnicianSchedule, schedule_id)
+    sched = await db.get(TechnicianSchedule, schedule_id, with_for_update=True)
     if not sched:
         raise HTTPException(404, "Schedule not found")
+    linked_ticket_id = sched.ticket_id
+    if linked_ticket_id:
+        ticket = await db.get(Ticket, linked_ticket_id, with_for_update=True)
+        if ticket:
+            if ticket.status in ("RESL", "CLSD"):
+                raise HTTPException(
+                    409,
+                    "Cannot delete schedule after its linked dispatch ticket is resolved or closed",
+                )
+            has_comments = await db.scalar(
+                select(TicketComment.id)
+                .where(TicketComment.ticket_id == ticket.id)
+                .limit(1)
+            )
+            if (
+                has_comments
+                or ticket.diagnosis_enc
+                or ticket.resolution_notes_enc
+                or ticket.is_paused
+                or (ticket.active_labor_seconds or 0) > 0
+            ):
+                raise HTTPException(
+                    409,
+                    "Cannot delete schedule after technician work or comments have been logged",
+                )
+            await db.delete(sched)
+            await db.flush()
+            await db.delete(ticket)
+            await db.commit()
+            await invalidate_queue_version()
+            return {
+                "ok": True,
+                "id": str(schedule_id),
+                "deleted_ticket_id": str(linked_ticket_id),
+            }
     await db.delete(sched)
     await db.commit()
     return {"ok": True, "id": str(schedule_id)}
