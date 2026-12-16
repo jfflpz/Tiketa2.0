@@ -251,6 +251,26 @@ class QuickIntakeInput(TicketInput):
     )
 
 
+class PastJobLogInput(Input):
+    employee_id: str | None = Field(
+        default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
+    )
+    requester_id: UUID | None = None
+    location_id: UUID | None = None
+    department_id: UUID | None = None
+    site_location: str | None = Field(default=None, max_length=150)
+    task_code: str = Field(min_length=1, max_length=50)
+    subcategory_code: str | None = Field(default=None, max_length=50)
+    mode: Literal["REM", "SITE"]
+    assigned_tech_id: UUID | None = None
+    date_started: date
+    time_started: time
+    date_finished: date
+    time_finished: time
+    description: str = Field(default="", max_length=20000)
+    resolution_notes: str | None = Field(default=None, max_length=20000)
+
+
 class ServiceRecordUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     task_code: str | None = Field(default=None, max_length=50)

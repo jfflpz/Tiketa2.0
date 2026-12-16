@@ -4781,6 +4781,158 @@
         "title": "PasswordRecoveryRequest",
         "type": "object"
       },
+      "PastJobLogInput": {
+        "additionalProperties": false,
+        "properties": {
+          "assigned_tech_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned Tech Id"
+          },
+          "date_finished": {
+            "format": "date",
+            "title": "Date Finished",
+            "type": "string"
+          },
+          "date_started": {
+            "format": "date",
+            "title": "Date Started",
+            "type": "string"
+          },
+          "department_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Description",
+            "type": "string"
+          },
+          "employee_id": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[0-9]{1,50}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Id"
+          },
+          "location_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Id"
+          },
+          "mode": {
+            "enum": [
+              "REM",
+              "SITE"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Id"
+          },
+          "resolution_notes": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Notes"
+          },
+          "site_location": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Site Location"
+          },
+          "subcategory_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory Code"
+          },
+          "task_code": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Task Code",
+            "type": "string"
+          },
+          "time_finished": {
+            "format": "time",
+            "title": "Time Finished",
+            "type": "string"
+          },
+          "time_started": {
+            "format": "time",
+            "title": "Time Started",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_code",
+          "mode",
+          "date_started",
+          "time_started",
+          "date_finished",
+          "time_finished"
+        ],
+        "title": "PastJobLogInput",
+        "type": "object"
+      },
       "PauseInput": {
         "additionalProperties": false,
         "properties": {
@@ -13680,6 +13832,52 @@
           }
         },
         "summary": "My Tickets",
+        "tags": [
+          "Tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/past-job": {
+      "post": {
+        "operationId": "past_job_log_api_v1_tickets_past_job_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PastJobLogInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Past Job Log",
         "tags": [
           "Tickets"
         ]
