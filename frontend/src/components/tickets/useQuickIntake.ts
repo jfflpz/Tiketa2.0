@@ -267,8 +267,8 @@ export const useQuickIntake = () => {
     event.preventDefault();
     if (submitting.current || !canSubmit) return;
     const details = description.trim();
-    if (details.length < 10 || details.length > 20000) {
-      setError('Enter between 10 and 20,000 characters in Technical Symptoms & Details.');
+    if (details.length > 20000) {
+      setError('Technical Symptoms & Details must be 20,000 characters or fewer.');
       return;
     }
     const cleanReporterId = reporterEmployeeId.trim();

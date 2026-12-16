@@ -237,10 +237,10 @@ export const CategoryCatalogView: React.FC = () => {
           </div>
           <h1 className="text-xl font-bold tracking-tight text-ink mt-1 flex items-center gap-2">
             <Tags className="w-5 h-5 text-amber-600" />
-            <span>Category Catalog &amp; Default Risks</span>
+            <span>Category Catalog &amp; Severity Levels</span>
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Manage hierarchical task categories, inherited risk defaults, and category audit history.
+            Manage hierarchical task categories, inherited severity levels, and category audit history.
           </p>
         </div>
 
@@ -289,7 +289,7 @@ export const CategoryCatalogView: React.FC = () => {
                 <tr className="bg-canvas text-ink-subtle text-[11px] font-semibold border-y border-line">
                   <th className="py-2.5 px-3">Code</th>
                   <th className="py-2.5 px-3">Name</th>
-                  <th className="py-2.5 px-3">Effective Risk</th>
+                  <th className="py-2.5 px-3">Severity Level</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-right">Actions</th>
                 </tr>
@@ -434,10 +434,10 @@ export const CategoryCatalogView: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="cat-risk-select" className="block font-semibold text-ink mb-1">Default Risk</label>
+                  <label htmlFor="cat-risk-select" className="block font-semibold text-ink mb-1">Severity Level</label>
                   <select
                     id="cat-risk-select"
-                    aria-label="Default Risk"
+                    aria-label="Severity Level"
                     value={defaultRisk}
                     onChange={(e) => setDefaultRisk(e.target.value as RiskLevel | '')}
                     className="w-full px-2.5 py-1.5 rounded-xl bg-canvas border border-line"
@@ -446,7 +446,6 @@ export const CategoryCatalogView: React.FC = () => {
                     <option value="Low">Low</option>
                     <option value="Medium">Medium</option>
                     <option value="High">High</option>
-                    <option value="Critical">Critical</option>
                   </select>
                 </div>
                 {editingCategory && (

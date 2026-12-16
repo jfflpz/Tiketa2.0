@@ -276,11 +276,11 @@ export const QuickIntakeModal = () => {
                 </select>
               </label>
               <label className="block text-xs font-semibold text-ink">Technical Symptoms &amp; Details
-                <textarea required minLength={10} maxLength={20000} rows={3} value={form.description}
+                <textarea maxLength={20000} rows={3} value={form.description}
                   onChange={(event) => form.setDescription(event.target.value)} aria-describedby="quick-intake-details-help"
-                  placeholder="Describe the issue, booth number, or error message…" className={fieldClass + ' mt-1'} />
+                  placeholder="Optional: describe the issue, booth number, or error message…" className={fieldClass + ' mt-1'} />
               </label>
-              <p id="quick-intake-details-help" className="text-xs text-ink-subtle">10–20,000 characters. Saved in the ticket description.</p>
+              <p id="quick-intake-details-help" className="text-xs text-ink-subtle">Optional (up to 20,000 characters). Leave blank if not needed.</p>
               {form.error && <p role="alert" className="text-sm text-red-600">{form.error}</p>}
             </div>
 
