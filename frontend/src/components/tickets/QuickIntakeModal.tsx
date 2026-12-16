@@ -241,12 +241,67 @@ export const QuickIntakeModal = () => {
                           </option>
                         ))}
                       </select>
-                      {form.selectedNonEmployee?.external_ref && (
-                        <p className="text-[11px] text-ink-subtle">
-                          Assigned Non-Employee Ref:{' '}
-                          <strong className="font-mono text-ink">{form.selectedNonEmployee.external_ref}</strong>
-                          {form.selectedNonEmployee.email ? ' (usable on /report)' : ' (add email to enable /report)'}
-                        </p>
+                      {form.selectedNonEmployee && (
+                        <div className="space-y-2 pt-1">
+                          {form.selectedNonEmployee.external_ref && (
+                            <p className="text-[11px] text-ink-subtle">
+                              Assigned Non-Employee Ref:{' '}
+                              <strong className="font-mono text-ink">{form.selectedNonEmployee.external_ref}</strong>
+                              {form.selectedNonEmployee.email ? ' (usable on /report)' : ' (add email to enable /report)'}
+                            </p>
+                          )}
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="text-[11px] font-semibold text-ink">
+                              Ticket Terminal Hub
+                              <select
+                                aria-label="Ticket Terminal Hub"
+                                value={form.nonEmpTicketLocationId}
+                                onChange={(e) => {
+                                  const nextLocId = e.target.value;
+                                  form.setNonEmpTicketLocationId(nextLocId);
+                                  if (!dictionaries) return;
+                                  const mappings = (dictionaries.location_departments || []).filter(
+                                    (ld) => ld.location_id === nextLocId
+                                  );
+                                  const valid =
+                                    mappings.length > 0
+                                      ? dictionaries.departments.filter(
+                                          (d) =>
+                                            mappings.some((m) => m.department_id === d.id) ||
+                                            d.code.toUpperCase() === 'NA' ||
+                                            d.name.trim().toUpperCase() === 'N/A'
+                                        )
+                                      : dictionaries.departments;
+                                  if (valid.length > 0 && !valid.some((d) => d.id === form.nonEmpTicketDeptId)) {
+                                    form.setNonEmpTicketDeptId(valid[0].id);
+                                  }
+                                }}
+                                className={fieldClass + ' mt-1'}
+                              >
+                                {(dictionaries?.locations ?? []).map((loc) => (
+                                  <option key={loc.id} value={loc.id}>
+                                    {loc.name} ({loc.code})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="text-[11px] font-semibold text-ink">
+                              Ticket Department
+                              <select
+                                aria-label="Ticket Department"
+                                value={form.nonEmpTicketDeptId}
+                                onChange={(e) => form.setNonEmpTicketDeptId(e.target.value)}
+                                className={fieldClass + ' mt-1'}
+                              >
+                                {form.nonEmpTicketScopedDepartments.map((dept) => (
+                                  <option key={dept.id} value={dept.id}>
+                                    {dept.name} ({dept.code})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                        </div>
                       )}
                     </div>
                   )}
@@ -275,6 +330,18 @@ export const QuickIntakeModal = () => {
                   <option value="REM">Remote</option><option value="SITE">On-Site</option>
                 </select>
               </label>
+              <label className="block text-xs font-semibold text-ink">
+                Specific Site / Booth / Area (optional)
+                <input
+                  type="text"
+                  maxLength={150}
+                  value={form.siteLocation}
+                  onChange={(e) => form.setSiteLocation(e.target.value)}
+                  placeholder="e.g. Dispatch Window 2, Accounting Room, Booth 4"
+                  className={fieldClass + ' mt-1'}
+                />
+              </label>
+
               <label className="block text-xs font-semibold text-ink">Technical Symptoms &amp; Details
                 <textarea maxLength={20000} rows={3} value={form.description}
                   onChange={(event) => form.setDescription(event.target.value)} aria-describedby="quick-intake-details-help"

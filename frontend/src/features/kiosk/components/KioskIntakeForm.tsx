@@ -48,6 +48,8 @@ export interface KioskIntakeFormProps {
   activeHubName: string;
   selectedTask: TaskCategoryCode;
   onSelectTask: (code: TaskCategoryCode) => void;
+  siteLocation?: string;
+  onSiteLocationChange?: (val: string) => void;
   description: string;
   onDescriptionChange: (desc: string) => void;
   isReportingOnBehalf?: boolean;
@@ -142,6 +144,8 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
   onCaptureLocation,
   selectedTask,
   onSelectTask,
+  siteLocation = '',
+  onSiteLocationChange,
   description,
   onDescriptionChange,
   isReportingOnBehalf = false,
@@ -798,6 +802,24 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
               ))}
             </div>
 
+            {onSiteLocationChange && (
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-ink">
+                  Specific Site / Booth / Area (Optional)
+                  <input
+                    type="text"
+                    maxLength={150}
+                    aria-label="Specific Site / Booth / Area (Optional)"
+                    value={siteLocation}
+                    onChange={(e) => onSiteLocationChange(e.target.value)}
+                    disabled={!isMatched}
+                    placeholder="e.g. Dispatch Window 2, Accounting Room, Booth 4"
+                    className="w-full mt-1 px-4 py-2.5 bg-canvas border border-line rounded-2xl text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15 transition-all"
+                  />
+                </label>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <textarea
                 aria-label="Issue description and notes"
@@ -884,6 +906,11 @@ export const KioskIntakeForm: React.FC<KioskIntakeFormProps> = ({
                     <div className="text-[11px] text-ink-subtle">
                       {employeeProfile.location} • {employeeProfile.department}
                     </div>
+                    {siteLocation.trim() && (
+                      <div className="text-[11px] text-ink-muted font-medium">
+                        Site: {siteLocation.trim()}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div className="text-ink-subtle">Enter your Employee ID &amp; email on the left</div>

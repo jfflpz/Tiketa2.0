@@ -249,6 +249,7 @@ export interface PublicSubmitTicketResponse extends PublicTicketResponse {
     company_name?: string | null;
     location_name?: string | null;
     department_name?: string | null;
+    site_location?: string | null;
     task_name?: string | null;
 }
 
@@ -257,6 +258,7 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     company_id: string;
     location_id: string;
     department_id: string;
+    site_location?: string | null;
     requester_name: string;
     employee_id_number?: string | null;
     task_code: string;
@@ -670,6 +672,7 @@ export const ticketsApi = {
     task_code: string;
     reported_issue_code?: string;
     description: string;
+    site_location?: string | null;
     match_token: string;
     observation_id?: string | null;
     }, sessionId?: string): Promise<PublicSubmitTicketResponse> => {
@@ -747,6 +750,7 @@ export const ticketsApi = {
         company_id?: string;
         location_id?: string;
         department_id?: string;
+        site_location?: string | null;
         requester_name?: string;
         asset_id?: string | null;
         service_cost?: number | string | null;
@@ -760,6 +764,9 @@ export const ticketsApi = {
     employee_id?: string | null;
     requester_id?: string | null;
     reporter_employee_id?: string | null;
+    location_id?: string | null;
+    department_id?: string | null;
+    site_location?: string | null;
     task_code: string;
     description: string;
     mode: SupportMode;

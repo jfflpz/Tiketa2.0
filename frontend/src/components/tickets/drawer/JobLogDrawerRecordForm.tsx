@@ -92,6 +92,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
       ''
   );
   const [editLocationId, setEditLocationId] = useState(ticket.locationId || '');
+  const [editSiteLocation, setEditSiteLocation] = useState(ticket.siteLocation || '');
   const [editDepartmentId, setEditDepartmentId] = useState(ticket.departmentId || '');
   const [editRequestor, setEditRequestor] = useState(ticket.requestor === 'Unspecified' ? '' : ticket.requestor);
   const [editAssetId, setEditAssetId] = useState(ticket.assetId || '');
@@ -126,6 +127,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
     isEditingInfo &&
     (editCompanyId !== initialCompanyId ||
       editLocationId !== (ticket.locationId || '') ||
+      editSiteLocation !== (ticket.siteLocation || '') ||
       editDepartmentId !== (ticket.departmentId || '') ||
       editRequestor !== initialRequestor ||
       editAssetId !== (ticket.assetId || '') ||
@@ -147,6 +149,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
         ''
     );
     setEditLocationId(ticket.locationId || '');
+    setEditSiteLocation(ticket.siteLocation || '');
     setEditDepartmentId(ticket.departmentId || '');
     setEditRequestor(ticket.requestor === 'Unspecified' ? '' : ticket.requestor);
     setEditAssetId(ticket.assetId || '');
@@ -189,6 +192,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
         company_id: editCompanyId || undefined,
         location_id: editLocationId || undefined,
         department_id: editDepartmentId || undefined,
+        site_location: editSiteLocation.trim() || null,
         requester_name: editRequestor.trim() || 'Unspecified',
         asset_id: editAssetId || null,
         service_cost: editServiceCost.trim() ? Number(editServiceCost) : null,
@@ -314,6 +318,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                         onClick={() => {
                           setEditCompanyId(initialCompanyId);
                           setEditLocationId(ticket.locationId || '');
+                          setEditSiteLocation(ticket.siteLocation || '');
                           setEditDepartmentId(ticket.departmentId || '');
                           setEditRequestor(initialRequestor);
                           setEditAssetId(ticket.assetId || '');
@@ -444,6 +449,26 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                     </option>
                   ))}
                 </select>
+              )}
+            </div>
+
+            {/* Specific Site / Area */}
+            <div className="px-3.5 py-2 flex items-center justify-between gap-4 text-xs">
+              <span className="text-ink-subtle font-medium">Specific Site / Area</span>
+              {!isEditingInfo ? (
+                <span className="font-semibold text-ink text-right">
+                  {ticket.siteLocation || '—'}
+                </span>
+              ) : (
+                <input
+                  type="text"
+                  maxLength={150}
+                  aria-label="Specific Site / Area"
+                  placeholder="e.g. Window 2 / Booth 4"
+                  value={editSiteLocation}
+                  onChange={(e) => setEditSiteLocation(e.target.value)}
+                  className="px-2.5 py-1 bg-surface border border-line rounded-lg text-xs font-semibold text-ink focus:border-orange-500 focus:outline-none w-48 text-right"
+                />
               )}
             </div>
 

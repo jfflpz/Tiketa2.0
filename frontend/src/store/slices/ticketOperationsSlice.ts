@@ -20,6 +20,9 @@ export interface TicketOperationsSlice {
     employeeId?: string;
     requesterId?: string;
     reporterEmployeeId?: string;
+    locationId?: string;
+    departmentId?: string;
+    siteLocation?: string;
     taskCode: TaskCategoryCode;
     description: string;
     mode: SupportMode;
@@ -90,6 +93,9 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
         employee_id: input.employeeId || undefined,
         requester_id: input.requesterId || undefined,
         reporter_employee_id: input.reporterEmployeeId || undefined,
+        ...(input.locationId ? { location_id: input.locationId } : {}),
+        ...(input.departmentId ? { department_id: input.departmentId } : {}),
+        ...(input.siteLocation?.trim() ? { site_location: input.siteLocation.trim() } : {}),
         task_code: input.taskCode,
         description: input.description,
         mode: input.mode,

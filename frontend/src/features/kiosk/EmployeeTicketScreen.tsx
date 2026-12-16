@@ -326,6 +326,8 @@ export const EmployeeTicketScreen: React.FC = () => {
                 activeHubName={intake.activeHub.name}
                 selectedTask={intake.selectedTask}
                 onSelectTask={intake.setSelectedTask}
+                siteLocation={intake.siteLocation}
+                onSiteLocationChange={intake.setSiteLocation}
                 description={intake.description}
                 onDescriptionChange={intake.setDescription}
                 isReportingOnBehalf={intake.isReportingOnBehalf}
