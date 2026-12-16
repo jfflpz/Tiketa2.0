@@ -96,7 +96,7 @@ describe('Pilot Batch 3 Frontend (#18-#22)', () => {
       expect(createSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           employee_id: '998877',
-          requester_name: 'Walk-in Driver Cruz',
+          requester_name: 'Cruz, Walk-in Driver',
           location_id: 'loc-1',
         })
       );
@@ -127,7 +127,7 @@ describe('Pilot Batch 3 Frontend (#18-#22)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /Propose Employee Profile/i }));
     fireEvent.change(screen.getByPlaceholderText('e.g. 1042'), { target: { value: '3055' } });
-    fireEvent.change(screen.getByPlaceholderText(/Elena R\. Bautista/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Bautista, Elena R\./i), {
       target: { value: 'Elena Bautista' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Submit for Validation/i }));
@@ -136,7 +136,7 @@ describe('Pilot Batch 3 Frontend (#18-#22)', () => {
       expect(empPropSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           employee_id: '3055',
-          full_name: 'Elena Bautista',
+          full_name: 'Bautista, Elena',
         })
       );
     });

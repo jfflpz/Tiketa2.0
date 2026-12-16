@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Fingerprint, X, AlertCircle, Loader2, Building2, Briefcase } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
 import type { EmployeeCreateInput } from '../../../api/client';
+import { formatPersonNameLastFirst } from '../../../utils/nameFormat';
 
 export interface AddEmployeeModalProps {
   isOpen: boolean;
@@ -81,7 +82,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
     setFormError(null);
 
     const cleanEmpId = empId.trim();
-    const cleanName = name.trim();
+    const cleanName = formatPersonNameLastFirst(name);
     const cleanEmail = email.trim().toLowerCase();
 
     if (!cleanEmpId) {
@@ -213,9 +214,10 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
             <input
               type="text"
               required
-              placeholder="e.g. Elena R. Bautista"
+              placeholder="e.g. Bautista, Elena R."
               value={name}
               onChange={(e) => setName(e.target.value)}
+              onBlur={() => setName((prev) => formatPersonNameLastFirst(prev))}
               className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
             />
           </div>

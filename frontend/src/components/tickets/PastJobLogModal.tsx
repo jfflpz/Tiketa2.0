@@ -11,6 +11,7 @@ import {
 import { TASK_CATEGORIES } from '../../constants/domain';
 import { useAppStore } from '../../store/useAppStore';
 import { getManilaDateIso } from '../../utils/manilaDate';
+import { formatPersonNameLastFirst } from '../../utils/nameFormat';
 import { formatDurationCompact } from '../../utils/timeFormat';
 import type { SupportMode } from '../../types/ticket';
 
@@ -208,7 +209,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
     }
 
     const cleanEmpId = employee?.employee_id || employeeId.trim();
-    const cleanCustomName = requesterName.trim();
+    const cleanCustomName = formatPersonNameLastFirst(requesterName);
     const scopeUnlinked =
       (requesterType === 'employee' && !employee) ||
       (requesterType === 'nonemployee' && !selectedNonEmpId);
@@ -355,7 +356,8 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                     aria-label="Past Job Requester Name"
                     value={requesterName}
                     onChange={(e) => setRequesterName(e.target.value)}
-                    placeholder="Enter name if ID is not linked or left blank"
+                    onBlur={() => setRequesterName((prev) => formatPersonNameLastFirst(prev))}
+                    placeholder="Enter name if ID is not linked or left blank (Last, First)"
                     className={fieldClass + ' mt-1'}
                   />
                 </label>
@@ -425,7 +427,8 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                       aria-label="Past Job Requester Name"
                       value={requesterName}
                       onChange={(e) => setRequesterName(e.target.value)}
-                      placeholder="Enter visitor / vendor name if not in list"
+                      onBlur={() => setRequesterName((prev) => formatPersonNameLastFirst(prev))}
+                      placeholder="Enter visitor / vendor name (Last, First)"
                       className={fieldClass + ' mt-1'}
                     />
                   </label>

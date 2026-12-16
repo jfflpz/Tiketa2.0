@@ -7,6 +7,7 @@ import type {
     RequesterItem,
 } from '../../../api/client';
 import { useAppStore } from '../../../store/useAppStore';
+import { formatPersonNameLastFirst } from '../../../utils/nameFormat';
 
 export interface PromoteRequesterModalProps {
     isOpen: boolean;
@@ -80,7 +81,7 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
     setFormError(null);
 
     const cleanEmpId = empId.trim();
-    const cleanName = fullName.trim();
+    const cleanName = formatPersonNameLastFirst(fullName);
     const cleanEmail = email.trim().toLowerCase();
 
     if (!/^[0-9]{1,50}$/.test(cleanEmpId)) {
@@ -194,8 +195,10 @@ export const PromoteRequesterModal: React.FC<PromoteRequesterModalProps> = ({
                 <input
                 type="text"
                 required
+                placeholder="e.g. Reyes, Alex"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
+                onBlur={() => setFullName((prev) => formatPersonNameLastFirst(prev))}
                 disabled={isSubmitting}
                 className="w-full px-3 py-2 bg-canvas border border-line rounded-xl text-xs text-ink focus:outline-none
                 focus:border-orange-500"
