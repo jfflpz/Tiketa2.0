@@ -176,7 +176,7 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
                     : 'border-[#ECEEF2] bg-[#F8F9FA] text-zinc-600'
                 }`}
               >
-                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'it' ? 'bg-orange-500 text-white' : 'bg-zinc-200 text-zinc-600'}`}>
+                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'it' ? 'bg-orange-500 text-white' : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}`}>
                   <Wrench className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
@@ -197,7 +197,7 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
                     : 'border-[#ECEEF2] bg-[#F8F9FA] text-zinc-600'
                 }`}
               >
-                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'intern' ? 'bg-sky-500 text-white' : 'bg-zinc-200 text-zinc-600'}`}>
+                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'intern' ? 'bg-sky-500 text-white' : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}`}>
                   <GraduationCap className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
@@ -218,7 +218,7 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
                     : 'border-[#ECEEF2] bg-[#F8F9FA] text-zinc-600'
                 }`}
               >
-                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'supervisor' ? 'bg-indigo-600 text-white' : 'bg-zinc-200 text-zinc-600'}`}>
+                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'supervisor' ? 'bg-indigo-600 text-white' : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}`}>
                   <Shield className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
@@ -239,7 +239,7 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
                     : 'border-[#ECEEF2] bg-[#F8F9FA] text-zinc-600'
                 }`}
               >
-                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'admin' ? 'bg-emerald-600 text-white' : 'bg-zinc-200 text-zinc-600'}`}>
+                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'admin' ? 'bg-emerald-600 text-white' : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}`}>
                   <ShieldCheck className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">

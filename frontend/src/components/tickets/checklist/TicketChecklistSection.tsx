@@ -294,7 +294,7 @@ export const TicketChecklistSection: React.FC<TicketChecklistSectionProps> = ({
         <div className="p-3.5 rounded-xl bg-orange-500/5 border border-orange-200/80 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-orange-200 text-orange-700">
+              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white dark:bg-orange-500/15 border border-orange-200 dark:border-orange-500/30 text-orange-700 dark:text-orange-300">
                 {checklist.guideTaskCodeSnapshot}
               </span>
               <h4 className="text-xs font-bold text-ink">
@@ -309,7 +309,7 @@ export const TicketChecklistSection: React.FC<TicketChecklistSectionProps> = ({
           </div>
 
           {checklist.guideBody && (
-            <p className="text-[11px] text-zinc-600 leading-relaxed bg-white/70 p-2.5 rounded-lg border border-orange-100">
+            <p className="text-[11px] text-zinc-600 dark:text-ink-muted leading-relaxed bg-white/70 dark:bg-surface/80 p-2.5 rounded-lg border border-orange-100 dark:border-orange-500/25">
               {checklist.guideBody}
             </p>
           )}

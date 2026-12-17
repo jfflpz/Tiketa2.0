@@ -929,12 +929,12 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
           </div>
 
           {/* Modal Actions (Pinned) */}
-          <div className="p-4 px-6 border-t border-[#ECEEF2] bg-[#F8F9FA]/80 flex items-center justify-end gap-2.5 shrink-0">
+          <div className="p-4 px-6 border-t border-[#ECEEF2] bg-[#F8F9FA]/80 dark:bg-canvas/90 flex items-center justify-end gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-semibold transition-colors press-fx"
+              className="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-semibold transition-colors press-fx"
             >
               Cancel
             </button>

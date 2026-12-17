@@ -357,24 +357,37 @@ export const TeamAdministrationView: React.FC = () => {
 
       
 
-          <button
-            type="button"
-            onClick={() => setAddITModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Create IT Account</span>
-          </button>
+          {activeTab === 'EMPLOYEES' ? (
+            <button
+              type="button"
+              onClick={() => setAddEmployeeModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Employee</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setAddITModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Create IT Account</span>
+              </button>
 
-          <button
-            type="button"
-            aria-label="Add Employee Profile"
-            title="Add Employee Profile"
-            onClick={() => setAddEmployeeModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-surface dark:border dark:border-line dark:hover:bg-canvas text-white dark:text-ink text-xs font-bold shadow-sm transition-colors press-fx"
-          >
-            <Plus className="w-3.5 h-3.5" /> 
-          </button>
+              <button
+                type="button"
+                aria-label="Add Employee Profile"
+                title="Add Employee Profile"
+                onClick={() => setAddEmployeeModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-surface dark:border dark:border-line dark:hover:bg-canvas text-white dark:text-ink text-xs font-bold shadow-sm transition-colors press-fx"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 

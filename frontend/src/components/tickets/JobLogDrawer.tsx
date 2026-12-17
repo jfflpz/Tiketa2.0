@@ -341,7 +341,7 @@ export const JobLogDrawer: React.FC = () => {
               </p>
               <div
                 data-testid="closure-deadline-banner"
-                className="text-[11px] font-medium text-amber-800 bg-amber-100/70 border border-amber-200 rounded-xl px-3 py-1.5"
+                className="text-[11px] font-medium text-amber-800 dark:text-amber-200 bg-amber-100/70 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 rounded-xl px-3 py-1.5"
               >
                 {isDeadlineValid ? (
                   isDeadlinePast ? (
@@ -370,7 +370,7 @@ export const JobLogDrawer: React.FC = () => {
                       await copyTicketShareLink(ticket.ticketCode, ticket.id, { mode: 'validation' });
                     }
                   }}
-                  className="py-1.5 px-3 bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
+                  className="py-1.5 px-3 bg-white dark:bg-surface hover:bg-amber-50 dark:hover:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
                   title="Copy Viber closure link"
                 >
                   <Copy className="w-3.5 h-3.5" />
@@ -380,7 +380,7 @@ export const JobLogDrawer: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => reopenTicket(ticket.id)}
-                    className="py-1.5 px-3 bg-white hover:bg-zinc-50 text-zinc-700 border border-zinc-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
+                    className="py-1.5 px-3 bg-white dark:bg-surface hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-line text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Reopen Ticket</span>
@@ -396,16 +396,16 @@ export const JobLogDrawer: React.FC = () => {
               data-testid="closure-outcome-banner"
               className={`border rounded-2xl p-3.5 space-y-1.5 animate-fade-in ${
                 ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
-                  ? 'bg-zinc-50 border-zinc-200'
-                  : 'bg-emerald-50/80 border-emerald-200'
+                  ? 'bg-zinc-50 border-zinc-200 dark:bg-zinc-800/40 dark:border-zinc-700/60'
+                  : 'bg-emerald-50/80 border-emerald-200 dark:bg-emerald-500/10 dark:border-emerald-500/25'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold ${
                     ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
-                      ? 'bg-zinc-200 text-zinc-800'
-                      : 'bg-emerald-100 text-emerald-800'
+                      ? 'bg-zinc-200 text-zinc-800 dark:bg-zinc-700/60 dark:text-zinc-200'
+                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
                   }`}
                 >
                   {ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
@@ -423,7 +423,7 @@ export const JobLogDrawer: React.FC = () => {
                     Auto-closed: {new Date(ticket.autoClosedAt).toLocaleString()}
                   </span>
                 ) : ticket.userConfirmedAt ? (
-                  <span className="text-[11px] font-mono text-emerald-700">
+                  <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300">
                     Confirmed: {new Date(ticket.userConfirmedAt).toLocaleString()}
                   </span>
                 ) : null}
