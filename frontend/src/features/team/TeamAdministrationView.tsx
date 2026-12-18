@@ -1,7 +1,7 @@
 // @spec UI-TEAM-01: IT Support Specialist Roster, Employee Directory & Account Governance
 import React, { useCallback, useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, Loader2, ShieldCheck, UserCheck, ArrowUpRight, Copy, Check, GitMerge, Sparkles } from 'lucide-react';
+import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, Loader2, ShieldCheck, UserCheck, ArrowUpRight, Copy, Check, GitMerge } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { TeamMember } from '../../types/team';
 import type { EmployeeProfile } from '../../types';
@@ -36,7 +36,6 @@ export const TeamAdministrationView: React.FC = () => {
   const promoteRequesterApi = useAppStore((state) => state.promoteRequesterApi);
   const createEmployeeApi = useAppStore((state) => state.createEmployeeApi);
   const createEmployeeProposalApi = useAppStore((state) => state.createEmployeeProposalApi);
-  const autoCreateUnlinkedApi = useAppStore((state) => state.autoCreateUnlinkedApi);
   const updateEmployeeApi = useAppStore((state) => state.updateEmployeeApi);
   const deactivateEmployeeApi = useAppStore((state) => state.deactivateEmployeeApi);
 
@@ -73,7 +72,6 @@ export const TeamAdministrationView: React.FC = () => {
   const [isPromoteModalOpen, setPromoteModalOpen] = useState(false);
   const [selectedRequesterForPromote, setSelectedRequesterForPromote] = useState<RequesterItem | null>(null);
   const [isMergeDuplicatesOpen, setMergeDuplicatesOpen] = useState(false);
-  const [isAutoCreatingUnlinked, setAutoCreatingUnlinked] = useState(false);
   const [duplicateCount, setDuplicateCount] = useState(0);
   const [incompleteSummary, setIncompleteSummary] = useState<IncompleteSummaryOut | null>(null);
   const [isCredentialsDrawerOpen, setCredentialsDrawerOpen] = useState(false);
@@ -296,174 +294,73 @@ export const TeamAdministrationView: React.FC = () => {
         verifiedEmployeesCount={verifiedEmployeesList.length}
       />
 
-      {/* Segmented Controls, Search & Primary Actions Bar */}
-      <div className="bg-surface border border-line rounded-2xl p-3 shadow-card flex flex-col xl:flex-row xl:items-center justify-between gap-3 animate-card-in stagger-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto p-1 rounded-xl bg-canvas border border-line">
+      {/* Dedicated Top Tab Navigation Panel */}
+      <div className="bg-surface border border-line rounded-2xl p-2 shadow-card animate-card-in stagger-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 p-1 rounded-xl bg-canvas border border-line">
           <button
             type="button"
             onClick={() => setActiveTab('IT_STAFF')}
-            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center justify-center gap-1.5 whitespace-nowrap ${
               activeTab === 'IT_STAFF'
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-ink-subtle hover:text-ink'
             }`}
           >
-            <Briefcase className="w-3.5 h-3.5" />
-            <span>IT Specialists Roster ({itTeamMembers.length})</span>
+            <Briefcase className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">IT Specialists Roster ({itTeamMembers.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('EMPLOYEES')}
-            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center justify-center gap-1.5 whitespace-nowrap ${
               activeTab === 'EMPLOYEES'
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-ink-subtle hover:text-ink'
             }`}
           >
-            <Fingerprint className="w-3.5 h-3.5" />
-            <span>Verified Employee Profiles ({verifiedEmployeesList.length})</span>
+            <Fingerprint className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Verified Employee Profiles ({verifiedEmployeesList.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('NON_EMPLOYEES')}
-            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center justify-center gap-1.5 whitespace-nowrap ${
               activeTab === 'NON_EMPLOYEES'
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-ink-subtle hover:text-ink'
             }`}
           >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>Non-Employees (NE) ({nonEmployeesList.length})</span>
+            <UserCheck className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Non-Employees (NE) ({nonEmployeesList.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('APPROVALS')}
-            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center justify-center gap-1.5 whitespace-nowrap ${
               activeTab === 'APPROVALS'
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-ink-subtle hover:text-ink'
             }`}
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Proposals &amp; Approvals</span>
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Proposals &amp; Approvals</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('ACTIVITY')}
-            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center gap-1.5 whitespace-nowrap ${
+            className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all press-fx flex items-center justify-center gap-1.5 whitespace-nowrap ${
               activeTab === 'ACTIVITY'
                 ? 'bg-orange-500 text-white shadow-xs'
                 : 'text-ink-subtle hover:text-ink'
             }`}
           >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Recent Technician Activity</span>
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Recent Technician Activity</span>
           </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {activeTab === 'IT_STAFF' && (
-            <div className="relative flex-1 sm:w-52 min-w-[160px]">
-              <Search className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={itSearch}
-                onChange={(e) => setItSearch(e.target.value)}
-                placeholder="Search specialists..."
-                className="w-full pl-8 pr-3 py-1.5 bg-canvas border border-line rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500 transition-colors"
-              />
-            </div>
-          )}
-
-      
-
-          {activeTab === 'EMPLOYEES' ? (
-            <button
-              type="button"
-              onClick={() => setAddEmployeeModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add Employee</span>
-            </button>
-          ) : activeTab === 'NON_EMPLOYEES' ? (
-            <>
-              {isSupervisorOrAdmin && (
-                <>
-                  <button
-                    type="button"
-                    disabled={isAutoCreatingUnlinked}
-                    onClick={async () => {
-                      setAutoCreatingUnlinked(true);
-                      try {
-                        const res = await autoCreateUnlinkedApi();
-                        if (res) {
-                          void loadIncompleteSummary();
-                          void loadDuplicateCount();
-                        }
-                      } finally {
-                        setAutoCreatingUnlinked(false);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-surface dark:border dark:border-line dark:hover:bg-canvas text-white dark:text-ink text-xs font-bold shadow-sm transition-colors press-fx disabled:opacity-60"
-                    title="Scan unlinked historical job logs and auto-create provisional NE-ID profiles for exact unique names"
-                  >
-                    {isAutoCreatingUnlinked ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    )}
-                    <span>
-                      {isAutoCreatingUnlinked
-                        ? 'Scanning...'
-                        : `Auto-Create Unlinked${incompleteSummary?.unlinked_tickets ? ` (${incompleteSummary.unlinked_tickets})` : ''}`}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMergeDuplicatesOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-xs font-bold transition-colors press-fx"
-                  >
-                    <GitMerge className="w-3.5 h-3.5" />
-                    <span>Review Duplicates ({duplicateCount})</span>
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => setRegisterNEModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Register Non-Employee</span>
-              </button>
-            </>
-          ) : activeTab === 'IT_STAFF' ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setAddITModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Create IT Account</span>
-              </button>
-
-              <button
-                type="button"
-                aria-label="Add Employee Profile"
-                title="Add Employee Profile"
-                onClick={() => setAddEmployeeModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-surface dark:border dark:border-line dark:hover:bg-canvas text-white dark:text-ink text-xs font-bold shadow-sm transition-colors press-fx"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </>
-          ) : null}
         </div>
       </div>
 
@@ -476,7 +373,40 @@ export const TeamAdministrationView: React.FC = () => {
         <>
           {/* TAB 1: IT SUPPORT SPECIALISTS ROSTER */}
           {activeTab === 'IT_STAFF' && (
-            <ITStaffTable
+            <div className="space-y-4">
+              <div className="bg-surface border border-line rounded-2xl p-3 shadow-card flex flex-wrap items-center justify-between gap-2.5">
+                <div className="relative flex-1 sm:flex-none sm:w-64 min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={itSearch}
+                    onChange={(e) => setItSearch(e.target.value)}
+                    placeholder="Search specialists..."
+                    className="w-full pl-8 pr-3 py-1.5 bg-canvas border border-line rounded-xl text-xs text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500 transition-colors"
+                  />
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAddITModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx whitespace-nowrap shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Create IT Account</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Add Employee Profile"
+                    title="Add Employee Profile"
+                    onClick={() => setAddEmployeeModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-surface dark:border dark:border-line dark:hover:bg-canvas text-white dark:text-ink text-xs font-bold shadow-sm transition-colors press-fx shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <ITStaffTable
               staff={itStaffWithLiveMetrics}
               currentUserEmail={currentUser?.email}
               onEditMember={(member) => {
@@ -487,6 +417,7 @@ export const TeamAdministrationView: React.FC = () => {
                 deactivateITMemberApi(id, name);
               }}
             />
+            </div>
           )}
 
           {/* TAB 2: VERIFIED EMPLOYEE DIRECTORY */}
@@ -525,39 +456,58 @@ export const TeamAdministrationView: React.FC = () => {
           {/* TAB 2B: NON-EMPLOYEE REQUESTERS & ADMIN PROMOTION */}
           {activeTab === 'NON_EMPLOYEES' && (
             <div className="bg-white border border-[#ECEEF2] rounded-3xl p-5 shadow-card space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ECEEF2]">
-                <div>
-                  <h2 className="text-sm font-bold text-ink">
-                    Non-Employee &amp; Part-Time Requesters ({filteredNonEmployees.length})
-                  </h2>
-                  <p className="text-xs text-zinc-500">
-                    NE-ID requesters that can be promoted cleanly when assigned a regular HR Employee ID
-                  </p>
+              <div className="space-y-3 pb-3 border-b border-[#ECEEF2]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-ink">
+                      Non-Employee &amp; Part-Time Requesters ({filteredNonEmployees.length})
+                    </h2>
+                    <p className="text-xs text-zinc-500">
+                      NE-ID requesters that can be promoted cleanly when assigned a regular HR Employee ID
+                    </p>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative min-w-[200px]">
+                <div className="flex flex-wrap md:flex-nowrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[180px]">
                     <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={nonEmployeeSearch}
                       onChange={(e) => setNonEmployeeSearch(e.target.value)}
                       placeholder="Search NE ref, name, or email..."
-                      className="w-full pl-8 pr-3 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
-                      focus:border-orange-500"
+                      className="w-full pl-8 pr-3 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={() => setNonEmployeeMissingEmailOnly((v) => !v)}
                     aria-pressed={nonEmployeeMissingEmailOnly}
-                    className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border transition-colors ${
+                    className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0 ${
                       nonEmployeeMissingEmailOnly
                         ? 'bg-amber-500 text-white border-amber-500'
                         : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
                     }`}
                   >
                     Missing Email Only ({missingNonEmployeeEmailCount})
+                  </button>
+                  {isSupervisorOrAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setMergeDuplicatesOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-xs font-bold transition-colors press-fx whitespace-nowrap shrink-0"
+                    >
+                      <GitMerge className="w-3.5 h-3.5 shrink-0" />
+                      <span>Duplicates ({duplicateCount})</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setRegisterNEModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx whitespace-nowrap shrink-0"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Register</span>
                   </button>
                 </div>
               </div>
@@ -792,6 +742,7 @@ export const TeamAdministrationView: React.FC = () => {
       <MergeDuplicatesModal
         isOpen={isMergeDuplicatesOpen}
         onClose={() => setMergeDuplicatesOpen(false)}
+        unlinkedCount={incompleteSummary?.unlinked_tickets}
         onChanged={() => {
           void loadIncompleteSummary();
           void loadDuplicateCount();

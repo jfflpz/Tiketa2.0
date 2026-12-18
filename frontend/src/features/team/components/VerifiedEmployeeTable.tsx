@@ -57,21 +57,31 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
 }) => {
   return (
     <div className="bg-white border border-[#ECEEF2] rounded-3xl p-5 shadow-card space-y-4">
-      {/* Header with Title and Integrated Filter Controls */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-3 border-b border-[#ECEEF2]">
-        <div>
-          <h2 className="text-sm font-bold text-ink">
-            Verified Company Employee Directory ({employees.length})
-          </h2>
-          <p className="text-xs text-zinc-500">
-            Authorized staff profiles for automated kiosk binding
-          </p>
+      {/* Header with Title and One-Liner Filter Controls */}
+      <div className="space-y-3 pb-3 border-b border-[#ECEEF2]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-ink">
+              Verified Company Employee Directory ({employees.length})
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Authorized staff profiles for automated kiosk binding
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAddModal}
+            className="py-1.5 px-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors press-fx whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>{addButtonLabel}</span>
+          </button>
         </div>
 
-        {/* Filters in Card Header */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* One-Liner Filters Row */}
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
           {onSearchChange && (
-            <div className="relative">
+            <div className="relative flex-1 min-w-[160px]">
               <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -79,7 +89,7 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
                 value={employeeSearch}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder="Search name or ID..."
-                className="pl-8 pr-7 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink placeholder:text-zinc-400 focus:outline-none focus:border-orange-400 w-44 sm:w-52"
+                className="w-full pl-8 pr-7 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink placeholder:text-zinc-400 focus:outline-none focus:border-orange-400"
               />
               {employeeSearch && (
                 <button
@@ -97,7 +107,7 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             <select
               value={companyFilter}
               onChange={(e) => onCompanyFilterChange(e.target.value)}
-              className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-400"
+              className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-400 max-w-[155px]"
               aria-label="Filter by Company"
             >
               <option value="ALL">All Companies</option>
@@ -111,7 +121,7 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             <select
               value={departmentFilter}
               onChange={(e) => onDepartmentFilterChange(e.target.value)}
-              className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-400"
+              className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-400 max-w-[155px]"
               aria-label="Filter by Department"
             >
               <option value="ALL">All Departments</option>
@@ -125,7 +135,7 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             <select
               value={locationFilter}
               onChange={(e) => onLocationFilterChange(e.target.value)}
-              className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-400"
+              className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-400 max-w-[145px]"
               aria-label="Filter by Location"
             >
               <option value="ALL">All Locations</option>
@@ -135,25 +145,24 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             </select>
           )}
 
-              {onStatusFilterChange && (
-                <select
-                  value={statusFilter}
-                  onChange={(e) => onStatusFilterChange(e.target.value as any)}
-                  className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none
-                  focus:border-orange-400"
-                  aria-label="Filter by Status"
-                >
-                  <option value="ALL">All Status</option>
-                  <option value="ACTIVE">Active Only</option>
-                  <option value="INACTIVE">Inactive Only</option>
-                </select>
-              )}
+          {onStatusFilterChange && (
+            <select
+              value={statusFilter}
+              onChange={(e) => onStatusFilterChange(e.target.value as any)}
+              className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-400"
+              aria-label="Filter by Status"
+            >
+              <option value="ALL">All Status</option>
+              <option value="ACTIVE">Active Only</option>
+              <option value="INACTIVE">Inactive Only</option>
+            </select>
+          )}
 
           {onMissingEmailOnlyChange && (
             <button
               type="button"
               onClick={() => onMissingEmailOnlyChange(!missingEmailOnly)}
-              className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border transition-colors press-fx ${
+              className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border transition-colors press-fx whitespace-nowrap shrink-0 ${
                 missingEmailOnly
                   ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
                   : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
@@ -164,28 +173,17 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             </button>
           )}
 
-       
-
           {hasActiveFilters && onResetFilters && (
             <button
               type="button"
               onClick={onResetFilters}
-              className="py-1.5 px-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-600 text-xs font-semibold inline-flex items-center gap-1 transition-colors press-fx"
+              className="py-1.5 px-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-600 text-xs font-semibold inline-flex items-center gap-1 transition-colors press-fx whitespace-nowrap shrink-0"
               title="Reset all filters"
             >
               <RotateCcw className="w-3 h-3" />
               <span>Reset</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={onOpenAddModal}
-            className="py-1.5 px-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors press-fx"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>{addButtonLabel}</span>
-          </button>
         </div>
       </div>
 
