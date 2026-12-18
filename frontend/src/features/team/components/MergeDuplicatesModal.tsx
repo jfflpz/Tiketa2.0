@@ -9,6 +9,7 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -23,6 +24,7 @@ export interface MergeDuplicatesModalProps {
   isOpen: boolean;
   onClose: () => void;
   onChanged?: () => void;
+  unlinkedCount?: number;
 }
 
 function formatManilaDateTime(iso: string): string {
@@ -42,8 +44,10 @@ export const MergeDuplicatesModal: React.FC<MergeDuplicatesModalProps> = ({
   isOpen,
   onClose,
   onChanged,
+  unlinkedCount,
 }) => {
   const mergeRequestersApi = useAppStore((state) => state.mergeRequestersApi);
+  const autoCreateUnlinkedApi = useAppStore((state) => state.autoCreateUnlinkedApi);
 
   const [activeTab, setActiveTab] = useState<'pending' | 'logs'>('pending');
   const [pairs, setPairs] = useState<DuplicatePairOut[]>([]);
@@ -51,6 +55,7 @@ export const MergeDuplicatesModal: React.FC<MergeDuplicatesModalProps> = ({
   const [logSearch, setLogSearch] = useState('');
   const [dismissedKeys, setDismissedKeys] = useState<Record<string, boolean>>({});
   const [isLoading, setIsLoading] = useState(false);
+  const [isAutoCreating, setIsAutoCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mergingKey, setMergingKey] = useState<string | null>(null);
 
@@ -148,10 +153,39 @@ export const MergeDuplicatesModal: React.FC<MergeDuplicatesModalProps> = ({
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                disabled={isLoading || Boolean(mergingKey)}
+                disabled={isAutoCreating || isLoading || Boolean(mergingKey)}
+                onClick={async () => {
+                  setIsAutoCreating(true);
+                  try {
+                    const res = await autoCreateUnlinkedApi();
+                    if (res) {
+                      onChanged?.();
+                      await loadData();
+                    }
+                  } finally {
+                    setIsAutoCreating(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-canvas dark:border dark:border-line dark:hover:bg-zinc-800 text-white dark:text-ink text-xs font-bold shadow-xs transition-colors press-fx disabled:opacity-50 whitespace-nowrap"
+                title="Scan unlinked historical job logs and auto-create provisional NE-ID profiles for exact unique names"
+              >
+                {isAutoCreating ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                )}
+                <span>
+                  {isAutoCreating
+                    ? 'Scanning...'
+                    : `Auto-Create Unlinked${unlinkedCount ? ` (${unlinkedCount})` : ''}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={isLoading || isAutoCreating || Boolean(mergingKey)}
                 onClick={() => void loadData()}
                 className="p-2 rounded-xl bg-canvas border border-line text-ink-subtle hover:text-ink transition-colors disabled:opacity-50"
                 title="Refresh duplicates and merge logs"
@@ -160,7 +194,7 @@ export const MergeDuplicatesModal: React.FC<MergeDuplicatesModalProps> = ({
               </button>
               <button
                 type="button"
-                disabled={Boolean(mergingKey)}
+                disabled={Boolean(mergingKey) || isAutoCreating}
                 onClick={onClose}
                 className="p-2 rounded-xl text-ink-subtle hover:text-ink hover:bg-canvas transition-colors disabled:opacity-50"
                 aria-label="Close duplicate review modal"
