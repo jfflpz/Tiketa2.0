@@ -25,7 +25,7 @@ async def test_past_job_log_allows_unlinked_id_name_and_blocks_future_dates(
             na_dept = await db.scalar(select(Department).limit(1))
         assert loc is not None and na_dept is not None
 
-    # 1. Unmatched numeric ID + custom Name + N/A department works without failing
+    # 1. Unmatched numeric ID + custom Name + N/A department works without failing (Supervisor direct)
     res = await client.post(
         "/api/v1/tickets/past-job",
         json={
@@ -34,7 +34,7 @@ async def test_past_job_log_allows_unlinked_id_name_and_blocks_future_dates(
             "location_id": str(loc.id),
             "department_id": str(na_dept.id),
         },
-        headers=accounts["tech"],
+        headers=accounts["supervisor"],
     )
     assert res.status_code == 201, res.text
     created = res.json()
@@ -46,25 +46,32 @@ async def test_past_job_log_allows_unlinked_id_name_and_blocks_future_dates(
     res2 = await client.post(
         "/api/v1/tickets/past-job",
         json={"requester_name": "Booth Clerk Reyes"},
-        headers=accounts["tech"],
+        headers=accounts["supervisor"],
     )
     assert res2.status_code == 201, res2.text
     assert res2.json()["requester_name"] == "Reyes, Booth Clerk"
 
-    # 3. Future date_started or date_finished rejected with 422 (#22)
+    # 3. Future date_started or date_finished rejected with 422 (#22) on both direct & request endpoints
     bad_start = await client.post(
         "/api/v1/tickets/past-job",
         json={"date_started": str(future_day)},
-        headers=accounts["tech"],
+        headers=accounts["supervisor"],
     )
     assert bad_start.status_code == 422
 
     bad_finish = await client.post(
         "/api/v1/tickets/past-job",
         json={"date_started": str(today), "date_finished": str(future_day)},
-        headers=accounts["tech"],
+        headers=accounts["supervisor"],
     )
     assert bad_finish.status_code == 422
+
+    bad_req = await client.post(
+        "/api/v1/tickets/past-job-requests",
+        json={"date_started": str(future_day)},
+        headers=accounts["tech"],
+    )
+    assert bad_req.status_code == 422
 
 
 @pytest.mark.asyncio

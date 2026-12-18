@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -16,6 +16,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    Time,
     UniqueConstraint,
     text,
 )
@@ -514,4 +515,58 @@ class TechnicianSchedule(Base, TimestampMixin):
     )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class PastJobRequest(Base, TimestampMixin):
+    __tablename__ = "past_job_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="ck_past_job_requests_status",
+        ),
+        Index("ix_past_job_requests_status", "status"),
+        Index("ix_past_job_requests_submitted_by", "submitted_by_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    employee_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requesters.id", ondelete="SET NULL"), nullable=True
+    )
+    requester_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("locations.id", ondelete="SET NULL"), nullable=True
+    )
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("departments.id", ondelete="SET NULL"), nullable=True
+    )
+    site_location: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    task_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    subcategory_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    assigned_tech_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    date_started: Mapped[date | None] = mapped_column(Date, nullable=True)
+    time_started: Mapped[time | None] = mapped_column(Time, nullable=True)
+    date_finished: Mapped[date | None] = mapped_column(Date, nullable=True)
+    time_finished: Mapped[time | None] = mapped_column(Time, nullable=True)
+    description_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    resolution_notes_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    submitted_by_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    reviewed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    approved_ticket_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tickets.id", ondelete="SET NULL"), nullable=True
     )

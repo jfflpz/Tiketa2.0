@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { JobLogSheetView } from '../src/features/joblogs/JobLogSheetView';
 import { useAppStore } from '../src/store/useAppStore';
-import { adminApi, directoryApi, ticketsApi, type DictionariesResponse, type EmployeeLookupResult, type StaffTicketResponse } from '../src/api/client';
+import { adminApi, directoryApi, pastJobRequestsApi, ticketsApi, type DictionariesResponse, type EmployeeLookupResult, type PastJobRequestItem, type StaffTicketResponse } from '../src/api/client';
 
 const dicts: DictionariesResponse = {
   companies: [{ id: 'comp-1', code: 'FS', name: 'Five Star Bus Co.' }],
@@ -67,15 +67,35 @@ describe('Pilot Chunk 5 Frontend: Past IT Job Logs Modal', () => {
     vi.spyOn(ticketsApi, 'getHistory').mockResolvedValue([]);
     vi.spyOn(directoryApi, 'lookupEmployee').mockResolvedValue(emp);
     vi.spyOn(ticketsApi, 'createPastJobLog').mockResolvedValue(createdPastJob);
+    vi.spyOn(pastJobRequestsApi, 'list').mockResolvedValue([]);
+    vi.spyOn(pastJobRequestsApi, 'create').mockResolvedValue({
+      id: 'pjr-1',
+      employee_id: '1042',
+      requester_name: 'Santos, Maria',
+      location_id: 'loc-psy',
+      location_name: 'Pasay',
+      department_id: 'dept-ops',
+      department_name: 'Operations',
+      task_code: 'PRN-TS',
+      task_name: 'Printer Troubleshooting',
+      mode: 'SITE',
+      assigned_tech_id: 'u-sup-1',
+      technician_name: 'Supervisor One',
+      description: 'Replaced ribbon outside system',
+      status: 'pending',
+      submitted_by_id: 'u-it-1',
+      submitter_name: 'IT Tech One',
+      created_at: '2026-12-18T00:00:00Z',
+    });
     useAppStore.setState({
       currentUser: {
-        id: 'u-it-1',
-        name: 'IT Tech One',
-        username: 'tech1',
-        email: 'tech1@fivestar.com',
-        role: 'it',
-        title: 'IT Support',
-        avatar: 'IT',
+        id: 'u-sup-1',
+        name: 'Supervisor One',
+        username: 'sup1',
+        email: 'sup1@fivestar.com',
+        role: 'supervisor',
+        title: 'IT Supervisor',
+        avatar: 'SO',
       },
       tickets: [],
       serverDictionaries: dicts,
@@ -145,7 +165,71 @@ describe('Pilot Chunk 5 Frontend: Past IT Job Logs Modal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Log Past Job/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Save Past Job Log' }));
     await waitFor(() => {
-      expect(ticketsApi.createPastJobLog).toHaveBeenCalledWith({});
+      expect(ticketsApi.createPastJobLog).toHaveBeenCalledWith({
+        assigned_tech_id: 'u-sup-1',
+      });
+    });
+  });
+
+  it('routes IT Support Log Past Job submissions into validation queue and lets Supervisor approve', async () => {
+    useAppStore.setState({
+      currentUser: {
+        id: 'u-it-1',
+        name: 'IT Tech One',
+        username: 'tech1',
+        email: 'tech1@fivestar.com',
+        role: 'it',
+        title: 'IT Support',
+        avatar: 'IT',
+      },
+    });
+    render(<JobLogSheetView />);
+    fireEvent.click(screen.getByRole('button', { name: /Log Past Job/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Past Job Log' }));
+    await waitFor(() => {
+      expect(pastJobRequestsApi.create).toHaveBeenCalled();
+    });
+    expect(ticketsApi.createPastJobLog).not.toHaveBeenCalled();
+
+    cleanup();
+    const pendingItem: PastJobRequestItem = {
+      id: 'pjr-pending-1',
+      requester_name: 'Santos, Maria',
+      location_name: 'Pasay',
+      department_name: 'Operations',
+      task_code: 'PRN-TS',
+      task_name: 'Printer Troubleshooting',
+      description: 'Backfill print fix',
+      status: 'pending',
+      submitted_by_id: 'u-it-1',
+      submitter_name: 'IT Tech One',
+      technician_name: 'IT Tech One',
+      date_started: '2026-12-16',
+      created_at: '2026-12-18T00:00:00Z',
+    };
+    vi.spyOn(pastJobRequestsApi, 'list').mockResolvedValue([pendingItem]);
+    const approveSpy = vi.spyOn(pastJobRequestsApi, 'approve').mockResolvedValue({
+      ...pendingItem,
+      status: 'approved',
+      approved_ticket_id: 'past-1',
+      approved_ticket_code: 'T-2612-7777',
+    });
+    useAppStore.setState({
+      currentUser: {
+        id: 'u-sup-1',
+        name: 'Supervisor One',
+        username: 'sup1',
+        email: 'sup1@fivestar.com',
+        role: 'supervisor',
+        title: 'IT Supervisor',
+        avatar: 'SO',
+      },
+    });
+    render(<JobLogSheetView />);
+    await screen.findByText(/Pending Past Job Validations/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => {
+      expect(approveSpy).toHaveBeenCalledWith('pjr-pending-1');
     });
   });
 

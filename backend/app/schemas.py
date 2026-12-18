@@ -286,10 +286,12 @@ class ServiceRecordUpdate(BaseModel):
     site_location: str | None = Field(default=None, max_length=150)
     asset_id: UUID | None = Field(default=None)
     assigned_tech_id: UUID | None = Field(default=None)
+    collaborator_ids: list[UUID] | None = Field(default=None)
     date_started: date | None = Field(default=None)
     time_started: time | None = Field(default=None)
     date_finished: date | None = Field(default=None)
     time_finished: time | None = Field(default=None)
+    active_labor_seconds: int | None = Field(default=None, ge=0)
     service_cost: Decimal | None = Field(
         default=None, ge=0, max_digits=12, decimal_places=2
     )
@@ -331,10 +333,12 @@ class ServiceRecordUpdate(BaseModel):
         for required_non_null in (
             "mode",
             "assigned_tech_id",
+            "collaborator_ids",
             "date_started",
             "time_started",
             "date_finished",
             "time_finished",
+            "active_labor_seconds",
         ):
             if (
                 required_non_null in self.model_fields_set
@@ -1406,4 +1410,42 @@ class EmployeeProfileRequestOut(BaseModel):
     reviewer_name: str | None = None
     reviewed_at: datetime | None = None
     approved_employee_id: UUID | None = None
+    created_at: datetime
+
+
+class PastJobRequestRejectInput(Input):
+    rejection_reason: str = Field(min_length=3, max_length=500)
+
+
+class PastJobRequestOut(BaseModel):
+    id: UUID
+    employee_id: str | None = None
+    requester_id: UUID | None = None
+    requester_name: str | None = None
+    location_id: UUID | None = None
+    location_name: str = ""
+    department_id: UUID | None = None
+    department_name: str = ""
+    site_location: str | None = None
+    task_code: str | None = None
+    task_name: str = ""
+    subcategory_code: str | None = None
+    mode: Literal["REM", "SITE"] | None = None
+    assigned_tech_id: UUID | None = None
+    technician_name: str | None = None
+    date_started: date | None = None
+    time_started: time | None = None
+    date_finished: date | None = None
+    time_finished: time | None = None
+    description: str = ""
+    resolution_notes: str | None = None
+    status: Literal["pending", "approved", "rejected"]
+    rejection_reason: str | None = None
+    submitted_by_id: UUID
+    submitter_name: str | None = None
+    reviewed_by_id: UUID | None = None
+    reviewer_name: str | None = None
+    reviewed_at: datetime | None = None
+    approved_ticket_id: UUID | None = None
+    approved_ticket_code: str | None = None
     created_at: datetime

@@ -1,9 +1,12 @@
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import select
 
 from app.core.security import issue_match_token
 from app.db.session import AsyncSessionLocal
 from app.models import Employee, User
+from app.services.tickets import local, now
 
 
 @pytest.mark.asyncio
@@ -128,20 +131,30 @@ async def test_past_job_log_accepts_all_optional_fields_and_service_record_edits
     async with AsyncSessionLocal() as db:
         sup = await db.scalar(select(User).where(User.username == "supervisor"))
         tech = await db.scalar(select(User).where(User.username == "tech"))
+        tech2 = await db.scalar(select(User).where(User.username == "tech2"))
 
-    # Empty JSON creates valid CLSD placeholder past job log
+    # Supervisor creates valid CLSD placeholder past job log directly
     res = await client.post(
         "/api/v1/tickets/past-job",
         json={},
-        headers=accounts["tech"],
+        headers=accounts["supervisor"],
     )
     assert res.status_code == 201, res.text
     created = res.json()
     assert created["status"] == "CLSD"
     assert created["requester_name"] == "Unspecified"
     assert created["mode"] == "SITE"
-    assert created["assigned_tech_id"] == str(tech.id)
+    assert created["assigned_tech_id"] == str(sup.id)
     assert float(created["duration"]) == 0.0
+
+    # Non-lead technician cannot edit closed (CLSD) job logs
+    assert (
+        await client.patch(
+            f"/api/v1/tickets/{created['id']}/service-record",
+            json={"description": "Unauthorized edit on CLSD"},
+            headers=accounts["tech"],
+        )
+    ).status_code == 403
 
     # Supervisor can fill/edit mode, description, assigned_tech_id, and start/finish dates/times later
     patch_res = await client.patch(
@@ -168,3 +181,91 @@ async def test_past_job_log_accepts_all_optional_fields_and_service_record_edits
     assert updated["date_finished"] == "2026-12-10"
     assert updated["active_labor_seconds"] == 2730
     assert float(updated["duration"]) == pytest.approx(2730 / 3600, abs=0.001)
+
+    # Active labor duration can be overridden independently without overwriting elapsed time
+    labor_res = await client.patch(
+        f"/api/v1/tickets/{created['id']}/service-record",
+        json={"active_labor_seconds": 900},
+        headers=accounts["supervisor"],
+    )
+    assert labor_res.status_code == 200, labor_res.text
+    labor_updated = labor_res.json()
+    assert labor_updated["active_labor_seconds"] == 900
+    assert labor_updated["elapsed_minutes"] == pytest.approx(45.5, abs=0.01)
+    assert float(labor_updated["duration"]) == pytest.approx(0.25, abs=0.001)
+
+    # Future start/finish dates and active labor > elapsed time are rejected with 422
+    future_day = str(local(now()).date() + timedelta(days=2))
+    fut_start = await client.patch(
+        f"/api/v1/tickets/{created['id']}/service-record",
+        json={"date_started": future_day},
+        headers=accounts["supervisor"],
+    )
+    assert fut_start.status_code == 422
+
+    fut_finish = await client.patch(
+        f"/api/v1/tickets/{created['id']}/service-record",
+        json={"date_finished": future_day},
+        headers=accounts["supervisor"],
+    )
+    assert fut_finish.status_code == 422
+
+    over_labor = await client.patch(
+        f"/api/v1/tickets/{created['id']}/service-record",
+        json={"active_labor_seconds": 3600},
+        headers=accounts["supervisor"],
+    )
+    assert over_labor.status_code == 422
+
+    # Active ticket: assigned tech cannot edit timestamps/labor, CAN add co-worker, CANNOT remove co-worker
+    active_res = await client.post(
+        "/api/v1/tickets/quick-intake",
+        json={
+            "employee_id": "1042",
+            "task_code": "PRN-TS",
+            "mode": "SITE",
+            "description": "Co-worker test ticket",
+        },
+        headers=accounts["tech"],
+    )
+    assert active_res.status_code == 201
+    active_id = active_res.json()["id"]
+    assert (
+        await client.patch(
+            f"/api/v1/tickets/{active_id}/claim", headers=accounts["tech"]
+        )
+    ).status_code == 200
+
+    assert (
+        await client.patch(
+            f"/api/v1/tickets/{active_id}/service-record",
+            json={"date_started": "2026-12-10"},
+            headers=accounts["tech"],
+        )
+    ).status_code == 403
+
+    add_collab = await client.patch(
+        f"/api/v1/tickets/{active_id}/service-record",
+        json={"collaborator_ids": [str(tech2.id)]},
+        headers=accounts["tech"],
+    )
+    assert add_collab.status_code == 200, add_collab.text
+    assert set(add_collab.json()["collaborator_ids"]) == {str(tech.id), str(tech2.id)}
+
+    # Non-lead cannot remove an existing co-worker
+    assert (
+        await client.patch(
+            f"/api/v1/tickets/{active_id}/service-record",
+            json={"collaborator_ids": []},
+            headers=accounts["tech"],
+        )
+    ).status_code == 403
+
+    # Supervisor can remove co-worker
+    rem_collab = await client.patch(
+        f"/api/v1/tickets/{active_id}/service-record",
+        json={"collaborator_ids": []},
+        headers=accounts["supervisor"],
+    )
+    assert rem_collab.status_code == 200
+    assert rem_collab.json()["collaborator_ids"] == [str(tech.id)]
