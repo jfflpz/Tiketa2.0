@@ -51,6 +51,7 @@ from app.models import (
     Employee,
     Location,
     LocationDepartment,
+    PastJobRequest,
     Requester,
     TaskCategory,
     Ticket,
@@ -72,6 +73,8 @@ from app.schemas import (
     LinkTicketRequesterInput,
     LinkTicketRequesterOut,
     PastJobLogInput,
+    PastJobRequestOut,
+    PastJobRequestRejectInput,
     PauseInput,
     PublicTicket,
     QuickIntakeInput,
@@ -113,6 +116,7 @@ from app.services.tickets import (
     resolve_ticket_access_claims,
     submit,
     ticket_view,
+    validate_past_job_schedule,
 )
 
 logger = logging.getLogger(__name__)
@@ -277,9 +281,263 @@ async def quick_intake(body: QuickIntakeInput, db: DB, user: CurrentUser):
 
 
 @router.post("/past-job", status_code=201, response_model=TicketOut)
-async def past_job_log(body: PastJobLogInput, db: DB, user: CurrentUser):
+async def past_job_log(body: PastJobLogInput, db: DB, user: SupervisorOrAdmin):
     v = ticket_view(await create_past_job_log(db, body, user))
     return (await enrich_ticket_views(db, [v]))[0]
+
+
+async def _past_job_request_views(
+    db: DB, rows: list[PastJobRequest]
+) -> list[PastJobRequestOut]:
+    if not rows:
+        return []
+    user_ids = {
+        uid
+        for r in rows
+        for uid in (r.submitted_by_id, r.assigned_tech_id, r.reviewed_by_id)
+        if uid
+    }
+    loc_ids = {r.location_id for r in rows if r.location_id}
+    dept_ids = {r.department_id for r in rows if r.department_id}
+    task_codes = {r.task_code for r in rows if r.task_code}
+    ticket_ids = {r.approved_ticket_id for r in rows if r.approved_ticket_id}
+
+    users_map = (
+        {
+            u.id: u.full_name
+            for u in (await db.scalars(select(User).where(User.id.in_(user_ids)))).all()
+        }
+        if user_ids
+        else {}
+    )
+    loc_map = (
+        {
+            loc.id: loc.name
+            for loc in (
+                await db.scalars(select(Location).where(Location.id.in_(loc_ids)))
+            ).all()
+        }
+        if loc_ids
+        else {}
+    )
+    dept_map = (
+        {
+            d.id: d.name
+            for d in (
+                await db.scalars(select(Department).where(Department.id.in_(dept_ids)))
+            ).all()
+        }
+        if dept_ids
+        else {}
+    )
+    task_map = (
+        {
+            c.code: c.name
+            for c in (
+                await db.scalars(
+                    select(TaskCategory).where(TaskCategory.code.in_(task_codes))
+                )
+            ).all()
+        }
+        if task_codes
+        else {}
+    )
+    ticket_code_map = (
+        {
+            t.id: t.ticket_code
+            for t in (
+                await db.scalars(select(Ticket).where(Ticket.id.in_(ticket_ids)))
+            ).all()
+        }
+        if ticket_ids
+        else {}
+    )
+    return [
+        PastJobRequestOut(
+            id=r.id,
+            employee_id=r.employee_id,
+            requester_id=r.requester_id,
+            requester_name=r.requester_name,
+            location_id=r.location_id,
+            location_name=loc_map.get(r.location_id, "") if r.location_id else "",
+            department_id=r.department_id,
+            department_name=dept_map.get(r.department_id, "")
+            if r.department_id
+            else "",
+            site_location=r.site_location,
+            task_code=r.task_code,
+            task_name=task_map.get(r.task_code, "") if r.task_code else "",
+            subcategory_code=r.subcategory_code,
+            mode=r.mode,  # type: ignore[arg-type]
+            assigned_tech_id=r.assigned_tech_id,
+            technician_name=users_map.get(r.assigned_tech_id)
+            if r.assigned_tech_id
+            else None,
+            date_started=r.date_started,
+            time_started=r.time_started,
+            date_finished=r.date_finished,
+            time_finished=r.time_finished,
+            description=decrypt(r.description_enc) if r.description_enc else "",
+            resolution_notes=(
+                decrypt(r.resolution_notes_enc) if r.resolution_notes_enc else None
+            ),
+            status=r.status,  # type: ignore[arg-type]
+            rejection_reason=r.rejection_reason,
+            submitted_by_id=r.submitted_by_id,
+            submitter_name=users_map.get(r.submitted_by_id),
+            reviewed_by_id=r.reviewed_by_id,
+            reviewer_name=users_map.get(r.reviewed_by_id) if r.reviewed_by_id else None,
+            reviewed_at=r.reviewed_at,
+            approved_ticket_id=r.approved_ticket_id,
+            approved_ticket_code=(
+                ticket_code_map.get(r.approved_ticket_id)
+                if r.approved_ticket_id
+                else None
+            ),
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/past-job-requests", status_code=201, response_model=PastJobRequestOut)
+async def create_past_job_request(body: PastJobLogInput, db: DB, user: CurrentUser):
+    if user.role not in ("intern", "it", "supervisor", "admin"):
+        raise HTTPException(403, "Not authorized to submit past job requests")
+    validate_past_job_schedule(body)
+    tech_id = body.assigned_tech_id or user.id
+    if user.role in ("intern", "it") and tech_id != user.id:
+        raise HTTPException(403, "Technicians may only submit past jobs for themselves")
+    req = PastJobRequest(
+        employee_id=(body.employee_id or "").strip() or None,
+        requester_id=body.requester_id,
+        requester_name=(
+            format_person_name_last_first(body.requester_name)
+            if body.requester_name
+            else None
+        ),
+        location_id=body.location_id,
+        department_id=body.department_id,
+        site_location=(body.site_location or "").strip() or None,
+        task_code=body.task_code,
+        subcategory_code=body.subcategory_code,
+        mode=body.mode,
+        assigned_tech_id=tech_id,
+        date_started=body.date_started,
+        time_started=body.time_started,
+        date_finished=body.date_finished,
+        time_finished=body.time_finished,
+        description_enc=encrypt((body.description or "").strip()),
+        resolution_notes_enc=(
+            encrypt(body.resolution_notes.strip())
+            if body.resolution_notes and body.resolution_notes.strip()
+            else None
+        ),
+        status="pending",
+        submitted_by_id=user.id,
+    )
+    db.add(req)
+    await db.commit()
+    await db.refresh(req)
+    return (await _past_job_request_views(db, [req]))[0]
+
+
+@router.get("/past-job-requests", response_model=list[PastJobRequestOut])
+async def list_past_job_requests(
+    db: DB,
+    user: CurrentUser,
+    status: str | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+):
+    if user.role not in ("intern", "it", "supervisor", "admin"):
+        raise HTTPException(403, "Not authorized to view past job requests")
+    query = select(PastJobRequest).order_by(PastJobRequest.created_at.desc())
+    if user.role not in ("admin", "supervisor"):
+        query = query.where(PastJobRequest.submitted_by_id == user.id)
+    if status and status in ("pending", "approved", "rejected"):
+        query = query.where(PastJobRequest.status == status)
+    rows = list((await db.scalars(query.offset(offset).limit(limit))).all())
+    return await _past_job_request_views(db, rows)
+
+
+@router.post(
+    "/past-job-requests/{request_id}/approve", response_model=PastJobRequestOut
+)
+async def approve_past_job_request(
+    request_id: UUID,
+    db: DB,
+    user: SupervisorOrAdmin,
+):
+    req = await db.scalar(
+        select(PastJobRequest).where(PastJobRequest.id == request_id).with_for_update()
+    )
+    if not req:
+        raise HTTPException(404, "Past job request not found")
+    if req.status != "pending":
+        raise HTTPException(
+            409, f"Cannot approve past job request with status '{req.status}'"
+        )
+    payload = PastJobLogInput(
+        employee_id=req.employee_id,
+        requester_id=req.requester_id,
+        requester_name=req.requester_name,
+        location_id=req.location_id,
+        department_id=req.department_id,
+        site_location=req.site_location,
+        task_code=req.task_code,
+        subcategory_code=req.subcategory_code,
+        mode=req.mode,  # type: ignore[arg-type]
+        assigned_tech_id=req.assigned_tech_id or req.submitted_by_id,
+        date_started=req.date_started,
+        time_started=req.time_started,
+        date_finished=req.date_finished,
+        time_finished=req.time_finished,
+        description=decrypt(req.description_enc) if req.description_enc else "",
+        resolution_notes=(
+            decrypt(req.resolution_notes_enc) if req.resolution_notes_enc else None
+        ),
+    )
+    ticket_row = await create_past_job_log(
+        db,
+        payload,
+        user,
+        creator_id=req.submitted_by_id,
+        commit=False,
+    )
+    req.status = "approved"
+    req.reviewed_by_id = user.id
+    req.reviewed_at = now()
+    req.approved_ticket_id = ticket_row.id
+    await db.commit()
+    await db.refresh(req)
+    await invalidate_queue_version()
+    return (await _past_job_request_views(db, [req]))[0]
+
+
+@router.post("/past-job-requests/{request_id}/reject", response_model=PastJobRequestOut)
+async def reject_past_job_request(
+    request_id: UUID,
+    body: PastJobRequestRejectInput,
+    db: DB,
+    user: SupervisorOrAdmin,
+):
+    req = await db.scalar(
+        select(PastJobRequest).where(PastJobRequest.id == request_id).with_for_update()
+    )
+    if not req:
+        raise HTTPException(404, "Past job request not found")
+    if req.status != "pending":
+        raise HTTPException(
+            409, f"Cannot reject past job request with status '{req.status}'"
+        )
+    req.status = "rejected"
+    req.rejection_reason = body.rejection_reason.strip()
+    req.reviewed_by_id = user.id
+    req.reviewed_at = now()
+    await db.commit()
+    await db.refresh(req)
+    return (await _past_job_request_views(db, [req]))[0]
 
 
 @router.get("/track/{code}", response_model=PublicTicket)
@@ -986,6 +1244,24 @@ async def export_job_logs_xlsx(
         if tech_ids
         else {}
     )
+    ticket_ids = [t.id for t in ticket_rows]
+    collab_names_map: dict[UUID, list[str]] = {}
+    if ticket_ids:
+        collab_rows = (
+            await db.execute(
+                select(TicketTechnician.ticket_id, User.full_name)
+                .join(User, User.id == TicketTechnician.technician_id)
+                .where(TicketTechnician.ticket_id.in_(ticket_ids))
+                .order_by(
+                    TicketTechnician.ticket_id,
+                    TicketTechnician.is_primary.desc(),
+                    TicketTechnician.assigned_at.asc(),
+                )
+            )
+        ).all()
+        for tid, uname in collab_rows:
+            if uname:
+                collab_names_map.setdefault(tid, []).append(uname)
 
     headers = [
         "Company",
@@ -1007,6 +1283,10 @@ async def export_job_logs_xlsx(
     rows_data = []
     for t in ticket_rows:
         view = ticket_view(t)
+        names = list(dict.fromkeys(collab_names_map.get(t.id, [])))
+        worked_by_str = (
+            " / ".join(names) if names else techs.get(t.assigned_tech_id, "Unassigned")
+        )
         rows_data.append(
             [
                 companies.get(t.company_id, ""),
@@ -1023,7 +1303,7 @@ async def export_job_logs_xlsx(
                 str(t.date_finished) if t.date_finished else "",
                 t.status or "",
                 locs.get(t.location_id, ""),
-                techs.get(t.assigned_tech_id, "Unassigned"),
+                worked_by_str,
             ]
         )
 
@@ -1264,6 +1544,12 @@ async def update_service_record(
 
     is_lead = user.role in ("admin", "supervisor")
 
+    if row.status == "CLSD" and not is_lead:
+        raise HTTPException(
+            403,
+            "Only supervisors or administrators may edit closed job logs",
+        )
+
     if not is_lead and (
         (row.assigned_tech_id and row.assigned_tech_id != user.id)
         or (user.role == "intern" and row.assigned_tech_id != user.id)
@@ -1271,6 +1557,20 @@ async def update_service_record(
         raise HTTPException(
             403,
             "Only the assigned technician, supervisor, or administrator may update the service record",
+        )
+    if not is_lead and any(
+        field in body.model_fields_set
+        for field in (
+            "date_started",
+            "time_started",
+            "date_finished",
+            "time_finished",
+            "active_labor_seconds",
+        )
+    ):
+        raise HTTPException(
+            403,
+            "Only supervisors or administrators may edit timestamps or active labor duration",
         )
     if "resolved_risk" in body.model_fields_set and user.role == "intern":
         raise HTTPException(403, "Intern role cannot override ticket risk")
@@ -1453,15 +1753,90 @@ async def update_service_record(
                 )
             )
 
+    if (
+        "collaborator_ids" in body.model_fields_set
+        and body.collaborator_ids is not None
+    ):
+        desired_ids = list(dict.fromkeys(body.collaborator_ids))
+        if desired_ids:
+            valid_users = (
+                await db.scalars(
+                    select(User).where(
+                        User.id.in_(desired_ids),
+                        User.is_active.is_(True),
+                        User.role.in_(("intern", "it", "supervisor", "admin")),
+                    )
+                )
+            ).all()
+            if len(valid_users) != len(desired_ids):
+                raise HTTPException(
+                    422,
+                    "All co-workers must be active IT, intern, supervisor, or admin staff",
+                )
+        primary_id = row.assigned_tech_id
+        desired_secondary = [uid for uid in desired_ids if uid != primary_id]
+        existing_assocs = (
+            await db.scalars(
+                select(TicketTechnician).where(TicketTechnician.ticket_id == row.id)
+            )
+        ).all()
+        existing_secondary = {
+            a.technician_id
+            for a in existing_assocs
+            if not a.is_primary and a.technician_id != primary_id
+        }
+        removed_ids = existing_secondary - set(desired_secondary)
+        if removed_ids and not is_lead:
+            raise HTTPException(
+                403, "Only supervisors or administrators may remove co-workers"
+            )
+        if removed_ids:
+            await db.execute(
+                delete(TicketTechnician).where(
+                    TicketTechnician.ticket_id == row.id,
+                    TicketTechnician.is_primary.is_(False),
+                    TicketTechnician.technician_id.in_(removed_ids),
+                )
+            )
+        added_ids = [uid for uid in desired_secondary if uid not in existing_secondary]
+        added_at = now()
+        for uid in added_ids:
+            db.add(
+                TicketTechnician(
+                    ticket_id=row.id,
+                    technician_id=uid,
+                    assigned_at=added_at,
+                    is_primary=False,
+                )
+            )
+        if removed_ids or added_ids:
+            changes["collaborator_ids"] = {
+                "from": [str(u) for u in sorted(existing_secondary, key=str)],
+                "to": [str(u) for u in desired_secondary],
+            }
+
+    has_active_override = (
+        "active_labor_seconds" in body.model_fields_set
+        and body.active_labor_seconds is not None
+    )
+    active_applied = False
+    current_utc = now()
+    current_local = local(current_utc)
+
     if any(
         field in body.model_fields_set
         for field in ("date_started", "time_started", "date_finished", "time_finished")
     ):
         tz = ZoneInfo(settings.BUSINESS_TIMEZONE)
+        default_start_time = (
+            min(time(9, 0, 0), current_local.time().replace(microsecond=0))
+            if row.date_started >= current_local.date()
+            else time(9, 0, 0)
+        )
         cur_start_local = (
             local(row.started_at)
             if row.started_at
-            else datetime.combine(row.date_started, time(9, 0, 0), tzinfo=tz)
+            else datetime.combine(row.date_started, default_start_time, tzinfo=tz)
         )
         eff_date_start = (
             body.date_started
@@ -1475,6 +1850,11 @@ async def update_service_record(
         )
         started_local = datetime.combine(eff_date_start, eff_time_start, tzinfo=tz)
         started_utc = started_local.astimezone(UTC)
+        if (
+            "date_started" in body.model_fields_set
+            or "time_started" in body.model_fields_set
+        ) and started_utc > current_utc:
+            raise HTTPException(422, "Start date and time cannot be in the future")
 
         has_finish_input = (
             "date_finished" in body.model_fields_set
@@ -1510,19 +1890,63 @@ async def update_service_record(
                     422, "Finish date and time must not be before start date and time"
                 )
             finished_utc = finished_local.astimezone(UTC)
-            active_sec = int((finished_utc - started_utc).total_seconds())
+            if has_finish_input and finished_utc > current_utc:
+                raise HTTPException(422, "Finish date and time cannot be in the future")
+            elapsed_sec = int((finished_utc - started_utc).total_seconds())
+            if has_active_override and body.active_labor_seconds > elapsed_sec:
+                raise HTTPException(
+                    422, "Active labor duration cannot exceed total elapsed time"
+                )
+            active_sec = (
+                body.active_labor_seconds if has_active_override else elapsed_sec
+            )
+            if has_active_override and row.active_labor_seconds != active_sec:
+                changes["active_labor_seconds"] = {
+                    "from": row.active_labor_seconds,
+                    "to": active_sec,
+                }
             row.date_finished = eff_date_finish
             row.resolved_at = finished_utc
             if row.status == "CLSD":
                 row.closed_at = finished_utc
             row.active_labor_seconds = active_sec
-            row.elapsed_seconds = active_sec
+            row.elapsed_seconds = elapsed_sec
             row.duration = Decimal(str(active_sec / 3600)).quantize(Decimal("0.0001"))
+            active_applied = True
         row.date_started = eff_date_start
         row.month = eff_date_start.strftime("%B %Y")
         row.started_at = started_utc
         row.repair_started_at = started_utc
         changes["schedule_times"] = {"updated": True}
+
+    if has_active_override and not active_applied:
+        eff_elapsed = (
+            row.elapsed_seconds
+            if row.elapsed_seconds is not None
+            else (
+                int((row.resolved_at - row.started_at).total_seconds())
+                if row.resolved_at and row.started_at
+                else None
+            )
+        )
+        if eff_elapsed is not None and body.active_labor_seconds > max(0, eff_elapsed):
+            raise HTTPException(
+                422, "Active labor duration cannot exceed total elapsed time"
+            )
+        if row.active_labor_seconds != body.active_labor_seconds:
+            changes["active_labor_seconds"] = {
+                "from": row.active_labor_seconds,
+                "to": body.active_labor_seconds,
+            }
+        row.active_labor_seconds = body.active_labor_seconds
+        if (
+            row.duration is not None
+            or row.resolved_at is not None
+            or row.status in ("RESL", "CLSD")
+        ):
+            row.duration = Decimal(str(body.active_labor_seconds / 3600)).quantize(
+                Decimal("0.0001")
+            )
 
     event_time = now()
     if "resolved_risk" in body.model_fields_set:

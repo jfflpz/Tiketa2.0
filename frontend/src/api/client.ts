@@ -783,10 +783,12 @@ export const ticketsApi = {
         description?: string;
         mode?: SupportMode;
         assigned_tech_id?: string;
+        collaborator_ids?: string[];
         date_started?: string;
         time_started?: string;
         date_finished?: string;
         time_finished?: string;
+        active_labor_seconds?: number;
         company_id?: string;
         location_id?: string;
         department_id?: string;
@@ -1762,6 +1764,63 @@ export const accountRequestsApi = {
     },
     reject: async (id: string, reason: string): Promise<AccountRequest> => {
     const res = await apiClient.post<AccountRequest>(`/account-requests/${id}/reject`, {
+        rejection_reason: reason,
+    });
+    return res.data;
+    },
+};
+
+export interface PastJobRequestItem {
+    id: string;
+    employee_id?: string | null;
+    requester_id?: string | null;
+    requester_name?: string | null;
+    location_id?: string | null;
+    location_name: string;
+    department_id?: string | null;
+    department_name: string;
+    site_location?: string | null;
+    task_code?: string | null;
+    task_name: string;
+    subcategory_code?: string | null;
+    mode?: SupportMode | null;
+    assigned_tech_id?: string | null;
+    technician_name?: string | null;
+    date_started?: string | null;
+    time_started?: string | null;
+    date_finished?: string | null;
+    time_finished?: string | null;
+    description: string;
+    resolution_notes?: string | null;
+    status: 'pending' | 'approved' | 'rejected';
+    rejection_reason?: string | null;
+    submitted_by_id: string;
+    submitter_name?: string | null;
+    reviewed_by_id?: string | null;
+    reviewer_name?: string | null;
+    reviewed_at?: string | null;
+    approved_ticket_id?: string | null;
+    approved_ticket_code?: string | null;
+    created_at: string;
+}
+
+export const pastJobRequestsApi = {
+    list: async (status?: 'pending' | 'approved' | 'rejected'): Promise<PastJobRequestItem[]> => {
+    const res = await apiClient.get<PastJobRequestItem[]>('/tickets/past-job-requests', {
+        params: status ? { status } : undefined,
+    });
+    return res.data;
+    },
+    create: async (payload: PastJobLogInput): Promise<PastJobRequestItem> => {
+    const res = await apiClient.post<PastJobRequestItem>('/tickets/past-job-requests', payload);
+    return res.data;
+    },
+    approve: async (id: string): Promise<PastJobRequestItem> => {
+    const res = await apiClient.post<PastJobRequestItem>(`/tickets/past-job-requests/${id}/approve`);
+    return res.data;
+    },
+    reject: async (id: string, reason: string): Promise<PastJobRequestItem> => {
+    const res = await apiClient.post<PastJobRequestItem>(`/tickets/past-job-requests/${id}/reject`, {
         rejection_reason: reason,
     });
     return res.data;

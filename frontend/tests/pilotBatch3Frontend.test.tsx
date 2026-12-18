@@ -14,6 +14,7 @@ import {
   calendarApi,
   directoryApi,
   employeeRequestsApi,
+  pastJobRequestsApi,
   ticketsApi,
 } from '../src/api/client';
 import { getManilaDateIso } from '../src/utils/manilaDate';
@@ -57,12 +58,18 @@ describe('Pilot Batch 3 Frontend (#18-#22)', () => {
 
   it('#18 & #22: PastJobLogModal allows unmatched ID + Name field and blocks future dates', async () => {
     vi.spyOn(directoryApi, 'lookupEmployee').mockRejectedValue(new Error('404'));
-    const createSpy = vi.spyOn(ticketsApi, 'createPastJobLog').mockResolvedValue({
-      id: 't-new',
-      ticket_code: 'T-2612-0123',
-      status: 'CLSD',
-      requester_name: 'Walk-in Driver Cruz',
-    } as any);
+    const directSpy = vi.spyOn(ticketsApi, 'createPastJobLog');
+    const createSpy = vi.spyOn(pastJobRequestsApi, 'create').mockResolvedValue({
+      id: 'pjr-new',
+      requester_name: 'Cruz, Walk-in Driver',
+      location_name: 'Pasay Terminal',
+      department_name: 'N/A',
+      task_name: '',
+      description: '',
+      status: 'pending',
+      submitted_by_id: 'tech-1',
+      created_at: '2026-12-18T00:00:00Z',
+    });
 
     render(<PastJobLogModal isOpen={true} onClose={vi.fn()} onCreated={vi.fn()} />);
 
@@ -101,6 +108,7 @@ describe('Pilot Batch 3 Frontend (#18-#22)', () => {
         })
       );
     });
+    expect(directSpy).not.toHaveBeenCalled();
   });
 
   it('#20: IT Support proposes employee profile cleanly in EmployeeDirectoryView and Admin validates in PendingApprovalsQueue', async () => {

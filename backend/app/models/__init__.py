@@ -15,6 +15,7 @@ from app.models.repair_note import (
 from app.models.ticket import (
     LocationDepartment,
     MaintenancePlan,
+    PastJobRequest,
     RescheduleRequest,
     TaskCategory,
     TaskCategoryEvent,
@@ -42,6 +43,7 @@ __all__ = [
     "LocationDepartment",
     "LocationObservation",
     "MaintenancePlan",
+    "PastJobRequest",
     "RepairNote",
     "RepairNoteStep",
     "Requester",

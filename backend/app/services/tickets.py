@@ -420,16 +420,54 @@ async def _resolve_default_past_scope(db, body, actor: User):
     return comp.id, loc_id, dept_id
 
 
-async def create_past_job_log(db, body, actor: User) -> Ticket:
-    """Record a forgotten/outside-system resolved ticket directly as CLSD without SMTP email."""
-    if actor.role not in ("intern", "it", "supervisor", "admin"):
-        raise HTTPException(403, "Not authorized to record past job logs")
-
-    today_local = local(now()).date()
+def validate_past_job_schedule(body):
+    current_utc = now()
+    current_local = local(current_utc)
+    today_local = current_local.date()
     if body.date_started and body.date_started > today_local:
         raise HTTPException(422, "Past job start date cannot be in the future")
     if body.date_finished and body.date_finished > today_local:
         raise HTTPException(422, "Past job finish date cannot be in the future")
+
+    tz = ZoneInfo(settings.BUSINESS_TIMEZONE)
+    eff_date_start = body.date_started or today_local
+    default_start_time = (
+        min(time(9, 0, 0), current_local.time().replace(microsecond=0))
+        if eff_date_start >= today_local
+        else time(9, 0, 0)
+    )
+    eff_time_start = body.time_started or default_start_time
+    eff_date_finish = body.date_finished or eff_date_start
+    eff_time_finish = body.time_finished or eff_time_start
+
+    started_local = datetime.combine(eff_date_start, eff_time_start, tzinfo=tz)
+    finished_local = datetime.combine(eff_date_finish, eff_time_finish, tzinfo=tz)
+    if body.time_started and started_local.astimezone(UTC) > current_utc:
+        raise HTTPException(422, "Past job start time cannot be in the future")
+    if body.time_finished and finished_local.astimezone(UTC) > current_utc:
+        raise HTTPException(422, "Past job finish time cannot be in the future")
+    if finished_local < started_local:
+        raise HTTPException(
+            422, "Finish date and time must not be before start date and time"
+        )
+    return eff_date_start, eff_date_finish, started_local, finished_local
+
+
+async def create_past_job_log(
+    db,
+    body,
+    actor: User,
+    *,
+    creator_id: UUID | None = None,
+    commit: bool = True,
+) -> Ticket:
+    """Record a forgotten/outside-system resolved ticket directly as CLSD without SMTP email."""
+    if actor.role not in ("intern", "it", "supervisor", "admin"):
+        raise HTTPException(403, "Not authorized to record past job logs")
+
+    eff_date_start, eff_date_finish, started_local, finished_local = (
+        validate_past_job_schedule(body)
+    )
 
     raw_emp_id = (getattr(body, "employee_id", None) or "").strip() or None
     custom_raw = (getattr(body, "requester_name", None) or "").strip() or None
@@ -498,19 +536,6 @@ async def create_past_job_log(db, body, actor: User) -> Ticket:
     ):
         raise HTTPException(422, "Assigned technician not found or inactive")
 
-    tz = ZoneInfo(settings.BUSINESS_TIMEZONE)
-    eff_date_start = body.date_started or today_local
-    eff_time_start = body.time_started or time(9, 0, 0)
-    eff_date_finish = body.date_finished or eff_date_start
-    eff_time_finish = body.time_finished or eff_time_start
-
-    started_local = datetime.combine(eff_date_start, eff_time_start, tzinfo=tz)
-    finished_local = datetime.combine(eff_date_finish, eff_time_finish, tzinfo=tz)
-    if finished_local < started_local:
-        raise HTTPException(
-            422, "Finish date and time must not be before start date and time"
-        )
-
     started_utc = started_local.astimezone(UTC)
     finished_utc = finished_local.astimezone(UTC)
     active_sec = int((finished_utc - started_utc).total_seconds())
@@ -548,7 +573,7 @@ async def create_past_job_log(db, body, actor: User) -> Ticket:
         ticket_code=await next_code(db, eff_date_start),
         employee_id=target_employee.id if target_employee else None,
         requester_id=target_requester.id if target_requester else None,
-        creator_id=actor.id,
+        creator_id=creator_id or actor.id,
         company_id=eff_company_id,
         location_id=eff_location_id,
         department_id=eff_department_id,
@@ -604,13 +629,14 @@ async def create_past_job_log(db, body, actor: User) -> Ticket:
             "status": {"from": None, "to": "CLSD"},
             "task_code": {"from": None, "to": row.task_code},
             "assigned_tech_id": {"from": None, "to": str(tech.id)},
-            "mode": {"from": None, "to": body.mode},
+            "mode": {"from": None, "to": eff_mode},
             "duration": {"from": None, "to": str(duration)},
         },
         at=now(),
     )
-    await db.commit()
-    await invalidate_queue_version()
+    if commit:
+        await db.commit()
+        await invalidate_queue_version()
     return row
 
 

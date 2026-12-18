@@ -4,6 +4,7 @@ import { History, Loader2, X, AlertCircle, Clock } from 'lucide-react';
 import {
   directoryApi,
   extractApiErrorMessage,
+  pastJobRequestsApi,
   ticketsApi,
   type EmployeeLookupResult,
   type RequesterItem,
@@ -216,7 +217,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      const created = await ticketsApi.createPastJobLog({
+      const payload = {
         ...(requesterType === 'employee' && cleanEmpId ? { employee_id: cleanEmpId } : {}),
         ...(requesterType === 'nonemployee' && selectedNonEmpId ? { requester_id: selectedNonEmpId } : {}),
         ...(cleanCustomName ? { requester_name: cleanCustomName } : {}),
@@ -236,14 +237,24 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
         ...(timeFinished ? { time_finished: normalizeTimeWithSeconds(timeFinished) } : {}),
         ...(description.trim() ? { description: description.trim() } : {}),
         ...(resolutionNotes.trim() ? { resolution_notes: resolutionNotes.trim() } : {}),
-      });
+      };
 
-      addToast(
-        `Past Job Logged (${created.ticket_code})`,
-        'Saved to Job Logs as Closed (CLSD) with no notification emails sent.',
-        'success'
-      );
-      invalidateHubSummaries();
+      if (isSupervisorOrAdmin) {
+        const created = await ticketsApi.createPastJobLog(payload);
+        addToast(
+          `Past Job Logged (${created.ticket_code})`,
+          'Saved to Job Logs as Closed (CLSD) with no notification emails sent.',
+          'success'
+        );
+        invalidateHubSummaries();
+      } else {
+        await pastJobRequestsApi.create(payload);
+        addToast(
+          'Past Job Submitted for Validation',
+          'Pending Admin or Supervisor approval before appearing in Job Logs.',
+          'success'
+        );
+      }
       onCreated();
       onClose();
     } catch (err: unknown) {
@@ -277,7 +288,9 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                 Log Past IT Job (Temporary Backlog Tool)
               </h2>
               <p className="text-[11px] text-ink-subtle">
-                Records previously completed work directly as Closed (CLSD)
+                {isSupervisorOrAdmin
+                  ? 'Records previously completed work directly as Closed (CLSD)'
+                  : 'Submits past work for Admin or Supervisor validation before joining Job Logs'}
               </p>
             </div>
           </div>
@@ -295,7 +308,9 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
         <form onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
-              Temporary backlog entry: all fields are optional so you can save quickly and edit any missing details later in Job Logs without sending emails.
+              {isSupervisorOrAdmin
+                ? 'Temporary backlog entry: all fields are optional so you can save quickly and edit any missing details later in Job Logs without sending emails.'
+                : 'Temporary backlog entry: all fields are optional. Your submission will appear in Job Logs after Admin or Supervisor approval.'}
             </div>
 
             {error && (
