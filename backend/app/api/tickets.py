@@ -1129,10 +1129,21 @@ async def ticket_history(
             )
         )
     if order == "desc":
-        query = query.order_by(Ticket.created_at.desc(), Ticket.id.desc())
-
+        query = query.order_by(
+            Ticket.date_started.desc(),
+            Ticket.date_finished.desc().nulls_last(),
+            Ticket.started_at.desc().nulls_last(),
+            Ticket.resolved_at.desc().nulls_last(),
+            Ticket.id.desc(),
+        )
     else:
-        query = query.order_by(Ticket.created_at.asc(), Ticket.id.asc())
+        query = query.order_by(
+            Ticket.date_started.asc(),
+            Ticket.date_finished.asc().nulls_last(),
+            Ticket.started_at.asc().nulls_last(),
+            Ticket.resolved_at.asc().nulls_last(),
+            Ticket.id.asc(),
+        )
 
     query = query.offset(offset).limit(limit)
 
@@ -1182,7 +1193,13 @@ async def export_job_logs_xlsx(
     if date_from and date_to and date_from > date_to:
         raise HTTPException(422, "Start date must not be after end date")
 
-    query = select(Ticket).order_by(Ticket.created_at.desc())
+    query = select(Ticket).order_by(
+        Ticket.date_started.desc(),
+        Ticket.date_finished.desc().nulls_last(),
+        Ticket.started_at.desc().nulls_last(),
+        Ticket.resolved_at.desc().nulls_last(),
+        Ticket.id.desc(),
+    )
     if date_from:
         query = query.where(Ticket.date_started >= date_from)
     if date_to:
