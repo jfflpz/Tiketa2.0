@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Integer,
     String,
     Text,
     text,
@@ -209,3 +210,53 @@ class EmployeeProfileRequest(Base, TimestampMixin):
     reviewer = relationship("User", foreign_keys=[reviewed_by_id])
     approved_employee = relationship("Employee", foreign_keys=[approved_employee_id])
     approved_requester = relationship("Requester", foreign_keys=[approved_requester_id])
+
+
+class RequesterMergeLog(Base):
+    __tablename__ = "requester_merge_logs"
+    __table_args__ = (
+        Index("ix_requester_merge_logs_created_id", "created_at", "id"),
+        Index("ix_requester_merge_logs_source_id", "source_requester_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    source_requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("requesters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    source_identifier: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    source_full_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    target_requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("requesters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    target_identifier: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    target_full_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    merged_tickets: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    merged_assets: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    merged_delegations: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    merged_past_jobs: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    email_recovered: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    merged_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    merged_by_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )

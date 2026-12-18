@@ -1496,6 +1496,26 @@ class MergeRequestersOut(BaseModel):
     merged_past_jobs: int
 
 
+class RequesterMergeLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    source_requester_id: UUID | None = None
+    source_identifier: str | None = None
+    source_full_name: str
+    target_requester_id: UUID | None = None
+    target_identifier: str | None = None
+    target_full_name: str
+    merged_tickets: int
+    merged_assets: int
+    merged_delegations: int
+    merged_past_jobs: int
+    email_recovered: bool
+    merged_by_id: UUID | None = None
+    merged_by_name: str
+    created_at: datetime
+
+
 class PastJobRequestRejectInput(Input):
     rejection_reason: str = Field(min_length=3, max_length=500)
 

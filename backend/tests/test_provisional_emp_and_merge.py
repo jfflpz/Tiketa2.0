@@ -282,3 +282,36 @@ async def test_auto_create_unlinked_and_transactional_merge(client, accounts):
             headers=accounts["admin"],
         )
         assert blocked.status_code == 409
+
+    # Non-lead cannot view merge logs -> 403
+    assert (
+        await client.get("/api/v1/directory/merge-logs", headers=accounts["tech"])
+    ).status_code == 403
+
+    # Supervisor and Admin see merge history with transferred counts and search
+    logs_res = await client.get(
+        "/api/v1/directory/merge-logs", headers=accounts["supervisor"]
+    )
+    assert logs_res.status_code == 200, logs_res.text
+    logs = logs_res.json()
+    assert len(logs) >= 1
+    entry = next(row for row in logs if row["source_requester_id"] == john_req_id)
+    assert entry["source_full_name"] == "John"
+    assert entry["target_full_name"] == "Doe, John"
+    assert entry["merged_tickets"] == 1
+    assert entry["merged_assets"] == 1
+    assert entry["merged_by_name"]
+
+    filtered_logs = await client.get(
+        "/api/v1/directory/merge-logs?q=John", headers=accounts["admin"]
+    )
+    assert filtered_logs.status_code == 200
+    assert any(
+        row["source_requester_id"] == john_req_id for row in filtered_logs.json()
+    )
+    assert (
+        await client.get(
+            "/api/v1/directory/merge-logs?q=nomatch-xyz-999",
+            headers=accounts["admin"],
+        )
+    ).json() == []
