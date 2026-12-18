@@ -3,17 +3,22 @@ import { createPortal } from 'react-dom';
 import { Fingerprint, X, AlertCircle, Loader2, Building2, Briefcase } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
 import type { EmployeeCreateInput } from '../../../api/client';
+import { formatPersonNameLastFirst } from '../../../utils/nameFormat';
 
 export interface AddEmployeeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (data: EmployeeCreateInput) => Promise<boolean>;
+  subtitle?: string;
+  submitLabel?: string;
 }
 
 export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
+  subtitle = 'Registers staff with numeric IDs for kiosk validation.',
+  submitLabel = 'Save Profile',
 }) => {
   const serverDictionaries = useAppStore((state) => state.serverDictionaries);
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
@@ -77,7 +82,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
     setFormError(null);
 
     const cleanEmpId = empId.trim();
-    const cleanName = name.trim();
+    const cleanName = formatPersonNameLastFirst(name);
     const cleanEmail = email.trim().toLowerCase();
 
     if (!cleanEmpId) {
@@ -95,8 +100,8 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
       return;
     }
 
-    if (!cleanEmail) {
-      setFormError('Email address is required.');
+    if (cleanEmail && !cleanEmail.includes('@')) {
+      setFormError('Please enter a valid email address or leave blank.');
       return;
     }
 
@@ -110,7 +115,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
       const success = await onSubmit({
         employee_id: cleanEmpId,
         full_name: cleanName,
-        email: cleanEmail,
+        email: cleanEmail || null,
         company_id: companyId,
         location_id: locationId,
         department_id: deptId,
@@ -146,7 +151,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-ink">Add Verified Employee Profile</h3>
-              <p className="text-[11px] text-zinc-400">Registers staff with numeric IDs for kiosk validation.</p>
+              <p className="text-[11px] text-zinc-400">{subtitle}</p>
             </div>
           </div>
           <button
@@ -167,38 +172,21 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="font-semibold text-zinc-700 block mb-1">
-                Employee ID <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                inputMode="numeric"
-                pattern="^[0-9]{1,50}$"
-                placeholder="e.g. 1042"
-                value={empId}
-                onChange={(e) => setEmpId(e.target.value)}
-                className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-mono font-bold text-ink focus:outline-none focus:border-orange-500"
-              />
-              <span className="text-[10px] text-zinc-400 block mt-0.5">Numeric only (no letters)</span>
-            </div>
-
-            <div>
-              <label className="font-semibold text-zinc-700 block mb-1">Company</label>
-              <select
-                value={companyId}
-                onChange={(e) => setCompanyId(e.target.value)}
-                className="w-full px-2.5 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
-              >
-                {serverDictionaries?.companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.code})
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label className="font-semibold text-zinc-700 block mb-1">
+              Employee ID <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              inputMode="numeric"
+              pattern="^[0-9]{1,50}$"
+              placeholder="e.g. 1042"
+              value={empId}
+              onChange={(e) => setEmpId(e.target.value)}
+              className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-mono font-bold text-ink focus:outline-none focus:border-orange-500"
+            />
+            <span className="text-[10px] text-zinc-400 block mt-0.5">Numeric only (no letters)</span>
           </div>
 
           {/* Full Name */}
@@ -209,25 +197,26 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
             <input
               type="text"
               required
-              placeholder="e.g. Elena R. Bautista"
+              placeholder="e.g. Bautista, Elena R."
               value={name}
               onChange={(e) => setName(e.target.value)}
+              onBlur={() => setName((prev) => formatPersonNameLastFirst(prev))}
               className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
             />
           </div>
 
-          {/* Email Address */}
+          {/* Email Address (Optional for imported / unverified staff) */}
           <div>
             <label className="font-semibold text-zinc-700 block mb-1">
-              Email Address <span className="text-rose-500">*</span>
+              Email Address <span className="text-zinc-400 font-normal">(Optional)</span>
             </label>
             <input
               type="email"
-              required
-              placeholder="e.bautista@fivestarbus.com"
+              placeholder="e.bautista@fivestarbus.com (leave blank if missing)"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
+              className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none
+              focus:border-orange-500"
             />
           </div>
 
@@ -292,17 +281,17 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
               type="button"
               disabled={isSubmitting}
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-semibold disabled:opacity-50"
+              className="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 font-semibold disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold transition-colors press-fx inline-flex items-center gap-2 disabled:opacity-60"
+              className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold transition-colors press-fx inline-flex items-center gap-2 disabled:opacity-60"
             >
               {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{isSubmitting ? 'Saving...' : 'Save Profile'}</span>
+              <span>{isSubmitting ? 'Saving...' : submitLabel}</span>
             </button>
           </div>
         </form>

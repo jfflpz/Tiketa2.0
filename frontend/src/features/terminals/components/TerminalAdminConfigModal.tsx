@@ -86,6 +86,21 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
     }
   }, [isOpen, fetchDictionaries]);
 
+  // Escape dismissal when idle
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        if (deactivatingCompany) setDeactivatingCompany(null);
+        else if (deactivatingDept) setDeactivatingDept(null);
+        else if (deactivatingHub) setDeactivatingHub(null);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSubmitting, deactivatingHub, deactivatingDept, deactivatingCompany, onClose]);
+
   if (!isOpen) return null;
 
   const locations: DictionaryItem[] = serverDictionaries?.locations ?? [];
@@ -103,6 +118,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
     setIsSubmitting(true);
     setError(null);
     setConflictMessage(null);
+    setSuccessMessage(null);
 
     try {
       await adminApi.createLocation({
@@ -141,6 +157,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
     setIsSubmitting(true);
     setError(null);
     setConflictMessage(null);
+    setSuccessMessage(null);
 
     try {
       await adminApi.updateLocation(id, {
@@ -172,6 +189,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
     setIsSubmitting(true);
     setError(null);
     setConflictMessage(null);
+    setSuccessMessage(null);
 
     try {
       await adminApi.updateLocation(hub.id, {
@@ -449,20 +467,20 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
       aria-labelledby="terminal-admin-title"
     >
       <div
-        className="bg-white rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl border border-zinc-200 overflow-hidden my-auto"
+        className="bg-surface rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl border border-line overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="p-5 sm:p-6 border-b border-[#ECEEF2] flex items-center justify-between gap-4 bg-[#F8F9FA] shrink-0">
+        <div className="p-5 sm:p-6 border-b border-line flex items-center justify-between gap-4 bg-canvas/70 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-orange-600 text-white flex items-center justify-center shadow-md shadow-orange-600/20 shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-orange-500 text-white flex items-center justify-center shadow-md shadow-orange-500/20 shrink-0">
               <Building2 className="w-5 h-5" />
             </div>
             <div>
               <h2 id="terminal-admin-title" className="text-base sm:text-lg font-bold text-ink">
                 Location Administration
               </h2>
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-ink-subtle">
                 Authoritative configuration for transit terminal stations, operating departments, and station memberships.
               </p>
             </div>
@@ -471,7 +489,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/60 transition-colors"
+            className="p-2 rounded-xl text-ink-subtle hover:text-ink hover:bg-surface transition-colors"
             aria-label="Close configuration modal"
           >
             <X className="w-5 h-5" />
@@ -479,7 +497,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex items-center border-b border-[#ECEEF2] px-6 bg-white gap-4 text-xs font-bold shrink-0">
+        <div className="flex items-center border-b border-line px-6 bg-surface gap-4 text-xs font-bold shrink-0 overflow-x-auto">
           <button
             type="button"
             onClick={() => {
@@ -590,8 +608,9 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-zinc-600 mb-1">Station Code *</label>
+                    <label htmlFor="new-hub-code" className="block text-[11px] font-semibold text-zinc-600 mb-1">Station Code *</label>
                     <input
+                      id="new-hub-code"
                       type="text"
                       value={newHubCode}
                       onChange={(e) => setNewHubCode(e.target.value.toUpperCase())}
@@ -602,8 +621,9 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-zinc-600 mb-1">Location Name *</label>
+                    <label htmlFor="new-hub-name" className="block text-[11px] font-semibold text-zinc-600 mb-1">Location Name *</label>
                     <input
+                      id="new-hub-name"
                       type="text"
                       value={newHubName}
                       onChange={(e) => setNewHubName(e.target.value)}
@@ -614,8 +634,9 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-zinc-600 mb-1">Physical Address</label>
+                    <label htmlFor="new-hub-address" className="block text-[11px] font-semibold text-zinc-600 mb-1">Physical Address</label>
                     <input
+                      id="new-hub-address"
                       type="text"
                       value={newHubAddress}
                       onChange={(e) => setNewHubAddress(e.target.value)}
@@ -639,9 +660,9 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
               </form>
 
               {/* Hubs Table */}
-              <div className="border border-[#ECEEF2] rounded-2xl overflow-hidden shadow-xs">
+              <div className="border border-line rounded-2xl overflow-hidden shadow-2xs">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-[#F8F9FA] text-zinc-500 border-b border-[#ECEEF2]">
+                  <thead className="bg-canvas text-ink-subtle border-b border-line">
                     <tr>
                       <th className="py-3 px-4 font-bold">Code</th>
                       <th className="py-3 px-4 font-bold">Location Name</th>
@@ -649,7 +670,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                       <th className="py-3 px-4 font-bold text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#ECEEF2]">
+                  <tbody className="divide-y divide-line">
                     {locations.map((loc: DictionaryItem) => {
                       const isEditing = editingHubId === loc.id;
                       const isActive = loc.is_active !== false;
@@ -811,9 +832,9 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
               </form>
 
               {/* Departments Table */}
-              <div className="border border-[#ECEEF2] rounded-2xl overflow-hidden shadow-xs">
+              <div className="border border-line rounded-2xl overflow-hidden shadow-2xs">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-[#F8F9FA] text-zinc-500 border-b border-[#ECEEF2]">
+                  <thead className="bg-canvas text-ink-subtle border-b border-line">
                     <tr>
                       <th className="py-3 px-4 font-bold">Code</th>
                       <th className="py-3 px-4 font-bold">Department Name</th>
@@ -821,7 +842,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                       <th className="py-3 px-4 font-bold text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#ECEEF2]">
+                  <tbody className="divide-y divide-line">
                     {departments.map((dept: DictionaryItem) => {
                       const isEditing = editingDeptId === dept.id;
                       const isActive = dept.is_active !== false;
@@ -979,16 +1000,16 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
               </form>
 
               {/* Memberships Table */}
-              <div className="border border-[#ECEEF2] rounded-2xl overflow-hidden shadow-xs">
+              <div className="border border-line rounded-2xl overflow-hidden shadow-2xs">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-[#F8F9FA] text-zinc-500 border-b border-[#ECEEF2]">
+                  <thead className="bg-canvas text-ink-subtle border-b border-line">
                     <tr>
                       <th className="py-3 px-4 font-bold">Location</th>
                       <th className="py-3 px-4 font-bold">Operating Department</th>
                       <th className="py-3 px-4 font-bold">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#ECEEF2]">
+                  <tbody className="divide-y divide-line">
                     {locationDepartments.map((m: { location_id: string; department_id: string }, idx: number) => {
                       const matchedLoc = locations.find((l: DictionaryItem) => l.id === m.location_id);
                       const matchedDept = departments.find((d: DictionaryItem) => d.id === m.department_id);
@@ -1065,9 +1086,9 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
               </form>
 
               {/* Companies Table */}
-              <div className="border border-[#ECEEF2] rounded-2xl overflow-hidden shadow-xs">
+              <div className="border border-line rounded-2xl overflow-hidden shadow-2xs">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-[#F8F9FA] text-zinc-500 border-b border-[#ECEEF2]">
+                  <thead className="bg-canvas text-ink-subtle border-b border-line">
                     <tr>
                       <th className="py-3 px-4 font-bold">Code</th>
                       <th className="py-3 px-4 font-bold">Company Name</th>
@@ -1075,7 +1096,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                       <th className="py-3 px-4 font-bold text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#ECEEF2]">
+                  <tbody className="divide-y divide-line">
                     {companies.map((comp: DictionaryItem) => {
                       const isEditing = editingCompanyId === comp.id;
                       const isActive = comp.is_active !== false;
@@ -1176,14 +1197,14 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
         </div>
 
         {/* Footer */}
-        <div className="p-4 sm:p-5 border-t border-[#ECEEF2] bg-[#F8F9FA] flex items-center justify-between shrink-0">
-          <span className="text-[11px] text-zinc-400">
+        <div className="p-4 sm:p-5 border-t border-line bg-canvas/70 flex items-center justify-between shrink-0">
+          <span className="text-[11px] text-ink-subtle">
             All configuration updates use authoritative server dictionaries and UUIDs.
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold rounded-xl transition-colors press-fx"
+            className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold rounded-xl transition-colors press-fx"
           >
             Done
           </button>
@@ -1193,26 +1214,27 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
       {/* Deactivation Confirmation Dialog for Hub */}
       {deactivatingHub && (
         <div
-          className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-zinc-950/70 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-zinc-950/70 backdrop-blur-xs animate-fade-in"
           role="dialog"
+          aria-modal="true"
           aria-labelledby="deactivate-hub-dialog-title"
         >
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-rose-200 space-y-4">
+          <div className="bg-surface rounded-2xl max-w-md w-full p-6 shadow-2xl border border-rose-200 dark:border-rose-500/30 space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
                 <h3 id="deactivate-hub-dialog-title" className="text-sm font-bold text-ink">
                   Confirm Location Deactivation
                 </h3>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-ink-subtle">
                   Station: <strong>{deactivatingHub.name} ({deactivatingHub.code})</strong>
                 </p>
               </div>
             </div>
 
-            <p className="text-xs text-zinc-600 leading-relaxed">
+            <p className="text-xs text-ink-muted leading-relaxed">
               Are you sure you want to deactivate <strong>{deactivatingHub.name}</strong>?
               Inactive terminal hubs cannot be selected for new ticket intake. Historical tickets and past performance logs will be preserved.
             </p>
@@ -1222,7 +1244,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => setDeactivatingHub(null)}
-                className="px-4 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-semibold rounded-xl transition-colors"
+                className="px-4 py-2 bg-canvas border border-line hover:bg-surface text-ink text-xs font-semibold rounded-xl transition-colors"
               >
                 Cancel
               </button>
@@ -1243,26 +1265,27 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
       {/* Deactivation Confirmation Dialog for Department */}
       {deactivatingDept && (
         <div
-          className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-zinc-950/70 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-zinc-950/70 backdrop-blur-xs animate-fade-in"
           role="dialog"
+          aria-modal="true"
           aria-labelledby="deactivate-dept-dialog-title"
         >
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-rose-200 space-y-4">
+          <div className="bg-surface rounded-2xl max-w-md w-full p-6 shadow-2xl border border-rose-200 dark:border-rose-500/30 space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
                 <h3 id="deactivate-dept-dialog-title" className="text-sm font-bold text-ink">
                   Confirm Department Deactivation
                 </h3>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-ink-subtle">
                   Department: <strong>{deactivatingDept.name} ({deactivatingDept.code})</strong>
                 </p>
               </div>
             </div>
 
-            <p className="text-xs text-zinc-600 leading-relaxed">
+            <p className="text-xs text-ink-muted leading-relaxed">
               Are you sure you want to deactivate department <strong>{deactivatingDept.name}</strong>?
               Inactive departments cannot receive new tickets. Active tickets or staff in this department must be reassigned.
             </p>
@@ -1272,7 +1295,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => setDeactivatingDept(null)}
-                className="px-4 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-semibold rounded-xl transition-colors"
+                className="px-4 py-2 bg-canvas border border-line hover:bg-surface text-ink text-xs font-semibold rounded-xl transition-colors"
               >
                 Cancel
               </button>
@@ -1293,26 +1316,27 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
       {/* Deactivation Confirmation Dialog for Company */}
       {deactivatingCompany && (
         <div
-          className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-zinc-950/70 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-zinc-950/70 backdrop-blur-xs animate-fade-in"
           role="dialog"
+          aria-modal="true"
           aria-labelledby="deactivate-comp-dialog-title"
         >
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-rose-200 space-y-4">
+          <div className="bg-surface rounded-2xl max-w-md w-full p-6 shadow-2xl border border-rose-200 dark:border-rose-500/30 space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-500/20 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
                 <h3 id="deactivate-comp-dialog-title" className="text-sm font-bold text-ink">
                   Confirm Company Deactivation
                 </h3>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-ink-subtle">
                   Company: <strong>{deactivatingCompany.name} ({deactivatingCompany.code})</strong>
                 </p>
               </div>
             </div>
 
-            <p className="text-xs text-zinc-600 leading-relaxed">
+            <p className="text-xs text-ink-muted leading-relaxed">
               Are you sure you want to deactivate company <strong>{deactivatingCompany.name}</strong>?
               Inactive companies cannot be assigned to new tickets. Any active tickets or employees must be reassigned first.
             </p>
@@ -1322,7 +1346,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => setDeactivatingCompany(null)}
-                className="px-4 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-semibold rounded-xl transition-colors"
+                className="px-4 py-2 bg-canvas border border-line hover:bg-surface text-ink text-xs font-semibold rounded-xl transition-colors"
               >
                 Cancel
               </button>

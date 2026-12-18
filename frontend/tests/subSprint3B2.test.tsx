@@ -20,9 +20,6 @@ describe('Sub-sprint 3 F-B2: Server-generated usernames & collision explanation'
       />
     );
 
-    fireEvent.change(screen.getByPlaceholderText('Min. 12 characters'), {
-      target: { value: 'ValidPassword123!' },
-    });
     fireEvent.change(screen.getByPlaceholderText('e.g. Angelo P. Cruz'), {
       target: { value: 'Juan Dela Cruz' },
     });

@@ -115,7 +115,7 @@ describe('F-05 & F-06 Analytics & PPTX Export Suite', () => {
       expect(dashes.length).toBeGreaterThanOrEqual(3);
 
       // Keyboard navigation via Enter key
-      const card1 = screen.getByRole('button', { name: /view.*monthly sla/i });
+      const card1 = screen.getByRole('button', { name: /view.*monthly ticket summary/i });
       fireEvent.keyDown(card1, { key: 'Enter', code: 'Enter' });
       expect(onSelectReport).toHaveBeenCalledWith(1);
 
@@ -137,7 +137,7 @@ describe('F-05 & F-06 Analytics & PPTX Export Suite', () => {
 
       expect(screen.getByText('92.0%')).toBeDefined();
       expect(screen.getByText('90 / 100 Done')).toBeDefined();
-      expect(screen.getByText('25 mins')).toBeDefined();
+      expect(screen.getByText('25m 24s')).toBeDefined();
       expect(screen.getByText('Clear')).toBeDefined();
       expect(screen.getByText('88.0%')).toBeDefined();
     });
@@ -183,8 +183,8 @@ describe('F-05 & F-06 Analytics & PPTX Export Suite', () => {
         />
       );
 
-      expect(screen.getByText(/data review required/i)).toBeDefined();
-      expect(screen.getByText(/negative transit lag detected/i)).toBeDefined();
+      expect(screen.getByText(/check timestamps/i)).toBeDefined();
+      expect(screen.getByText(/earlier than recorded travel\/start times/i)).toBeDefined();
     });
 
     it('5. HourlyPeakDemandChart calculates dynamic Asia/Manila hourly distribution from tickets', () => {
@@ -197,8 +197,8 @@ describe('F-05 & F-06 Analytics & PPTX Export Suite', () => {
 
       render(<HourlyPeakDemandChart tickets={mockTickets} />);
 
-      expect(screen.getByText(/4 tickets evaluated/i)).toBeDefined();
-      expect(screen.getByText('Hourly Support Surge Histogram')).toBeDefined();
+      expect(screen.getByText(/4 tickets counted/i)).toBeDefined();
+      expect(screen.getByText('Busiest Hours of the Day')).toBeDefined();
     });
   });
 

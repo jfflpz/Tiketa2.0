@@ -76,40 +76,40 @@ async def test_intern_assigned_only_access(client: AsyncClient, accounts):
 
 @pytest.mark.asyncio
 async def test_supervisor_cannot_mutate_operations(client: AsyncClient, accounts):
-    """B-01: Supervisor has fleet read access, but cannot mutate operational tickets."""
+    """Supervisor has full operational parity with Admin on claiming, updating, and commenting."""
     res_create = await client.post(
         "/api/v1/tickets/quick-intake",
         json={
             "employee_id": "1042",
             "task_code": "PRN-TS",
-            "description": "Ticket for testing supervisor mutation block",
+            "description": "Ticket for testing supervisor operational parity",
         },
         headers=accounts["tech"],
     )
     assert res_create.status_code == 201
     ticket_id = res_create.json()["id"]
 
-    # Supervisor cannot claim
+    # Supervisor can claim an unassigned ticket
     res_claim = await client.patch(
         f"/api/v1/tickets/{ticket_id}/claim", headers=accounts["supervisor"]
     )
-    assert res_claim.status_code == 403
+    assert res_claim.status_code == 200
 
-    # Supervisor cannot change status
-    res_status = await client.patch(
-        f"/api/v1/tickets/{ticket_id}/status",
-        json={"status": "PROG"},
-        headers=accounts["supervisor"],
-    )
-    assert res_status.status_code == 403
-
-    # Supervisor cannot post comments
+    # Supervisor can post comments on claimed ticket
     res_comment = await client.post(
         f"/api/v1/tickets/{ticket_id}/comments",
         json={"body": "Supervisor operational comment", "is_internal": False},
         headers=accounts["supervisor"],
     )
-    assert res_comment.status_code == 403
+    assert res_comment.status_code == 201
+
+    # Supervisor can transition ticket status
+    res_status = await client.patch(
+        f"/api/v1/tickets/{ticket_id}/status",
+        json={"status": "RESL", "mode": "SITE"},
+        headers=accounts["supervisor"],
+    )
+    assert res_status.status_code == 200
 
     # Supervisor CAN read fleet history
     res_hist = await client.get(

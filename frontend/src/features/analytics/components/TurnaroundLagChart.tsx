@@ -10,6 +10,7 @@ import {
 } from 'recharts';
 import { AlertTriangle } from 'lucide-react';
 import type { TransitLagRow } from '../../reports/types/reportSchemas';
+import { formatDaysHMS } from '../../../utils/timeFormat';
 
 export interface TurnaroundLagChartProps {
   data: TransitLagRow[];
@@ -37,11 +38,11 @@ export const TurnaroundLagChart: React.FC<TurnaroundLagChartProps> = ({ data }) 
       <div>
         <div className="flex items-center justify-between mb-1">
           <h2 className="text-sm font-bold text-ink">
-            Logistical Transit Lag vs. Active Labor
+            Travel &amp; Wait Time vs. Repair Time
           </h2>
         </div>
         <p className="text-xs text-ink-subtle mb-3">
-          Separates courier/travel turnaround days from active technician bench hours.
+          Compares travel and waiting time against active hands-on repair time.
         </p>
 
         {hasNegativeLag && (
@@ -51,7 +52,7 @@ export const TurnaroundLagChart: React.FC<TurnaroundLagChartProps> = ({ data }) 
           >
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
-              <strong>Data Review Required:</strong> Negative transit lag detected in historical timestamps. Verify intake and completion sequence.
+              <strong>Check Timestamps:</strong> Some finished times are earlier than recorded travel/start times. Please review the ticket dates.
             </span>
           </div>
         )}
@@ -63,16 +64,19 @@ export const TurnaroundLagChart: React.FC<TurnaroundLagChartProps> = ({ data }) 
             <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF2" />
             <XAxis dataKey="location" tick={tickStyle} />
             <YAxis tick={tickStyle} domain={['auto', 'auto']} />
-            <Tooltip contentStyle={tooltipStyle} />
+            <Tooltip
+              contentStyle={tooltipStyle}
+              formatter={(value) => formatDaysHMS(Number(value))}
+            />
             <Bar
               dataKey="meanTurnaroundDays"
-              name="Total Turnaround (Days)"
+              name="Total Time to Close"
               fill="#18181B"
               radius={[6, 6, 0, 0]}
             />
             <Bar
               dataKey="meanTransitLagDays"
-              name="Transit Waiting Lag (Days)"
+              name="Travel / Wait Time"
               fill="#13784F"
               radius={[6, 6, 0, 0]}
             />

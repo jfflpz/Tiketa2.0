@@ -1,21 +1,40 @@
 import logging
 import secrets
 import smtplib
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Literal
-from urllib.parse import quote, urlencode
+from typing import Annotated, Literal
+from urllib.parse import quote
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import jwt
-from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.concurrency import run_in_threadpool
 from pydantic import TypeAdapter
-from sqlalchemy import case, func, or_, select
+from redis.exceptions import RedisError
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.api.deps import DB, CurrentUser, SupervisorOrAdmin, validated_user
+from app.api.deps import (
+    DB,
+    CurrentUser,
+    SupervisorOrAdmin,
+    client_ip,
+    require_roles,
+    validated_user,
+)
 from app.core.cache import cache, invalidate_queue_version, rate_limit
 from app.core.config import settings
+from app.core.names import format_person_name_last_first
 from app.core.security import (
     decrypt,
     decrypt_bytes,
@@ -32,6 +51,8 @@ from app.models import (
     Employee,
     Location,
     LocationDepartment,
+    PastJobRequest,
+    Requester,
     TaskCategory,
     Ticket,
     TicketAttachment,
@@ -39,6 +60,7 @@ from app.models import (
     TicketDelegation,
     TicketEvent,
     TicketTechnician,
+    TicketWorkInterval,
     User,
 )
 from app.schemas import (
@@ -48,6 +70,11 @@ from app.schemas import (
     CommentOut,
     DelegationCreate,
     DelegationOut,
+    LinkTicketRequesterInput,
+    LinkTicketRequesterOut,
+    PastJobLogInput,
+    PastJobRequestOut,
+    PastJobRequestRejectInput,
     PauseInput,
     PublicTicket,
     QuickIntakeInput,
@@ -68,23 +95,28 @@ from app.services.categories import (
     resolve_category_risk,
     validate_ticket_classification,
 )
+from app.services.reports import build_styled_xlsx
 from app.services.tickets import (
     apply_reopen_reset,
     build_delegation_out,
     claim,
     close_open_work_interval,
     compute_active_labor_seconds,
+    create_past_job_log,
     delegation_is_active,
+    ensure_employee_requester,
     get_ticket,
     local,
     now,
     open_work_interval,
     record_ticket_event,
     require_delegation_manager,
+    resolve_delegation_actor_name,
     resolve_match_access,
     resolve_ticket_access_claims,
     submit,
     ticket_view,
+    validate_past_job_schedule,
 )
 
 logger = logging.getLogger(__name__)
@@ -186,6 +218,50 @@ def enforce_ticket_mutation_scope(ticket: Ticket, user: User) -> None:
         raise HTTPException(403, "Only the assigned technician may edit this ticket")
 
 
+async def _notify_assigned(
+    row: Ticket, technician_name: str
+) -> Literal["sent", "skipped_no_email", "delivery_failed"]:
+    if not row.requester_contact_enc:
+        return "skipped_no_email"
+    try:
+        await mail.send_ticket_assigned(
+            decrypt(row.requester_contact_enc), row.ticket_code, technician_name
+        )
+        return "sent"
+    except (OSError, smtplib.SMTPException):
+        logger.warning(
+            "Assignment notification delivery failed for ticket %s; proceeding",
+            row.ticket_code,
+        )
+        return "delivery_failed"
+
+
+async def _deliver_closure_mail(
+    row: Ticket, token: str
+) -> Literal["sent", "skipped_no_email", "delivery_failed"]:
+    if not row.requester_contact_enc:
+        return "skipped_no_email"
+    try:
+        await mail.send_closure(
+            decrypt(row.requester_contact_enc),
+            row.ticket_code,
+            str(row.id),
+            token,
+        )
+        return "sent"
+    except (OSError, smtplib.SMTPException):
+        if settings.ENVIRONMENT == "production":
+            logger.warning(
+                "Closure confirmation delivery failed in production; ticket %s resolved without email",
+                row.ticket_code,
+            )
+        else:
+            logger.warning(
+                "Closure confirmation delivery failed in non-production environment; proceeding with resolution"
+            )
+        return "delivery_failed"
+
+
 @router.post("/submit", status_code=201, response_model=PublicTicket)
 async def public_submit(body: TicketInput, request: Request, db: DB):
 
@@ -193,7 +269,7 @@ async def public_submit(body: TicketInput, request: Request, db: DB):
         "x-kiosk-session-id"
     )
 
-    await rate_limit("submit:" + digest(request.client.host), 10, 60)
+    await rate_limit("submit:" + digest(client_ip(request)), 10, 60)
 
     return await submit(db, body, creator_id=None, session_id=session_id)
 
@@ -204,12 +280,275 @@ async def quick_intake(body: QuickIntakeInput, db: DB, user: CurrentUser):
     return (await enrich_ticket_views(db, [v]))[0]
 
 
+@router.post("/past-job", status_code=201, response_model=TicketOut)
+async def past_job_log(body: PastJobLogInput, db: DB, user: SupervisorOrAdmin):
+    v = ticket_view(await create_past_job_log(db, body, user))
+    return (await enrich_ticket_views(db, [v]))[0]
+
+
+async def _past_job_request_views(
+    db: DB, rows: list[PastJobRequest]
+) -> list[PastJobRequestOut]:
+    if not rows:
+        return []
+    user_ids = {
+        uid
+        for r in rows
+        for uid in (r.submitted_by_id, r.assigned_tech_id, r.reviewed_by_id)
+        if uid
+    }
+    loc_ids = {r.location_id for r in rows if r.location_id}
+    dept_ids = {r.department_id for r in rows if r.department_id}
+    task_codes = {r.task_code for r in rows if r.task_code}
+    ticket_ids = {r.approved_ticket_id for r in rows if r.approved_ticket_id}
+
+    users_map = (
+        {
+            u.id: u.full_name
+            for u in (await db.scalars(select(User).where(User.id.in_(user_ids)))).all()
+        }
+        if user_ids
+        else {}
+    )
+    loc_map = (
+        {
+            loc.id: loc.name
+            for loc in (
+                await db.scalars(select(Location).where(Location.id.in_(loc_ids)))
+            ).all()
+        }
+        if loc_ids
+        else {}
+    )
+    dept_map = (
+        {
+            d.id: d.name
+            for d in (
+                await db.scalars(select(Department).where(Department.id.in_(dept_ids)))
+            ).all()
+        }
+        if dept_ids
+        else {}
+    )
+    task_map = (
+        {
+            c.code: c.name
+            for c in (
+                await db.scalars(
+                    select(TaskCategory).where(TaskCategory.code.in_(task_codes))
+                )
+            ).all()
+        }
+        if task_codes
+        else {}
+    )
+    ticket_code_map = (
+        {
+            t.id: t.ticket_code
+            for t in (
+                await db.scalars(select(Ticket).where(Ticket.id.in_(ticket_ids)))
+            ).all()
+        }
+        if ticket_ids
+        else {}
+    )
+    return [
+        PastJobRequestOut(
+            id=r.id,
+            employee_id=r.employee_id,
+            requester_id=r.requester_id,
+            requester_name=r.requester_name,
+            location_id=r.location_id,
+            location_name=loc_map.get(r.location_id, "") if r.location_id else "",
+            department_id=r.department_id,
+            department_name=dept_map.get(r.department_id, "")
+            if r.department_id
+            else "",
+            site_location=r.site_location,
+            task_code=r.task_code,
+            task_name=task_map.get(r.task_code, "") if r.task_code else "",
+            subcategory_code=r.subcategory_code,
+            mode=r.mode,  # type: ignore[arg-type]
+            assigned_tech_id=r.assigned_tech_id,
+            technician_name=users_map.get(r.assigned_tech_id)
+            if r.assigned_tech_id
+            else None,
+            date_started=r.date_started,
+            time_started=r.time_started,
+            date_finished=r.date_finished,
+            time_finished=r.time_finished,
+            description=decrypt(r.description_enc) if r.description_enc else "",
+            resolution_notes=(
+                decrypt(r.resolution_notes_enc) if r.resolution_notes_enc else None
+            ),
+            status=r.status,  # type: ignore[arg-type]
+            rejection_reason=r.rejection_reason,
+            submitted_by_id=r.submitted_by_id,
+            submitter_name=users_map.get(r.submitted_by_id),
+            reviewed_by_id=r.reviewed_by_id,
+            reviewer_name=users_map.get(r.reviewed_by_id) if r.reviewed_by_id else None,
+            reviewed_at=r.reviewed_at,
+            approved_ticket_id=r.approved_ticket_id,
+            approved_ticket_code=(
+                ticket_code_map.get(r.approved_ticket_id)
+                if r.approved_ticket_id
+                else None
+            ),
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/past-job-requests", status_code=201, response_model=PastJobRequestOut)
+async def create_past_job_request(body: PastJobLogInput, db: DB, user: CurrentUser):
+    if user.role not in ("intern", "it", "supervisor", "admin"):
+        raise HTTPException(403, "Not authorized to submit past job requests")
+    validate_past_job_schedule(body)
+    tech_id = body.assigned_tech_id or user.id
+    if user.role in ("intern", "it") and tech_id != user.id:
+        raise HTTPException(403, "Technicians may only submit past jobs for themselves")
+    req = PastJobRequest(
+        employee_id=(body.employee_id or "").strip() or None,
+        requester_id=body.requester_id,
+        requester_name=(
+            format_person_name_last_first(body.requester_name)
+            if body.requester_name
+            else None
+        ),
+        location_id=body.location_id,
+        department_id=body.department_id,
+        site_location=(body.site_location or "").strip() or None,
+        task_code=body.task_code,
+        subcategory_code=body.subcategory_code,
+        mode=body.mode,
+        assigned_tech_id=tech_id,
+        date_started=body.date_started,
+        time_started=body.time_started,
+        date_finished=body.date_finished,
+        time_finished=body.time_finished,
+        description_enc=encrypt((body.description or "").strip()),
+        resolution_notes_enc=(
+            encrypt(body.resolution_notes.strip())
+            if body.resolution_notes and body.resolution_notes.strip()
+            else None
+        ),
+        status="pending",
+        submitted_by_id=user.id,
+    )
+    db.add(req)
+    await db.commit()
+    await db.refresh(req)
+    return (await _past_job_request_views(db, [req]))[0]
+
+
+@router.get("/past-job-requests", response_model=list[PastJobRequestOut])
+async def list_past_job_requests(
+    db: DB,
+    user: CurrentUser,
+    status: str | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+):
+    if user.role not in ("intern", "it", "supervisor", "admin"):
+        raise HTTPException(403, "Not authorized to view past job requests")
+    query = select(PastJobRequest).order_by(PastJobRequest.created_at.desc())
+    if user.role not in ("admin", "supervisor"):
+        query = query.where(PastJobRequest.submitted_by_id == user.id)
+    if status and status in ("pending", "approved", "rejected"):
+        query = query.where(PastJobRequest.status == status)
+    rows = list((await db.scalars(query.offset(offset).limit(limit))).all())
+    return await _past_job_request_views(db, rows)
+
+
+@router.post(
+    "/past-job-requests/{request_id}/approve", response_model=PastJobRequestOut
+)
+async def approve_past_job_request(
+    request_id: UUID,
+    db: DB,
+    user: SupervisorOrAdmin,
+):
+    req = await db.scalar(
+        select(PastJobRequest).where(PastJobRequest.id == request_id).with_for_update()
+    )
+    if not req:
+        raise HTTPException(404, "Past job request not found")
+    if req.status != "pending":
+        raise HTTPException(
+            409, f"Cannot approve past job request with status '{req.status}'"
+        )
+    payload = PastJobLogInput(
+        employee_id=req.employee_id,
+        requester_id=req.requester_id,
+        requester_name=req.requester_name,
+        location_id=req.location_id,
+        department_id=req.department_id,
+        site_location=req.site_location,
+        task_code=req.task_code,
+        subcategory_code=req.subcategory_code,
+        mode=req.mode,  # type: ignore[arg-type]
+        assigned_tech_id=req.assigned_tech_id or req.submitted_by_id,
+        date_started=req.date_started,
+        time_started=req.time_started,
+        date_finished=req.date_finished,
+        time_finished=req.time_finished,
+        description=decrypt(req.description_enc) if req.description_enc else "",
+        resolution_notes=(
+            decrypt(req.resolution_notes_enc) if req.resolution_notes_enc else None
+        ),
+    )
+    ticket_row = await create_past_job_log(
+        db,
+        payload,
+        user,
+        creator_id=req.submitted_by_id,
+        commit=False,
+    )
+    req.status = "approved"
+    req.reviewed_by_id = user.id
+    req.reviewed_at = now()
+    req.approved_ticket_id = ticket_row.id
+    await db.commit()
+    await db.refresh(req)
+    await invalidate_queue_version()
+    return (await _past_job_request_views(db, [req]))[0]
+
+
+@router.post("/past-job-requests/{request_id}/reject", response_model=PastJobRequestOut)
+async def reject_past_job_request(
+    request_id: UUID,
+    body: PastJobRequestRejectInput,
+    db: DB,
+    user: SupervisorOrAdmin,
+):
+    req = await db.scalar(
+        select(PastJobRequest).where(PastJobRequest.id == request_id).with_for_update()
+    )
+    if not req:
+        raise HTTPException(404, "Past job request not found")
+    if req.status != "pending":
+        raise HTTPException(
+            409, f"Cannot reject past job request with status '{req.status}'"
+        )
+    req.status = "rejected"
+    req.rejection_reason = body.rejection_reason.strip()
+    req.reviewed_by_id = user.id
+    req.reviewed_at = now()
+    await db.commit()
+    await db.refresh(req)
+    return (await _past_job_request_views(db, [req]))[0]
+
+
 @router.get("/track/{code}", response_model=PublicTicket)
 async def track(code: str, request: Request, db: DB):
 
-    await rate_limit("track:" + digest(request.client.host), 60, 60)
+    await rate_limit("track:" + digest(client_ip(request)), 60, 60)
 
-    row = await db.scalar(select(Ticket).where(Ticket.ticket_code == code))
+    clean_code = code.strip().upper()
+    row = await db.scalar(
+        select(Ticket).where(func.upper(Ticket.ticket_code) == clean_code)
+    )
 
     if not row:
         raise HTTPException(404, "Ticket not found")
@@ -241,36 +580,40 @@ async def my_tickets(request: Request, db: DB):
             401, "Verified employee credentials required to view My Tickets"
         )
 
-    emp = await db.scalar(
-        select(Employee).where(
-            Employee.employee_id == target_emp_id,
-            Employee.is_active.is_(True),
+    clean_ident = target_emp_id.strip()
+    if clean_ident.isdigit():
+        emp = await db.scalar(
+            select(Employee).where(
+                Employee.employee_id == clean_ident,
+                Employee.is_active.is_(True),
+            )
         )
-    )
-
-    if not emp:
-        return []
-
-    current_time = now()
-    delegated_ticket_ids = select(TicketDelegation.ticket_id).where(
-        TicketDelegation.delegate_employee_id == emp.id,
-        TicketDelegation.can_track.is_(True),
-        TicketDelegation.revoked_at.is_(None),
-        or_(
-            TicketDelegation.expires_at.is_(None),
-            TicketDelegation.expires_at > current_time,
-        ),
-    )
+        if not emp:
+            return []
+        linked_req = await db.scalar(
+            select(Requester).where(Requester.employee_record_id == emp.id)
+        )
+        owner_filters = [Ticket.employee_id == emp.id]
+        if linked_req:
+            owner_filters.append(Ticket.requester_id == linked_req.id)
+        where_clause = or_(*owner_filters)
+    else:
+        nonemp_req = await db.scalar(
+            select(Requester).where(
+                Requester.requester_type == "nonemployee",
+                Requester.external_ref.is_not(None),
+                func.upper(Requester.external_ref) == clean_ident.upper(),
+                Requester.is_active.is_(True),
+            )
+        )
+        if not nonemp_req:
+            return []
+        where_clause = Ticket.requester_id == nonemp_req.id
 
     ticket_rows = (
         await db.scalars(
             select(Ticket)
-            .where(
-                or_(
-                    Ticket.employee_id == emp.id,
-                    Ticket.id.in_(delegated_ticket_ids),
-                )
-            )
+            .where(where_clause)
             .order_by(Ticket.created_at.desc(), Ticket.id.desc())
             .limit(100)
         )
@@ -347,11 +690,22 @@ async def verify_access(
         raise HTTPException(404, "Ticket not found")
 
     linked_emp = None
+    linked_req = None
 
     if ticket.employee_id:
         linked_emp = await db.get(Employee, ticket.employee_id)
+    if ticket.requester_id:
+        linked_req = await db.get(Requester, ticket.requester_id)
 
-    linked_emp_num = linked_emp.employee_id if linked_emp else None
+    linked_emp_num = (
+        linked_emp.employee_id
+        if linked_emp
+        else (
+            linked_req.external_ref
+            if linked_req and linked_req.requester_type == "nonemployee"
+            else None
+        )
+    )
 
     staff_user, emp_claims = await get_requester_identity(request, db)
 
@@ -394,14 +748,26 @@ async def verify_access(
             raise HTTPException(400, "Invalid or expired closure verification token")
 
         if body.employee_id:
-            if not linked_emp or linked_emp.employee_id != body.employee_id.strip():
+            clean_body_id = body.employee_id.strip().upper()
+            matches_emp = bool(linked_emp and linked_emp.employee_id == clean_body_id)
+            matches_req = bool(
+                linked_req
+                and linked_req.requester_type == "nonemployee"
+                and linked_req.external_ref
+                and linked_req.external_ref.upper() == clean_body_id
+            )
+            if not (matches_emp or matches_req):
                 raise HTTPException(
                     403,
                     "Registered Email & Employee ID does not match the ticket requester",
                 )
 
         if body.email:
-            expected_email = linked_emp.email if linked_emp else None
+            expected_email = (
+                linked_emp.email
+                if linked_emp and linked_emp.email
+                else (linked_req.email if linked_req and linked_req.email else None)
+            )
             if not expected_email and ticket.requester_contact_enc:
                 try:
                     expected_email = decrypt(ticket.requester_contact_enc)
@@ -444,7 +810,9 @@ async def verify_access(
             db, ticket, matched_emp_num, action="track"
         )
         is_authorized = True
-        token_emp_num = matched_emp.employee_id
+        token_emp_num = (
+            matched_emp.employee_id if matched_emp else matched_emp_num.strip().upper()
+        )
         if delegation:
             delegation_id_str = str(delegation.id)
             can_close = bool(delegation.can_confirm and ticket.status == "RESL")
@@ -457,6 +825,13 @@ async def verify_access(
             )
         else:
             can_close = False
+            if (
+                matched_emp
+                and ticket.reporter_employee_id
+                and matched_emp.id == ticket.reporter_employee_id
+                and ticket.employee_id != matched_emp.id
+            ):
+                can_reopen = False
             token_scope = "ticket_conversation"
 
     if not is_authorized:
@@ -522,6 +897,8 @@ async def queue(
     location_id: UUID | None = None,
     task_code: str | None = None,
     risk: Literal["Low", "Medium", "High", "Critical"] | None = None,
+    q: str | None = None,
+    unlinked_only: bool = False,
     order: Literal["asc", "desc"] = "desc",
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=2500),
@@ -532,29 +909,26 @@ async def queue(
     if not user_has_permission(user, "tickets:view"):
         technician_id = user.id
 
-    # Every reader is authenticated before accessing this shared, encrypted cache.
-
-    # Versioned keys prevent a fill racing a committed mutation from being reused.
-
-    version = await cache.get("queue:version") or "0"
-
-    status_key = status or "DEFAULT"
-
-    tech_key = str(technician_id) if technician_id else "NONE"
-
-    loc_key = str(location_id) if location_id else "NONE"
-
-    task_key = task_code.strip().upper() if task_code else "NONE"
-
-    risk_key = risk or "NONE"
-
-    key = f"queue:{version}:{status_key}:{tech_key}:{loc_key}:{task_key}:{risk_key}:{order}:{offset}:{limit}"
-
-    cached = await cache.get(key)
-
-    if cached:
-        return Response(decrypt(cached), media_type="application/json")
-
+    clean_search = q.strip().lower() if q and q.strip() else None
+    key: str | None = None
+    if not clean_search:
+        try:
+            version = await cache.get("queue:version") or "0"
+            status_key = status or "DEFAULT"
+            tech_key = str(technician_id) if technician_id else "NONE"
+            loc_key = str(location_id) if location_id else "NONE"
+            task_key = task_code.strip().upper() if task_code else "NONE"
+            risk_key = risk or "NONE"
+            unlinked_key = "1" if unlinked_only else "0"
+            key = f"queue:{version}:{status_key}:{tech_key}:{loc_key}:{task_key}:{risk_key}:{unlinked_key}:{order}:{offset}:{limit}"
+            cached = await cache.get(key)
+            if cached:
+                return Response(decrypt(cached), media_type="application/json")
+        except RedisError as exc:
+            logger.warning(
+                "Redis read failed in queue cache; falling back to DB: %s", exc
+            )
+            key = None
     query = select(Ticket)
 
     if status == "ALL":
@@ -567,7 +941,16 @@ async def queue(
         query = query.where(Ticket.status.in_(["OPEN", "PROG", "RESL"]))
 
     if technician_id:
-        query = query.where(Ticket.assigned_tech_id == technician_id)
+        query = query.where(
+            or_(
+                Ticket.assigned_tech_id == technician_id,
+                Ticket.id.in_(
+                    select(TicketTechnician.ticket_id).where(
+                        TicketTechnician.technician_id == technician_id
+                    )
+                ),
+            )
+        )
 
     if location_id:
         query = query.where(Ticket.location_id == location_id)
@@ -578,6 +961,18 @@ async def queue(
 
     if risk:
         query = query.where(Ticket.resolved_risk == risk)
+
+    if unlinked_only:
+        query = query.where(Ticket.requester_id.is_(None))
+
+    if clean_search:
+        like_q = f"%{clean_search}%"
+        query = query.where(
+            or_(
+                func.lower(Ticket.ticket_code).like(like_q),
+                func.lower(Ticket.requester_name).like(like_q),
+            )
+        )
 
     priority_rank = case(
         (Ticket.task_code.in_(["SRV-ASSESS"]), 1),
@@ -635,7 +1030,11 @@ async def queue(
     await enrich_ticket_views(db, rows)
     payload = queue_adapter.dump_json(queue_adapter.validate_python(rows)).decode()
 
-    await cache.set(key, encrypt(payload), ex=5)
+    if key is not None:
+        try:
+            await cache.set(key, encrypt(payload), ex=5)
+        except RedisError as exc:
+            logger.warning("Redis write failed in queue cache: %s", exc)
 
     return Response(payload, media_type="application/json")
 
@@ -652,6 +1051,8 @@ async def ticket_history(
     technician_id: UUID | None = None,
     task_code: str | None = None,
     risk: Literal["Low", "Medium", "High", "Critical"] | None = None,
+    q: str | None = None,
+    unlinked_only: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
 ):
@@ -677,7 +1078,10 @@ async def ticket_history(
                 403, "Staff in this role can only access their own job history"
             )
 
-        effective_tech_id = user.id
+        if user.role == "it" and unlinked_only and technician_id is None:
+            effective_tech_id = None
+        else:
+            effective_tech_id = user.id
 
     if date_from and date_to and date_from > date_to:
         raise HTTPException(422, "Start date must not be after end date")
@@ -688,7 +1092,16 @@ async def ticket_history(
         query = query.where(Ticket.status == status)
 
     if effective_tech_id:
-        query = query.where(Ticket.assigned_tech_id == effective_tech_id)
+        query = query.where(
+            or_(
+                Ticket.assigned_tech_id == effective_tech_id,
+                Ticket.id.in_(
+                    select(TicketTechnician.ticket_id).where(
+                        TicketTechnician.technician_id == effective_tech_id
+                    )
+                ),
+            )
+        )
 
     if location_id:
         query = query.where(Ticket.location_id == location_id)
@@ -705,6 +1118,16 @@ async def ticket_history(
 
     if date_to:
         query = query.where(Ticket.date_started <= date_to)
+    if unlinked_only:
+        query = query.where(Ticket.requester_id.is_(None))
+    if q and q.strip():
+        like_q = f"%{q.strip().lower()}%"
+        query = query.where(
+            or_(
+                func.lower(Ticket.ticket_code).like(like_q),
+                func.lower(Ticket.requester_name).like(like_q),
+            )
+        )
     if order == "desc":
         query = query.order_by(Ticket.created_at.desc(), Ticket.id.desc())
 
@@ -752,17 +1175,31 @@ async def ticket_history(
 async def export_job_logs_xlsx(
     db: DB,
     user: CurrentUser,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    limit: int = Query(5000, ge=1, le=20000),
 ):
-    import io
-
-    import openpyxl
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(422, "Start date must not be after end date")
 
     query = select(Ticket).order_by(Ticket.created_at.desc())
+    if date_from:
+        query = query.where(Ticket.date_started >= date_from)
+    if date_to:
+        query = query.where(Ticket.date_started <= date_to)
     if user.role in ("intern", "it"):
-        query = query.where(Ticket.assigned_tech_id == user.id)
+        query = query.where(
+            or_(
+                Ticket.assigned_tech_id == user.id,
+                Ticket.id.in_(
+                    select(TicketTechnician.ticket_id).where(
+                        TicketTechnician.technician_id == user.id
+                    )
+                ),
+            )
+        )
 
-    ticket_rows = (await db.scalars(query)).all()
+    ticket_rows = (await db.scalars(query.limit(limit))).all()
 
     company_ids = {t.company_id for t in ticket_rows}
     dept_ids = {t.department_id for t in ticket_rows}
@@ -807,10 +1244,24 @@ async def export_job_logs_xlsx(
         if tech_ids
         else {}
     )
-
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Job Logs"
+    ticket_ids = [t.id for t in ticket_rows]
+    collab_names_map: dict[UUID, list[str]] = {}
+    if ticket_ids:
+        collab_rows = (
+            await db.execute(
+                select(TicketTechnician.ticket_id, User.full_name)
+                .join(User, User.id == TicketTechnician.technician_id)
+                .where(TicketTechnician.ticket_id.in_(ticket_ids))
+                .order_by(
+                    TicketTechnician.ticket_id,
+                    TicketTechnician.is_primary.desc(),
+                    TicketTechnician.assigned_at.asc(),
+                )
+            )
+        ).all()
+        for tid, uname in collab_rows:
+            if uname:
+                collab_names_map.setdefault(tid, []).append(uname)
 
     headers = [
         "Company",
@@ -829,74 +1280,39 @@ async def export_job_logs_xlsx(
         "Location",
         "Worked_By",
     ]
-    ws.append(headers)
-
-    ws.row_dimensions[1].height = 24.0
-    header_fill = PatternFill(
-        start_color="1F4E78", end_color="1F4E78", fill_type="solid"
-    )
-    header_font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
-    header_align = Alignment(horizontal="center", vertical="center")
-    for col_idx in range(1, len(headers) + 1):
-        cell = ws.cell(row=1, column=col_idx)
-        cell.fill = header_fill
-        cell.font = header_font
-        cell.alignment = header_align
-
-    thin_border = Border(
-        left=Side(style="thin", color="BFBFBF"),
-        right=Side(style="thin", color="BFBFBF"),
-        top=Side(style="thin", color="BFBFBF"),
-        bottom=Side(style="thin", color="BFBFBF"),
-    )
-    data_font = Font(name="Arial", size=10)
-    data_align = Alignment(vertical="center")
-
+    rows_data = []
     for t in ticket_rows:
         view = ticket_view(t)
-        raw_vals = [
-            companies.get(t.company_id, ""),
-            t.mode or "",
-            depts.get(t.department_id, ""),
-            t.requester_name or "",
-            t.task_code or "",
-            view.get("description", ""),
-            t.month or "",
-            str(t.date_started) if t.date_started else "",
-            t.started_at.strftime("%H:%M:%S") if t.started_at else "",
-            t.resolved_at.strftime("%H:%M:%S") if t.resolved_at else "",
-            float(t.duration) if t.duration is not None else "",
-            str(t.date_finished) if t.date_finished else "",
-            t.status or "",
-            locs.get(t.location_id, ""),
-            techs.get(t.assigned_tech_id, "Unassigned"),
-        ]
-        sanitized = []
-        for val in raw_vals:
-            if isinstance(val, str) and val.startswith(("=", "+", "-", "@")):
-                val = f"'{val}"
-            sanitized.append(val)
-        ws.append(sanitized)
-        row_idx = ws.max_row
-        for col_idx in range(1, len(headers) + 1):
-            c = ws.cell(row=row_idx, column=col_idx)
-            c.font = data_font
-            c.border = thin_border
-            c.alignment = data_align
+        names = list(dict.fromkeys(collab_names_map.get(t.id, [])))
+        worked_by_str = (
+            " / ".join(names) if names else techs.get(t.assigned_tech_id, "Unassigned")
+        )
+        rows_data.append(
+            [
+                companies.get(t.company_id, ""),
+                t.mode or "",
+                depts.get(t.department_id, ""),
+                t.requester_name or "",
+                t.task_code or "",
+                view.get("description", ""),
+                t.month or "",
+                str(t.date_started) if t.date_started else "",
+                t.started_at.strftime("%H:%M:%S") if t.started_at else "",
+                t.resolved_at.strftime("%H:%M:%S") if t.resolved_at else "",
+                float(t.duration) if t.duration is not None else "",
+                str(t.date_finished) if t.date_finished else "",
+                t.status or "",
+                locs.get(t.location_id, ""),
+                worked_by_str,
+            ]
+        )
 
-    for col in ws.columns:
-        max_len = max(len(str(cell.value or "")) for cell in col)
-        col_letter = openpyxl.utils.get_column_letter(col[0].column)
-        ws.column_dimensions[col_letter].width = min(max(max_len + 4, 12), 60)
-
-    ws.views.sheetView[0].showGridLines = True
-    ws.freeze_panes = "A2"
-    buf = io.BytesIO()
-    wb.save(buf)
-    buf.seek(0)
+    xlsx_bytes = await run_in_threadpool(
+        build_styled_xlsx, "Job Logs", headers, rows_data, auto_fit_width=True
+    )
 
     return Response(
-        content=buf.getvalue(),
+        content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="job_logs.xlsx"'},
     )
@@ -972,7 +1388,7 @@ async def get_ticket_activity(
 @router.patch("/{ticket_id}/claim", response_model=TicketOut)
 async def claim_ticket(ticket_id: UUID, db: DB, user: CurrentUser):
 
-    if user.role in ("intern", "supervisor"):
+    if user.role == "intern":
         raise HTTPException(
             403, f"Role '{user.role}' cannot claim tickets directly from the queue"
         )
@@ -985,11 +1401,60 @@ async def claim_ticket(ticket_id: UUID, db: DB, user: CurrentUser):
 
     await invalidate_queue_version()
 
+    notify_status = await _notify_assigned(row, user.full_name)
+
     res = ticket_view(row)
 
     res["technician_name"] = user.full_name
+    res["notification_status"] = notify_status
 
     return (await enrich_ticket_views(db, [res]))[0]
+
+
+@router.post("/{ticket_id}/start-repair", response_model=TicketOut)
+async def start_repair_ticket(
+    ticket_id: UUID,
+    db: DB,
+    user: CurrentUser,
+):
+    row = await get_ticket(db, ticket_id, lock=True)
+    enforce_ticket_mutation_scope(row, user)
+    if row.status != "PROG":
+        raise HTTPException(
+            409, "Only in-progress (PROG) tickets can start a repair timer"
+        )
+
+    if row.repair_started_at is not None:
+        return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
+
+    start_time = now()
+    await db.execute(
+        delete(TicketWorkInterval).where(TicketWorkInterval.ticket_id == row.id)
+    )
+    local_start_date = local(start_time).date()
+    row.repair_started_at = start_time
+    row.started_at = start_time
+    row.date_started = local_start_date
+    row.month = local_start_date.strftime("%B %Y")
+    row.is_paused = False
+    row.paused_at = None
+    row.active_labor_seconds = 0
+    row.updated_at = start_time
+
+    await open_work_interval(db, row.id, row.assigned_tech_id or user.id, start_time)
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="repair_started",
+        actor_id=user.id,
+        actor_name=user.full_name,
+        actor_role=user.role,
+        changes={"repair_started_at": {"from": None, "to": start_time.isoformat()}},
+        at=start_time,
+    )
+    await db.commit()
+    await invalidate_queue_version()
+    return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
 
 
 @router.post("/{ticket_id}/pause", response_model=TicketOut)
@@ -1079,6 +1544,12 @@ async def update_service_record(
 
     is_lead = user.role in ("admin", "supervisor")
 
+    if row.status == "CLSD" and not is_lead:
+        raise HTTPException(
+            403,
+            "Only supervisors or administrators may edit closed job logs",
+        )
+
     if not is_lead and (
         (row.assigned_tech_id and row.assigned_tech_id != user.id)
         or (user.role == "intern" and row.assigned_tech_id != user.id)
@@ -1086,6 +1557,20 @@ async def update_service_record(
         raise HTTPException(
             403,
             "Only the assigned technician, supervisor, or administrator may update the service record",
+        )
+    if not is_lead and any(
+        field in body.model_fields_set
+        for field in (
+            "date_started",
+            "time_started",
+            "date_finished",
+            "time_finished",
+            "active_labor_seconds",
+        )
+    ):
+        raise HTTPException(
+            403,
+            "Only supervisors or administrators may edit timestamps or active labor duration",
         )
     if "resolved_risk" in body.model_fields_set and user.role == "intern":
         raise HTTPException(403, "Intern role cannot override ticket risk")
@@ -1188,10 +1673,21 @@ async def update_service_record(
             )
 
     if "requester_name" in body.model_fields_set and body.requester_name is not None:
-        new_req_name = body.requester_name.strip() or "Unspecified"
+        raw_req_name = body.requester_name.strip()
+        new_req_name = (
+            format_person_name_last_first(raw_req_name)
+            if raw_req_name
+            else "Unspecified"
+        )
         if row.requester_name != new_req_name:
             changes["requester_name"] = {"from": row.requester_name, "to": new_req_name}
         row.requester_name = new_req_name
+
+    if "site_location" in body.model_fields_set:
+        new_site = (body.site_location or "").strip() or None
+        if row.site_location != new_site:
+            changes["site_location"] = {"from": row.site_location, "to": new_site}
+        row.site_location = new_site
 
     if "asset_id" in body.model_fields_set:
         if body.asset_id is not None:
@@ -1212,6 +1708,245 @@ async def update_service_record(
                 "to": str(body.service_cost) if body.service_cost is not None else None,
             }
         row.service_cost = body.service_cost
+
+    if "mode" in body.model_fields_set and body.mode:
+        if row.mode != body.mode:
+            changes["mode"] = {"from": row.mode, "to": body.mode}
+        row.mode = body.mode
+
+    if "description" in body.model_fields_set and body.description is not None:
+        clean_desc = body.description.strip()
+        row.description_enc = encrypt(clean_desc)
+        changes["description"] = {"updated": True}
+
+    if "assigned_tech_id" in body.model_fields_set and body.assigned_tech_id:
+        if user.role in ("intern", "it") and body.assigned_tech_id != user.id:
+            raise HTTPException(
+                403,
+                "Technicians may only assign service records to themselves",
+            )
+        target_tech = await db.get(User, body.assigned_tech_id)
+        if (
+            not target_tech
+            or not target_tech.is_active
+            or target_tech.role not in ("intern", "it", "supervisor", "admin")
+        ):
+            raise HTTPException(422, "Assigned technician not found or inactive")
+        if row.assigned_tech_id != target_tech.id:
+            changes["assigned_tech_id"] = {
+                "from": str(row.assigned_tech_id) if row.assigned_tech_id else None,
+                "to": str(target_tech.id),
+            }
+            row.assigned_tech_id = target_tech.id
+            await db.execute(
+                delete(TicketTechnician).where(
+                    TicketTechnician.ticket_id == row.id,
+                    TicketTechnician.is_primary.is_(True),
+                )
+            )
+            db.add(
+                TicketTechnician(
+                    ticket_id=row.id,
+                    technician_id=target_tech.id,
+                    assigned_at=now(),
+                    is_primary=True,
+                )
+            )
+
+    if (
+        "collaborator_ids" in body.model_fields_set
+        and body.collaborator_ids is not None
+    ):
+        desired_ids = list(dict.fromkeys(body.collaborator_ids))
+        if desired_ids:
+            valid_users = (
+                await db.scalars(
+                    select(User).where(
+                        User.id.in_(desired_ids),
+                        User.is_active.is_(True),
+                        User.role.in_(("intern", "it", "supervisor", "admin")),
+                    )
+                )
+            ).all()
+            if len(valid_users) != len(desired_ids):
+                raise HTTPException(
+                    422,
+                    "All co-workers must be active IT, intern, supervisor, or admin staff",
+                )
+        primary_id = row.assigned_tech_id
+        desired_secondary = [uid for uid in desired_ids if uid != primary_id]
+        existing_assocs = (
+            await db.scalars(
+                select(TicketTechnician).where(TicketTechnician.ticket_id == row.id)
+            )
+        ).all()
+        existing_secondary = {
+            a.technician_id
+            for a in existing_assocs
+            if not a.is_primary and a.technician_id != primary_id
+        }
+        removed_ids = existing_secondary - set(desired_secondary)
+        if removed_ids and not is_lead:
+            raise HTTPException(
+                403, "Only supervisors or administrators may remove co-workers"
+            )
+        if removed_ids:
+            await db.execute(
+                delete(TicketTechnician).where(
+                    TicketTechnician.ticket_id == row.id,
+                    TicketTechnician.is_primary.is_(False),
+                    TicketTechnician.technician_id.in_(removed_ids),
+                )
+            )
+        added_ids = [uid for uid in desired_secondary if uid not in existing_secondary]
+        added_at = now()
+        for uid in added_ids:
+            db.add(
+                TicketTechnician(
+                    ticket_id=row.id,
+                    technician_id=uid,
+                    assigned_at=added_at,
+                    is_primary=False,
+                )
+            )
+        if removed_ids or added_ids:
+            changes["collaborator_ids"] = {
+                "from": [str(u) for u in sorted(existing_secondary, key=str)],
+                "to": [str(u) for u in desired_secondary],
+            }
+
+    has_active_override = (
+        "active_labor_seconds" in body.model_fields_set
+        and body.active_labor_seconds is not None
+    )
+    active_applied = False
+    current_utc = now()
+    current_local = local(current_utc)
+
+    if any(
+        field in body.model_fields_set
+        for field in ("date_started", "time_started", "date_finished", "time_finished")
+    ):
+        tz = ZoneInfo(settings.BUSINESS_TIMEZONE)
+        default_start_time = (
+            min(time(9, 0, 0), current_local.time().replace(microsecond=0))
+            if row.date_started >= current_local.date()
+            else time(9, 0, 0)
+        )
+        cur_start_local = (
+            local(row.started_at)
+            if row.started_at
+            else datetime.combine(row.date_started, default_start_time, tzinfo=tz)
+        )
+        eff_date_start = (
+            body.date_started
+            if "date_started" in body.model_fields_set and body.date_started
+            else row.date_started
+        )
+        eff_time_start = (
+            body.time_started
+            if "time_started" in body.model_fields_set and body.time_started
+            else cur_start_local.time()
+        )
+        started_local = datetime.combine(eff_date_start, eff_time_start, tzinfo=tz)
+        started_utc = started_local.astimezone(UTC)
+        if (
+            "date_started" in body.model_fields_set
+            or "time_started" in body.model_fields_set
+        ) and started_utc > current_utc:
+            raise HTTPException(422, "Start date and time cannot be in the future")
+
+        has_finish_input = (
+            "date_finished" in body.model_fields_set
+            or "time_finished" in body.model_fields_set
+        )
+        if (
+            row.resolved_at is not None
+            or has_finish_input
+            or row.status in ("RESL", "CLSD")
+        ):
+            cur_finish_local = (
+                local(row.resolved_at)
+                if row.resolved_at
+                else datetime.combine(
+                    row.date_finished or eff_date_start, eff_time_start, tzinfo=tz
+                )
+            )
+            eff_date_finish = (
+                body.date_finished
+                if "date_finished" in body.model_fields_set and body.date_finished
+                else (row.date_finished or eff_date_start)
+            )
+            eff_time_finish = (
+                body.time_finished
+                if "time_finished" in body.model_fields_set and body.time_finished
+                else cur_finish_local.time()
+            )
+            finished_local = datetime.combine(
+                eff_date_finish, eff_time_finish, tzinfo=tz
+            )
+            if finished_local < started_local:
+                raise HTTPException(
+                    422, "Finish date and time must not be before start date and time"
+                )
+            finished_utc = finished_local.astimezone(UTC)
+            if has_finish_input and finished_utc > current_utc:
+                raise HTTPException(422, "Finish date and time cannot be in the future")
+            elapsed_sec = int((finished_utc - started_utc).total_seconds())
+            if has_active_override and body.active_labor_seconds > elapsed_sec:
+                raise HTTPException(
+                    422, "Active labor duration cannot exceed total elapsed time"
+                )
+            active_sec = (
+                body.active_labor_seconds if has_active_override else elapsed_sec
+            )
+            if has_active_override and row.active_labor_seconds != active_sec:
+                changes["active_labor_seconds"] = {
+                    "from": row.active_labor_seconds,
+                    "to": active_sec,
+                }
+            row.date_finished = eff_date_finish
+            row.resolved_at = finished_utc
+            if row.status == "CLSD":
+                row.closed_at = finished_utc
+            row.active_labor_seconds = active_sec
+            row.elapsed_seconds = elapsed_sec
+            row.duration = Decimal(str(active_sec / 3600)).quantize(Decimal("0.0001"))
+            active_applied = True
+        row.date_started = eff_date_start
+        row.month = eff_date_start.strftime("%B %Y")
+        row.started_at = started_utc
+        row.repair_started_at = started_utc
+        changes["schedule_times"] = {"updated": True}
+
+    if has_active_override and not active_applied:
+        eff_elapsed = (
+            row.elapsed_seconds
+            if row.elapsed_seconds is not None
+            else (
+                int((row.resolved_at - row.started_at).total_seconds())
+                if row.resolved_at and row.started_at
+                else None
+            )
+        )
+        if eff_elapsed is not None and body.active_labor_seconds > max(0, eff_elapsed):
+            raise HTTPException(
+                422, "Active labor duration cannot exceed total elapsed time"
+            )
+        if row.active_labor_seconds != body.active_labor_seconds:
+            changes["active_labor_seconds"] = {
+                "from": row.active_labor_seconds,
+                "to": body.active_labor_seconds,
+            }
+        row.active_labor_seconds = body.active_labor_seconds
+        if (
+            row.duration is not None
+            or row.resolved_at is not None
+            or row.status in ("RESL", "CLSD")
+        ):
+            row.duration = Decimal(str(body.active_labor_seconds / 3600)).quantize(
+                Decimal("0.0001")
+            )
 
     event_time = now()
     if "resolved_risk" in body.model_fields_set:
@@ -1287,12 +2022,12 @@ async def assign_ticket(
 
     if (
         not target_tech
-        or target_tech.role not in ("it", "intern", "admin")
+        or target_tech.role not in ("it", "intern", "supervisor", "admin")
         or not target_tech.is_active
     ):
         raise HTTPException(
             422,
-            "Target technician must be an active technician with IT, intern, or admin role",
+            "Target technician must be an active technician with IT, intern, supervisor, or admin role",
         )
 
     # Idempotent no-op if already assigned to this technician
@@ -1379,9 +2114,12 @@ async def assign_ticket(
 
     await invalidate_queue_version()
 
+    notify_status = await _notify_assigned(row, target_tech.full_name)
+
     res = ticket_view(row)
 
     res["technician_name"] = target_tech.full_name
+    res["notification_status"] = notify_status
 
     return (await enrich_ticket_views(db, [res]))[0]
 
@@ -1397,9 +2135,11 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
     prev_risk_source = row.risk_source
 
     closure_url: str | None = None
+    closure_token_to_send: str | None = None
+    notify_status: Literal["sent", "skipped_no_email", "delivery_failed"] | None = None
 
     if row.status == "OPEN" and body.status == "PROG":
-        if user.role in ("intern", "supervisor"):
+        if user.role == "intern":
             raise HTTPException(
                 403, f"Role '{user.role}' cannot claim tickets directly from the queue"
             )
@@ -1443,64 +2183,16 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
             row.active_labor_seconds = active_sec
             row.duration = Decimal(str(active_sec / 3600)).quantize(Decimal("0.0001"))
 
-        if not row.requester_contact_enc:
-            has_confirm_delegate = await db.scalar(
-                select(TicketDelegation.id)
-                .where(
-                    TicketDelegation.ticket_id == row.id,
-                    TicketDelegation.can_confirm.is_(True),
-                    TicketDelegation.revoked_at.is_(None),
-                    or_(
-                        TicketDelegation.expires_at.is_(None),
-                        TicketDelegation.expires_at > now(),
-                    ),
-                )
-                .limit(1)
-            )
-            if not has_confirm_delegate:
-                raise HTTPException(
-                    409, "Verified requester contact required for resolution"
-                )
-        else:
-            try:
-                await mail.send_closure(
-                    decrypt(row.requester_contact_enc),
-                    row.ticket_code,
-                    str(row.id),
-                    token,
-                )
-
-            except (OSError, smtplib.SMTPException):
-                if settings.ENVIRONMENT == "production":
-                    await db.rollback()
-
-                    raise HTTPException(
-                        503, "Confirmation delivery failed; retry resolution"
-                    ) from None
-
-                logger.warning(
-                    "Closure confirmation delivery failed in non-production environment; proceeding with resolution"
-                )
-
+        closure_token_to_send = token
         row.status = "RESL"
 
         if settings.ENVIRONMENT != "production" and row.requester_contact_enc:
-            base_url = settings.PUBLIC_BASE_URL.rstrip("/")
-
-            params = urlencode(
-                {
-                    "verifyTicket": row.ticket_code,
-                    "ticketId": str(row.id),
-                    "token": token,
-                }
-            )
-
-            closure_url = f"{base_url}/?{params}"
-
+            closure_url = mail.build_closure_url(row.ticket_code, str(row.id), token)
     elif row.status == "RESL" and body.status == "CLSD":
-        if user.role != "admin":
+        if user.role not in ("admin", "supervisor"):
             raise HTTPException(
-                403, "Requester confirmation or administrator override required"
+                403,
+                "Requester confirmation, supervisor, or administrator override required",
             )
 
         if now() - row.updated_at < timedelta(hours=72):
@@ -1516,14 +2208,24 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 
         row.auto_close_at = None
 
+        override_time = now()
+
         row.closure_reason = "admin_override"
 
-        row.user_confirmed_at = now()
+        row.user_confirmed_at = override_time
 
-        row.updated_at = now()
+        row.closed_at = override_time
+
+        row.updated_at = override_time
 
     elif row.status in ("RESL", "CLSD") and body.status == "PROG":
-        if row.status == "CLSD" and (now() - row.updated_at > timedelta(hours=72)):
+        if user.role not in ("admin", "supervisor") and row.assigned_tech_id != user.id:
+            raise HTTPException(
+                403,
+                "Only the assigned technician, supervisor, or administrator can reopen this ticket",
+            )
+        closed_ref = row.closed_at or row.user_confirmed_at or row.updated_at
+        if row.status == "CLSD" and (now() - closed_ref > timedelta(hours=72)):
             raise HTTPException(
                 409,
                 "Tickets closed over 72 hours ago cannot be reopened; create a new linked ticket",
@@ -1590,10 +2292,17 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 
     await invalidate_queue_version()
 
+    if prev_status == "OPEN" and row.status == "PROG":
+        notify_status = await _notify_assigned(row, user.full_name)
+    elif closure_token_to_send is not None:
+        notify_status = await _deliver_closure_mail(row, closure_token_to_send)
+
     response_data = (await enrich_ticket_views(db, [ticket_view(row)]))[0]
 
     if closure_url is not None:
         response_data["closure_url"] = closure_url
+    if notify_status is not None:
+        response_data["notification_status"] = notify_status
 
     return response_data
 
@@ -1601,12 +2310,21 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 @router.post("/{ticket_id}/reissue-verification")
 async def reissue_verification(ticket_id: UUID, db: DB, user: CurrentUser):
 
+    if user.role == "supervisor":
+        raise HTTPException(
+            403, "Supervisor role does not have operational verification permissions"
+        )
+
     row = await get_ticket(db, ticket_id, lock=True)
 
-    if row.assigned_tech_id and row.assigned_tech_id != user.id:
+    if (
+        user.role != "admin"
+        and row.assigned_tech_id
+        and row.assigned_tech_id != user.id
+    ):
         raise HTTPException(
             403,
-            "Only the assigned technician may reissue verification",
+            "Only the assigned technician or administrator may reissue verification",
         )
 
     if row.status != "RESL":
@@ -1622,58 +2340,43 @@ async def reissue_verification(ticket_id: UUID, db: DB, user: CurrentUser):
 
     row.updated_at = now()
 
-    closure_url = None
+    # Return closure_url to the authorized assigned tech / admin so Viber/chat
+    # validation links work in production and when requester email is unset.
+    closure_url = mail.build_closure_url(row.ticket_code, str(row.id), token)
 
-    if not row.requester_contact_enc:
-        raise HTTPException(
-            409, "Verified requester contact required for verification link"
-        )
-
-    try:
-        await mail.send_closure(
-            decrypt(row.requester_contact_enc), row.ticket_code, str(row.id), token
-        )
-
-    except (OSError, smtplib.SMTPException):
-        if settings.ENVIRONMENT == "production":
-            await db.rollback()
-
-            raise HTTPException(
-                503, "Confirmation delivery failed; retry resolution"
-            ) from None
-
-        logger.warning(
-            "Closure confirmation delivery failed in non-production environment; proceeding"
-        )
-
-    if settings.ENVIRONMENT != "production":
-        base_url = settings.PUBLIC_BASE_URL.rstrip("/")
-
-        params = urlencode(
-            {
-                "verifyTicket": row.ticket_code,
-                "ticketId": str(row.id),
-                "token": token,
-            }
-        )
-
-        closure_url = f"{base_url}/?{params}"
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="verification_reissued",
+        actor_id=user.id,
+        actor_name=user.full_name,
+        actor_role=user.role,
+        changes={
+            "has_email": {
+                "from": bool(row.requester_contact_enc),
+                "to": bool(row.requester_contact_enc),
+            },
+        },
+    )
 
     await db.commit()
 
     await invalidate_queue_version()
 
+    notify_status = await _deliver_closure_mail(row, token)
+
     return {
         "ticket_code": row.ticket_code,
         "status": row.status,
         "closure_url": closure_url,
+        "notification_status": notify_status,
     }
 
 
 @router.post("/{ticket_id}/confirm-closure", response_model=TicketOut)
 async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB):
 
-    await rate_limit("closure:" + digest(request.client.host), 10, 60)
+    await rate_limit("closure:" + digest(client_ip(request)), 10, 60)
 
     row = await get_ticket(db, ticket_id, lock=True)
 
@@ -1730,7 +2433,9 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
 
     prev_status = row.status
     confirm_time = now()
-    confirming_name = confirm_emp.full_name if confirm_emp else row.requester_name
+    confirming_name = await resolve_delegation_actor_name(
+        db, delegation, confirm_emp, row.requester_name
+    )
 
     row.status = "CLSD"
     row.closure_token_hash = None
@@ -1738,6 +2443,7 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
     row.auto_close_at = None
     row.closure_reason = "requester_confirmed"
     row.user_confirmed_at = confirm_time
+    row.closed_at = confirm_time
     row.confirmed_by_employee_id = confirm_emp.id if confirm_emp else None
     row.confirmed_by_name = confirming_name
     row.confirmed_via_delegation_id = delegation.id if delegation else None
@@ -1814,14 +2520,15 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
 @router.post("/{ticket_id}/reopen", response_model=TicketOut)
 async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
 
-    await rate_limit("reopen:" + digest(request.client.host), 10, 60)
+    await rate_limit("reopen:" + digest(client_ip(request)), 10, 60)
 
     row = await get_ticket(db, ticket_id, lock=True)
 
     if row.status not in ("RESL", "CLSD"):
         raise HTTPException(409, f"Ticket in status {row.status} cannot be reopened")
 
-    if row.status == "CLSD" and (now() - row.updated_at > timedelta(hours=72)):
+    closed_ref = row.closed_at or row.user_confirmed_at or row.updated_at
+    if row.status == "CLSD" and (now() - closed_ref > timedelta(hours=72)):
         raise HTTPException(
             409,
             "Tickets closed over 72 hours ago cannot be reopened; create a new linked ticket",
@@ -1834,15 +2541,13 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
     delegation = None
 
     if staff_user:
-        if staff_user.role == "supervisor":
-            raise HTTPException(
-                403, "Supervisor role does not have operational mutation permissions"
-            )
-
-        if staff_user.role != "admin" and row.assigned_tech_id != staff_user.id:
+        if (
+            staff_user.role not in ("admin", "supervisor")
+            and row.assigned_tech_id != staff_user.id
+        ):
             raise HTTPException(
                 403,
-                "Only the assigned technician or administrator can reopen this ticket",
+                "Only the assigned technician, supervisor, or administrator can reopen this ticket",
             )
 
         authorized = True
@@ -1881,8 +2586,11 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
         sender_name = staff_user.full_name
         sender_role = "it"
         event_actor_role = staff_user.role
-    elif delegation and reopen_emp:
-        sender_name = f"{reopen_emp.full_name} (on behalf of {row.requester_name})"
+    elif delegation:
+        delegate_name = await resolve_delegation_actor_name(
+            db, delegation, reopen_emp, row.requester_name
+        )
+        sender_name = f"{delegate_name} (on behalf of {row.requester_name})"
         sender_role = "delegate"
         event_actor_role = "delegate"
     else:
@@ -1969,14 +2677,10 @@ async def comment(
         raise HTTPException(401, "Authentication required to post comments")
 
     if staff_user:
-        if staff_user.role == "supervisor":
-            raise HTTPException(
-                403, "Supervisor role does not have operational mutation permissions"
-            )
-
         if row.assigned_tech_id and row.assigned_tech_id != staff_user.id:
             raise HTTPException(
-                403, "Only the assigned technician may comment on this ticket"
+                403,
+                "Only the assigned technician may comment on this ticket",
             )
 
         user_id = staff_user.id
@@ -1993,11 +2697,13 @@ async def comment(
         )
 
         user_id = None
-        author_name = (
-            f"{comment_emp.full_name} (on behalf of {row.requester_name})"
-            if (delegation and comment_emp)
-            else row.requester_name
-        )
+        if delegation:
+            delegate_name = await resolve_delegation_actor_name(
+                db, delegation, comment_emp, row.requester_name
+            )
+            author_name = f"{delegate_name} (on behalf of {row.requester_name})"
+        else:
+            author_name = row.requester_name
         author_role = "delegate" if delegation else "employee"
         is_internal = False
 
@@ -2217,14 +2923,28 @@ async def list_delegations(ticket_id: UUID, request: Request, db: DB):
             .order_by(TicketDelegation.created_at.desc(), TicketDelegation.id.desc())
         )
     ).all()
-    emp_ids = {r.delegate_employee_id for r in rows}
+    emp_ids = {r.delegate_employee_id for r in rows if r.delegate_employee_id}
+    req_ids = {r.delegate_requester_id for r in rows if r.delegate_requester_id}
     emp_map: dict[UUID, Employee] = {}
+    req_map: dict[UUID, Requester] = {}
     if emp_ids:
         emps = (
             await db.scalars(select(Employee).where(Employee.id.in_(emp_ids)))
         ).all()
         emp_map = {e.id: e for e in emps}
-    return [build_delegation_out(r, emp_map.get(r.delegate_employee_id)) for r in rows]
+    if req_ids:
+        reqs = (
+            await db.scalars(select(Requester).where(Requester.id.in_(req_ids)))
+        ).all()
+        req_map = {req.id: req for req in reqs}
+    return [
+        build_delegation_out(
+            r,
+            emp_map.get(r.delegate_employee_id) if r.delegate_employee_id else None,
+            req_map.get(r.delegate_requester_id) if r.delegate_requester_id else None,
+        )
+        for r in rows
+    ]
 
 
 @router.post("/{ticket_id}/delegations", status_code=201, response_model=DelegationOut)
@@ -2239,40 +2959,76 @@ async def grant_delegation(
     if body.expires_at and body.expires_at <= grant_time:
         raise HTTPException(422, "Delegation expires_at must be in the future")
 
-    if body.delegate_employee_id:
-        delegate_emp = await db.scalar(
-            select(Employee).where(
-                Employee.id == body.delegate_employee_id,
-                Employee.is_active.is_(True),
+    delegate_emp: Employee | None = None
+    delegate_req: Requester | None = None
+    raw_emp_num = (body.delegate_employee_number or "").strip()
+    raw_ext_ref = (body.delegate_external_ref or "").strip()
+
+    if (
+        body.delegate_requester_id
+        or raw_ext_ref
+        or (raw_emp_num and not raw_emp_num.isdigit())
+    ):
+        target_ref = (raw_ext_ref or raw_emp_num).upper()
+        if body.delegate_requester_id:
+            delegate_req = await db.scalar(
+                select(Requester).where(
+                    Requester.id == body.delegate_requester_id,
+                    Requester.requester_type == "nonemployee",
+                    Requester.is_active.is_(True),
+                )
             )
-        )
+        else:
+            delegate_req = await db.scalar(
+                select(Requester).where(
+                    Requester.requester_type == "nonemployee",
+                    Requester.external_ref.is_not(None),
+                    func.upper(Requester.external_ref) == target_ref,
+                    Requester.is_active.is_(True),
+                )
+            )
+        if not delegate_req:
+            raise HTTPException(404, "Delegate non-employee not found or inactive")
     else:
-        delegate_emp = await db.scalar(
-            select(Employee).where(
-                Employee.employee_id == (body.delegate_employee_number or "").strip(),
-                Employee.is_active.is_(True),
+        if body.delegate_employee_id:
+            delegate_emp = await db.scalar(
+                select(Employee).where(
+                    Employee.id == body.delegate_employee_id,
+                    Employee.is_active.is_(True),
+                )
             )
-        )
+        else:
+            delegate_emp = await db.scalar(
+                select(Employee).where(
+                    Employee.employee_id == raw_emp_num,
+                    Employee.is_active.is_(True),
+                )
+            )
+        if not delegate_emp:
+            raise HTTPException(404, "Delegate employee not found or inactive")
 
-    if not delegate_emp:
-        raise HTTPException(404, "Delegate employee not found or inactive")
-
+    dup_filter = (
+        TicketDelegation.delegate_employee_id == delegate_emp.id
+        if delegate_emp
+        else TicketDelegation.delegate_requester_id == delegate_req.id
+    )
     existing = (
         await db.scalars(
             select(TicketDelegation).where(
                 TicketDelegation.ticket_id == ticket.id,
-                TicketDelegation.delegate_employee_id == delegate_emp.id,
+                dup_filter,
                 TicketDelegation.revoked_at.is_(None),
             )
         )
     ).all()
     if any(delegation_is_active(d, grant_time) for d in existing):
-        raise HTTPException(409, "Active delegation already exists for this employee")
+        raise HTTPException(409, "Active delegation already exists for this delegate")
 
     delegation = TicketDelegation(
         ticket_id=ticket.id,
         requester_id=ticket.requester_id,
-        delegate_employee_id=delegate_emp.id,
+        delegate_employee_id=delegate_emp.id if delegate_emp else None,
+        delegate_requester_id=delegate_req.id if delegate_req else None,
         can_track=body.can_track,
         can_confirm=body.can_confirm,
         expires_at=body.expires_at,
@@ -2292,8 +3048,13 @@ async def grant_delegation(
         actor_role=staff_user.role if staff_user else "employee",
         changes={
             "delegation_id": str(delegation.id),
-            "delegate_employee_id": delegate_emp.employee_id,
-            "delegate_name": delegate_emp.full_name,
+            "delegate_employee_id": delegate_emp.employee_id if delegate_emp else None,
+            "delegate_external_ref": delegate_req.external_ref
+            if delegate_req
+            else None,
+            "delegate_name": (
+                delegate_emp.full_name if delegate_emp else delegate_req.full_name
+            ),
             "can_track": body.can_track,
             "can_confirm": body.can_confirm,
             "represented_requester": ticket.requester_name,
@@ -2302,7 +3063,7 @@ async def grant_delegation(
     )
     await db.commit()
     await db.refresh(delegation)
-    return build_delegation_out(delegation, delegate_emp)
+    return build_delegation_out(delegation, delegate_emp, delegate_req)
 
 
 @router.delete("/{ticket_id}/delegations/{delegation_id}", response_model=DelegationOut)
@@ -2321,7 +3082,21 @@ async def revoke_delegation(
 
     revoke_time = now()
     delegation.revoked_at = revoke_time
-    delegate_emp = await db.get(Employee, delegation.delegate_employee_id)
+    delegate_emp = (
+        await db.get(Employee, delegation.delegate_employee_id)
+        if delegation.delegate_employee_id
+        else None
+    )
+    delegate_req = (
+        await db.get(Requester, delegation.delegate_requester_id)
+        if delegation.delegate_requester_id
+        else None
+    )
+    delegate_name = (
+        delegate_emp.full_name
+        if delegate_emp
+        else (delegate_req.full_name if delegate_req else None)
+    )
 
     record_ticket_event(
         db,
@@ -2332,11 +3107,97 @@ async def revoke_delegation(
         actor_role=staff_user.role if staff_user else "employee",
         changes={
             "delegation_id": str(delegation.id),
-            "delegate_name": delegate_emp.full_name if delegate_emp else None,
+            "delegate_name": delegate_name,
             "represented_requester": ticket.requester_name,
         },
         at=revoke_time,
     )
     await db.commit()
     await db.refresh(delegation)
-    return build_delegation_out(delegation, delegate_emp)
+    return build_delegation_out(delegation, delegate_emp, delegate_req)
+
+
+@router.post("/link-requester", response_model=LinkTicketRequesterOut)
+async def link_ticket_requester(
+    body: LinkTicketRequesterInput,
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
+):
+    anchor = await get_ticket(db, body.ticket_id, lock=True)
+    if anchor.requester_id is not None:
+        raise HTTPException(409, "Ticket is already linked to a requester")
+
+    target_emp: Employee | None = None
+    target_req: Requester | None = None
+    if body.target_kind == "employee":
+        target_emp = await db.get(Employee, body.target_id)
+        if not target_emp:
+            raise HTTPException(404, "Employee not found")
+        if not target_emp.is_active:
+            raise HTTPException(409, "Cannot link tickets to an inactive employee")
+        target_req = await ensure_employee_requester(db, target_emp)
+    else:
+        target_req = await db.get(Requester, body.target_id)
+        if not target_req:
+            raise HTTPException(404, "Requester not found")
+        if not target_req.is_active:
+            raise HTTPException(409, "Cannot link tickets to an inactive requester")
+        if target_req.employee_record_id:
+            target_emp = await db.get(Employee, target_req.employee_record_id)
+
+    if body.batch_matching_scope:
+        targets = list(
+            (
+                await db.scalars(
+                    select(Ticket)
+                    .where(
+                        Ticket.requester_id.is_(None),
+                        func.lower(Ticket.requester_name)
+                        == anchor.requester_name.strip().lower(),
+                        Ticket.company_id == anchor.company_id,
+                        Ticket.location_id == anchor.location_id,
+                        Ticket.department_id == anchor.department_id,
+                    )
+                    .with_for_update()
+                )
+            ).all()
+        )
+    else:
+        targets = [anchor]
+
+    contact_email = (
+        target_emp.email
+        if target_emp and target_emp.email
+        else (target_req.email if target_req and target_req.email else None)
+    )
+    event_time = now()
+    for t in targets:
+        prev_name = t.requester_name
+        t.requester_id = target_req.id
+        t.employee_id = target_emp.id if target_emp else None
+        t.requester_name = target_req.full_name
+        if contact_email:
+            t.requester_contact_enc = encrypt(contact_email)
+        record_ticket_event(
+            db,
+            ticket_id=t.id,
+            event_type="requester_linked",
+            actor_id=user.id,
+            actor_name=user.full_name,
+            actor_role=user.role,
+            changes={
+                "requester_id": {"from": None, "to": str(target_req.id)},
+                "requester_name": {"from": prev_name, "to": target_req.full_name},
+            },
+            at=event_time,
+        )
+
+    await db.commit()
+    await invalidate_queue_version()
+    return LinkTicketRequesterOut(
+        linked_count=len(targets),
+        ticket_ids=[t.id for t in targets],
+        requester_id=target_req.id,
+        employee_id=target_emp.id if target_emp else None,
+        requester_name=target_req.full_name,
+    )

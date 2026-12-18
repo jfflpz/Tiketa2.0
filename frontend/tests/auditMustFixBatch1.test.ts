@@ -31,7 +31,7 @@ describe('Audit Must-Fix Batch 1: Auth, Permissions & API Contracts', () => {
     expect(hasPermission({ role: 'it' }, 'notes:edit')).toBe(true);
   });
 
-  it('2. updateITMemberApi persists profile fields via adminApi.updateUser and does not send role_change', async () => {
+  it('2. updateITMemberApi persists profile fields via adminApi.updateUser without spurious role_change when role is unchanged', async () => {
     const updateUserSpy = vi.spyOn(adminApi, 'updateUser').mockResolvedValue({
       id: 'u-1',
       username: 'tech1',
@@ -67,7 +67,7 @@ describe('Audit Must-Fix Batch 1: Auth, Permissions & API Contracts', () => {
     const ok = await useAppStore.getState().updateITMemberApi('u-1', {
       name: 'New Name',
       email: 'new@example.com',
-      systemRole: 'admin',
+      systemRole: 'it',
       department: 'IT',
       primaryLocation: 'Pasay',
       is_active: true,
@@ -78,7 +78,7 @@ describe('Audit Must-Fix Batch 1: Auth, Permissions & API Contracts', () => {
     expect(acctSpy).not.toHaveBeenCalled();
     expect(updateUserSpy).toHaveBeenCalledWith('u-1', {
       full_name: 'New Name',
-      email: 'new@example.com',
+      department: 'IT',
       custom_permissions: ['tickets:view'],
     });
   });

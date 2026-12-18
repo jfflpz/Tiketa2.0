@@ -51,7 +51,7 @@ export const LogoutConfirmationModal: React.FC = () => {
         {/* Header */}
         <div className="px-6 py-4 bg-canvas border-b border-line flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center">
               <LogOut className="w-4 h-4" />
             </div>
             <div>
@@ -75,15 +75,15 @@ export const LogoutConfirmationModal: React.FC = () => {
 
         {/* Body */}
         <div className="p-6 space-y-4">
-          <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 flex items-start gap-3">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <div className="text-xs text-amber-900 leading-relaxed">
+          <div className="p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-500/30 flex items-start gap-3">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
               Are you sure you want to sign out{currentUser?.name ? ` as ${currentUser.name}` : ''}? You will be returned to the public <strong>Employee Ticket Kiosk</strong>.
             </div>
           </div>
 
           {/* Session Retention Toggle Checkbox */}
-          <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[#F8F9FA] border border-[#ECEEF2] cursor-pointer select-none hover:bg-zinc-100/60 transition-colors">
+          <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[#F8F9FA] border border-[#ECEEF2] cursor-pointer select-none hover:bg-zinc-100/60 dark:hover:bg-zinc-800/60 transition-colors">
             <input
               type="checkbox"
               checked={rememberProfile}

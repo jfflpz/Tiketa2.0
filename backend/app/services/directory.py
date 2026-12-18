@@ -2,7 +2,14 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Company, Department, Employee, Location, LocationDepartment
+from app.models import (
+    Company,
+    Department,
+    Employee,
+    Location,
+    LocationDepartment,
+    Requester,
+)
 
 
 async def validate_scope(db: AsyncSession, location_id, department_id, company_id=None):
@@ -39,26 +46,66 @@ async def find_employee(db: AsyncSession, query: str):
     return employee
 
 
-async def employee_view(db: AsyncSession, employee):
-    result = {
-        key: getattr(employee, key)
-        for key in (
-            "id",
-            "employee_id",
-            "full_name",
-            "email",
-            "company_id",
-            "location_id",
-            "department_id",
-            "is_active",
+async def find_nonemployee_requester(db: AsyncSession, external_ref: str) -> Requester:
+    req = await db.scalar(
+        select(Requester).where(
+            Requester.requester_type == "nonemployee",
+            func.upper(Requester.external_ref) == external_ref.strip().upper(),
+            Requester.is_active.is_(True),
         )
+    )
+    if not req:
+        raise HTTPException(404, "Active non-employee requester not found")
+    await validate_scope(db, req.location_id, req.department_id, req.company_id)
+    return req
+
+
+async def employee_views(db: AsyncSession, employees: list[Employee]) -> list[dict]:
+    if not employees:
+        return []
+    comp_ids = {e.company_id for e in employees}
+    loc_ids = {e.location_id for e in employees}
+    dept_ids = {e.department_id for e in employees}
+
+    comp_map = {
+        c.id: c.name
+        for c in (
+            await db.scalars(select(Company).where(Company.id.in_(comp_ids)))
+        ).all()
     }
-    for label, model in (
-        ("company", Company),
-        ("location", Location),
-        ("department", Department),
-    ):
-        result[label + "_name"] = (
-            await db.get(model, getattr(employee, label + "_id"))
-        ).name
-    return result
+    loc_map = {
+        loc.id: loc.name
+        for loc in (
+            await db.scalars(select(Location).where(Location.id.in_(loc_ids)))
+        ).all()
+    }
+    dept_map = {
+        d.id: d.name
+        for d in (
+            await db.scalars(select(Department).where(Department.id.in_(dept_ids)))
+        ).all()
+    }
+
+    fields = (
+        "id",
+        "employee_id",
+        "full_name",
+        "email",
+        "company_id",
+        "location_id",
+        "department_id",
+        "is_active",
+    )
+    return [
+        {
+            **{key: getattr(emp, key) for key in fields},
+            "company_name": comp_map.get(emp.company_id, ""),
+            "location_name": loc_map.get(emp.location_id, ""),
+            "department_name": dept_map.get(emp.department_id, ""),
+        }
+        for emp in employees
+    ]
+
+
+async def employee_view(db: AsyncSession, employee):
+    return (await employee_views(db, [employee]))[0]

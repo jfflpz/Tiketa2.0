@@ -126,6 +126,7 @@ export const mapStaffTicket = (
     location: resolveLocationName(row.location_id, dictionaries, rawLocation),
     locationCode: resolveLocationCode(row.location_id, dictionaries),
     locationId: row.location_id,
+    siteLocation: row.site_location ?? null,
     departmentId: row.department_id,
     department: resolveDepartmentName(row.department_id, dictionaries, rawDepartment),
     departmentCode: resolveDepartmentCode(row.department_id, dictionaries),
@@ -147,6 +148,7 @@ export const mapStaffTicket = (
     workedBy: row.technician_name ?? technicianName,
     workedById: row.assigned_tech_id ?? undefined,
     assigned_tech_id: row.assigned_tech_id ?? undefined,
+    collaborator_ids: row.collaborator_ids ?? undefined,
     priority: row.resolved_risk ?? task?.defaultPriority ?? 'Medium',
     createdAt: row.created_at,
     userConfirmedAt: row.user_confirmed_at ?? undefined,
@@ -158,6 +160,12 @@ export const mapStaffTicket = (
     confirmedViaDelegationId: row.confirmed_via_delegation_id ?? null,
     isPaused: Boolean(row.is_paused),
     pausedAt: row.paused_at ?? undefined,
+    claimedAt: row.claimed_at ?? undefined,
+    closedAt: row.closed_at ?? undefined,
+    repairStartedAt: row.repair_started_at ?? undefined,
+    activeLaborSeconds:
+      row.active_labor_seconds == null ? undefined : Number(row.active_labor_seconds),
+    currentIntervalStartedAt: row.current_interval_started_at ?? undefined,
     activeMinutes:
       (row.active_labor_minutes ?? row.active_minutes) == null
         ? undefined

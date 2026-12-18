@@ -1,7 +1,8 @@
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, select
 
-from app.api.deps import DB, Admin, CurrentUser
+from app.api.deps import DB, CurrentUser, SupervisorOrAdmin
+from app.core.cache import invalidate_queue_version
 from app.models import TaskCategory, TaskCategoryEvent
 from app.schemas import (
     CategoryCreate,
@@ -64,8 +65,10 @@ async def category_tree(
     user: CurrentUser,
     include_inactive: bool = Query(False),
 ):
-    if include_inactive and user.role != "admin":
-        raise HTTPException(403, "Only administrators can view inactive categories")
+    if include_inactive and user.role not in ("admin", "supervisor"):
+        raise HTTPException(
+            403, "Only administrators or supervisors can view inactive categories"
+        )
     stmt = select(TaskCategory).order_by(TaskCategory.code)
     if not include_inactive:
         stmt = stmt.where(TaskCategory.is_active.is_(True))
@@ -87,8 +90,10 @@ async def list_categories(
     parent_code: str | None = None,
     top_level_only: bool = False,
 ):
-    if include_inactive and user.role != "admin":
-        raise HTTPException(403, "Only administrators can view inactive categories")
+    if include_inactive and user.role not in ("admin", "supervisor"):
+        raise HTTPException(
+            403, "Only administrators or supervisors can view inactive categories"
+        )
     stmt = select(TaskCategory).order_by(TaskCategory.code)
     if not include_inactive:
         stmt = stmt.where(TaskCategory.is_active.is_(True))
@@ -101,7 +106,7 @@ async def list_categories(
 
 
 @router.post("", status_code=201, response_model=CategoryOut)
-async def create_category(body: CategoryCreate, db: DB, admin: Admin):
+async def create_category(body: CategoryCreate, db: DB, admin: SupervisorOrAdmin):
     if await db.get(TaskCategory, body.code):
         raise HTTPException(409, "Category code already exists")
     if await db.scalar(
@@ -133,11 +138,14 @@ async def create_category(body: CategoryCreate, db: DB, admin: Admin):
     )
     await db.commit()
     await db.refresh(cat)
+    await invalidate_queue_version()
     return (await build_category_views(db, [cat]))[0]
 
 
 @router.patch("/{code}", response_model=CategoryOut)
-async def update_category(code: str, body: CategoryUpdate, db: DB, admin: Admin):
+async def update_category(
+    code: str, body: CategoryUpdate, db: DB, admin: SupervisorOrAdmin
+):
     cat = await db.get(TaskCategory, code.strip().upper(), with_for_update=True)
     if not cat:
         raise HTTPException(404, "Category not found")
@@ -193,6 +201,7 @@ async def update_category(code: str, body: CategoryUpdate, db: DB, admin: Admin)
 
     await db.commit()
     await db.refresh(cat)
+    await invalidate_queue_version()
     return (await build_category_views(db, [cat]))[0]
 
 
@@ -200,7 +209,7 @@ async def update_category(code: str, body: CategoryUpdate, db: DB, admin: Admin)
 async def category_audit(
     code: str,
     db: DB,
-    admin: Admin,
+    admin: SupervisorOrAdmin,
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):

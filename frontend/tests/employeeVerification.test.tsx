@@ -13,6 +13,8 @@ vi.mock('../src/api/client', async () => {
     ...actual,
     ticketsApi: {
       ...actual.ticketsApi,
+      getQueue: vi.fn(async () => []),
+      updateStatus: vi.fn(),
       verifyAccess: vi.fn(),
       getMyTickets: vi.fn(),
       reissueVerification: vi.fn(),
@@ -170,21 +172,18 @@ describe('Employee Ticket Verification Flow', () => {
     expect(toast?.title).toBe('Copy Failed');
   });
 
-  it('3. scopes My Tickets count to verified employee and isolates from shared queue', async () => {
-    // Unauthenticated fresh employee session starts with 0 verified tickets
+  it('3. hides My Tickets publicly and isolates count from shared queue until verified', async () => {
+    // Unauthenticated fresh employee session must hide My Tickets tab completely
     useAppStore.setState({
       tickets: [MOCK_TICKET_1, MOCK_TICKET_2], // global 2 items
-      employeeTickets: [], // employee has 0 verified tickets
+      employeeTickets: [],
+      employeeMatchToken: null,
       verifyTicketCode: null,
     });
 
     render(<EmployeeTicketScreen />);
 
-    // Top greeting 3-tab selector has "My Tickets"
-    // Badge must be 0, NOT 2 (the global queue length)
-    const myTicketsBtn = screen.getByRole('button', { name: /My Tickets/i });
-    expect(myTicketsBtn.textContent).toContain('0');
-    expect(myTicketsBtn.textContent).not.toContain('2');
+    expect(screen.queryByRole('button', { name: /My Tickets/i })).toBeNull();
   });
 
   it('4. enforces server-side identity gate: prompts for ID and rejects mismatched employee ID', async () => {
@@ -583,5 +582,172 @@ describe('Employee Ticket Verification Flow', () => {
     expect(reopenedTicket?.requestor).toBe('Ricardo Ramos');
     expect(reopenedTicket?.workedBy).toBe('Nathaniel D. Esguerra');
     expect(reopenedTicket?.task).toBe('Network Configuration');
+  });
+
+  it('17. reports accurate toasts for skipped_no_email and delivery_failed notification_status on RESL', async () => {
+    useAppStore.setState({
+      currentUser: {
+        id: 'tech-1',
+        username: 'tech',
+        name: 'Tech User',
+        role: 'it',
+        email: 'tech@example.com',
+        status: 'active',
+        effective_permissions: ['workbench:access', 'tickets:view', 'tickets:claim'],
+      } as any,
+      tickets: [MOCK_TICKET_1],
+      toasts: [],
+    });
+
+    vi.mocked(ticketsApi.updateStatus).mockResolvedValueOnce({
+      ...MOCK_SERVER_TICKET_1,
+      status: 'RESL',
+      notification_status: 'skipped_no_email',
+    });
+    const okNoEmail = await useAppStore
+      .getState()
+      .updateTicketStatusApi(MOCK_TICKET_1.id, 'RESL', 'SITE');
+    expect(okNoEmail).toBe(true);
+    expect(useAppStore.getState().toasts.some((t) => t.title === 'Resolved (No Email)')).toBe(true);
+
+    useAppStore.setState({ toasts: [], tickets: [MOCK_TICKET_1] });
+    vi.mocked(ticketsApi.updateStatus).mockResolvedValueOnce({
+      ...MOCK_SERVER_TICKET_1,
+      status: 'RESL',
+      notification_status: 'delivery_failed',
+    });
+    const okFailed = await useAppStore
+      .getState()
+      .updateTicketStatusApi(MOCK_TICKET_1.id, 'RESL', 'REM');
+    expect(okFailed).toBe(true);
+    expect(useAppStore.getState().toasts.some((t) => t.title === 'Resolved (Email Failed)')).toBe(true);
+  });
+
+  it('18. refuses to fall back to /?track= when RESL validation link reissue fails', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, {
+      clipboard: { writeText: writeTextMock },
+    });
+
+    vi.mocked(ticketsApi.reissueVerification).mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: { detail: 'Only the assigned technician may reissue verification' },
+      },
+    });
+
+    useAppStore.setState({
+      tickets: [MOCK_TICKET_1],
+      toasts: [],
+    });
+
+    const res = await useAppStore
+      .getState()
+      .copyTicketShareLink(MOCK_TICKET_1.ticketCode, MOCK_TICKET_1.id, { mode: 'validation' });
+
+    expect(res.success).toBe(false);
+    expect(res.type).toBe('error');
+    expect(res.link).toBe('');
+    expect(writeTextMock).not.toHaveBeenCalled();
+
+    const toasts = useAppStore.getState().toasts;
+    expect(
+      toasts.some(
+        (t) =>
+          t.title === 'Validation Link Unavailable' &&
+          (t.description || '').includes('Only the assigned technician may reissue verification')
+      )
+    ).toBe(true);
+
+    // Explicit tracking mode still copies /?track= without calling reissueVerification
+    const trackRes = await useAppStore
+      .getState()
+      .copyTicketShareLink(MOCK_TICKET_1.ticketCode, MOCK_TICKET_1.id, { mode: 'tracking' });
+    expect(trackRes.success).toBe(true);
+    expect(trackRes.type).toBe('tracking');
+    expect(trackRes.link).toContain('/?track=T-2610-0115');
+  });
+
+  it('19. requestValidation reissues verification and persists reminder comment only for ticket owner', async () => {
+    vi.mocked(ticketsApi.reissueVerification).mockResolvedValueOnce({
+      ticket_code: MOCK_TICKET_1.ticketCode,
+      notification_status: 'sent',
+      closure_url: 'http://localhost:5173/?verifyTicket=T-2610-0115&ticketId=ticket-1-uuid&token=fresh-owner',
+      expires_in_hours: 1,
+    });
+    vi.mocked(ticketsApi.addComment).mockResolvedValueOnce({
+      id: 'comment-val-1',
+      sender_role: 'it',
+      sender_name: 'Nathaniel D. Esguerra',
+      body:
+        '🔔 VALIDATION REMINDER: IT Support is requesting your validation. Please test your equipment and confirm closure if working properly.',
+      is_internal: false,
+      created_at: new Date().toISOString(),
+    });
+
+    const ownedTicket: Ticket = {
+      ...MOCK_TICKET_1,
+      assigned_tech_id: 'tech-1',
+      workedById: 'tech-1',
+      workedBy: 'Nathaniel D. Esguerra',
+      messages: [],
+    };
+
+    useAppStore.setState({
+      currentUser: {
+        id: 'tech-1',
+        name: 'Nathaniel D. Esguerra',
+        email: 'nathaniel@tiketa.ph',
+        role: 'it',
+      } as never,
+      tickets: [ownedTicket],
+      toasts: [],
+    });
+
+    const ownerOk = await useAppStore.getState().requestValidation(ownedTicket.id);
+    expect(ownerOk).toBe(true);
+    expect(ticketsApi.reissueVerification).toHaveBeenCalledWith(ownedTicket.id);
+    expect(ticketsApi.addComment).toHaveBeenCalledWith(
+      ownedTicket.id,
+      expect.objectContaining({
+        body: expect.stringContaining('VALIDATION REMINDER'),
+        is_internal: false,
+      })
+    );
+
+    const updatedOwnerTicket = useAppStore.getState().tickets.find((t) => t.id === ownedTicket.id);
+    expect(updatedOwnerTicket?.closureUrl).toContain('token=fresh-owner');
+    expect(updatedOwnerTicket?.messages?.some((m) => m.id === 'comment-val-1')).toBe(true);
+    expect(useAppStore.getState().toasts.some((t) => t.title === 'Validation Request Sent')).toBe(true);
+
+    // Non-owner Admin: reissues verification & updates closureUrl, skips addComment (no 403 / no phantom bubble)
+    vi.clearAllMocks();
+    vi.mocked(ticketsApi.reissueVerification).mockResolvedValueOnce({
+      ticket_code: MOCK_TICKET_1.ticketCode,
+      notification_status: 'skipped_no_email',
+      closure_url: 'http://localhost:5173/?verifyTicket=T-2610-0115&ticketId=ticket-1-uuid&token=fresh-admin',
+      expires_in_hours: 1,
+    });
+
+    useAppStore.setState({
+      currentUser: {
+        id: 'admin-1',
+        name: 'IT Administrator',
+        email: 'admin@tiketa.ph',
+        role: 'admin',
+      } as never,
+      tickets: [{ ...ownedTicket, closureUrl: undefined, messages: [] }],
+      toasts: [],
+    });
+
+    const adminOk = await useAppStore.getState().requestValidation(ownedTicket.id);
+    expect(adminOk).toBe(true);
+    expect(ticketsApi.reissueVerification).toHaveBeenCalledWith(ownedTicket.id);
+    expect(ticketsApi.addComment).not.toHaveBeenCalled();
+
+    const updatedAdminTicket = useAppStore.getState().tickets.find((t) => t.id === ownedTicket.id);
+    expect(updatedAdminTicket?.closureUrl).toContain('token=fresh-admin');
+    expect(updatedAdminTicket?.messages ?? []).toHaveLength(0);
+    expect(useAppStore.getState().toasts.some((t) => t.title === 'Validation Refreshed (No Email)')).toBe(true);
   });
 });

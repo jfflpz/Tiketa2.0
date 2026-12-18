@@ -29,6 +29,7 @@ export interface TeamMember {
   department: string;
   status: TeamMemberStatus;
   primaryLocation: string;
+  locationId?: string | null;
   ticketsClosed: number;
   activeTickets: number;
   flameScore: number;
@@ -85,10 +86,12 @@ export interface TopContributor {
 
   export interface AccountRequest {
     id: string;
+    request_type?: 'create' | 'deactivate' | 'role_change';
+    target_user_id?: string | null;
     username: string;
     email: string;
     full_name: string;
-    role: 'intern' | 'it';
+    role: 'intern' | 'it' | 'supervisor' | 'admin';
     department?: string | null;
     location_id?: string | null;
     location_name?: string | null;
@@ -99,5 +102,28 @@ export interface TopContributor {
     reviewed_by_id?: string | null;
     reviewer_name?: string | null;
     reviewed_at?: string | null;
+    created_at: string;
+    temporary_password?: string | null;
+  }
+
+  export interface EmployeeProfileRequest {
+    id: string;
+    employee_id: string;
+    full_name: string;
+    email?: string | null;
+    company_id: string;
+    company_name: string;
+    location_id: string;
+    location_name: string;
+    department_id: string;
+    department_name: string;
+    status: 'pending' | 'approved' | 'rejected';
+    rejection_reason?: string | null;
+    requested_by_id: string;
+    requester_name?: string | null;
+    reviewed_by_id?: string | null;
+    reviewer_name?: string | null;
+    reviewed_at?: string | null;
+    approved_employee_id?: string | null;
     created_at: string;
   }

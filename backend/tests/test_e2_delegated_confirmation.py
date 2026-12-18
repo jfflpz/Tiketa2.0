@@ -146,7 +146,7 @@ async def test_e2_scoped_tracking_delegation_revocation_expiry_and_guards(
         headers={"X-Match-Token": del_match, "X-Kiosk-Session-ID": del_session},
     )
     assert my_del.status_code == 200
-    assert any(t["id"] == ticket_id for t in my_del.json())
+    assert all(t["id"] != ticket_id for t in my_del.json())
 
     verify1 = await client.post(
         f"/api/v1/tickets/{ticket_code}/verify-access",

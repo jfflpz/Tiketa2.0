@@ -45,7 +45,9 @@ async def test_smtp_uses_verified_recipient_and_tls(monkeypatch):
     message = connection.send_message.call_args.args[0]
     assert message["To"] == "verified@example.com"
     assert "single-use-token" in message.get_content()
-    assert "confirm-closure" in message.get_content()
+    assert "verifyTicket=T-2610-0001" in message.get_content()
+    assert "ticketId=ticket-id" in message.get_content()
+    assert "confirm-closure" not in message.get_content()
 
 
 async def test_seed_demo_operations_idempotent():

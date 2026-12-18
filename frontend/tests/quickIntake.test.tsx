@@ -84,12 +84,27 @@ describe('staff quick intake', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it('validates trimmed description length before calling the API', async () => {
+  it('allows blank Technical Symptoms & Details and still rejects over 20,000 characters', async () => {
     openModal();
     await enterEmployee();
-    enterDetails('     short     ');
+    enterDetails('   ');
     submitForm();
-    await screen.findByText(/Enter between 10 and 20,000/);
+    await waitFor(() => {
+      expect(ticketsApi.quickIntake).toHaveBeenCalledWith({
+        employee_id: profile.employee_id,
+        task_code: 'PRN-TS',
+        description: '',
+        mode: 'REM',
+      });
+    });
+
+    vi.mocked(ticketsApi.quickIntake).mockClear();
+    useAppStore.setState({ isQuickIntakeOpen: true });
+    openModal();
+    await enterEmployee();
+    enterDetails('x'.repeat(20001));
+    submitForm();
+    await screen.findByText(/20,000 characters or fewer/);
     expect(ticketsApi.quickIntake).not.toHaveBeenCalled();
   });
 
@@ -139,5 +154,36 @@ describe('staff quick intake', () => {
       description: created.description, mode: created.mode, company: created.company,
       location: created.location, department: created.department, dateStarted: created.dateStarted,
     });
+  });
+
+  it('offers Register as Non-Employee shortcut on 404 lookup and auto-generates NE ref when external_ref is blank', async () => {
+    vi.mocked(directoryApi.lookupEmployee).mockRejectedValueOnce(apiError(404, 'Active employee not found'));
+    vi.spyOn(directoryApi, 'listRequesters').mockResolvedValue([]);
+    const regSpy = vi.spyOn(directoryApi, 'registerNonEmployeeRequester').mockResolvedValue({
+      id: 'req-ne-1',
+      requester_type: 'nonemployee',
+      external_ref: 'NE-0001',
+      full_name: 'Walk-in Contractor',
+      email: null,
+      company_id: profile.company_id,
+      location_id: profile.location_id,
+      department_id: profile.department_id,
+      is_active: true,
+    });
+
+    openModal();
+    fireEvent.change(screen.getByLabelText('Employee ID'), { target: { value: '99999' } });
+    const registerShortcut = await screen.findByRole('button', { name: /Register as Non-Employee/i });
+    fireEvent.click(registerShortcut);
+
+    fireEvent.change(screen.getByPlaceholderText(/Reyes, Alex/i), { target: { value: 'Walk-in Contractor' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Non-Employee Profile/i }));
+
+    await waitFor(() => {
+      expect(regSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ full_name: 'Contractor, Walk-in', external_ref: null })
+      );
+    });
+    await screen.findByText('NE-0001');
   });
 });

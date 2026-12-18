@@ -5,12 +5,9 @@ import {
   ArrowLeft,
   Copy,
   Check,
-  Clock,
-  MapPin,
-  Tag,
   CheckCircle2,
   AlertCircle,
-  RefreshCw,
+  Lock,
 } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
 import { StatusBadge } from '../../../components/common/StatusBadge';
@@ -27,7 +24,7 @@ const STEPPER_STAGES: {
   label: string;
   sublabel: string;
 }[] = [
-  { status: 'OPEN', step: 1, label: '1. Registered', sublabel: 'Queued in IT triage' },
+  { status: 'OPEN', step: 1, label: '1. Registered', sublabel: 'Waiting in IT queue' },
   { status: 'PROG', step: 2, label: '2. In Progress', sublabel: 'Technician assigned' },
   { status: 'RESL', step: 3, label: '3. Resolved', sublabel: 'Pending verification' },
   { status: 'CLSD', step: 4, label: '4. Closed', sublabel: 'Verified & archived' },
@@ -99,7 +96,7 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
 
   const handleCopyLink = async () => {
     if (!activeTicket) return;
-    const res = await copyTicketShareLink(activeTicket.ticketCode, activeTicket.id);
+    const res = await copyTicketShareLink(activeTicket.ticketCode, activeTicket.id, { mode: 'tracking' });
     if (res.success) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -157,25 +154,25 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
                   key={s.status}
                   className={`p-3 rounded-2xl border transition-all ${
                     isCurrent
-                      ? 'bg-zinc-900 text-white border-zinc-900 shadow-sm'
+                      ? 'bg-orange-500 text-white border-orange-500 shadow-sm'
                       : isPast
-                      ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
-                      : 'bg-canvas text-ink-faint border-line'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/30'
+                        : 'bg-canvas text-ink-faint border-line'
                   }`}
                 >
                   <div className="flex items-center justify-center gap-1.5 mb-1">
                     {isPast && (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                     )}
                     <span className="text-xs font-bold">{s.label}</span>
                   </div>
                   <p
                     className={`text-[10px] leading-tight ${
                       isCurrent
-                        ? 'text-zinc-300'
+                        ? 'text-orange-50'
                         : isPast
-                        ? 'text-emerald-700 font-medium'
-                        : 'text-ink-faint'
+                          ? 'text-emerald-700 dark:text-emerald-300 font-medium'
+                          : 'text-ink-faint'
                     }`}
                   >
                     {s.sublabel}
@@ -186,67 +183,16 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
           </div>
         </div>
 
-        {/* Ticket Details Summary Card */}
-        <div className="bg-canvas/70 border border-line rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="flex items-start gap-2.5">
-              <Tag className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                  Issue Category
-                </span>
-                <strong className="text-ink text-sm font-semibold">{activeTicket.task}</strong>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <MapPin className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                  Terminal &amp; Department
-                </span>
-                <strong className="text-ink text-sm font-semibold">
-                  {activeTicket.location} • {activeTicket.department}
-                </strong>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <Clock className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                  Logged Date
-                </span>
-                <span className="text-ink font-medium">
-                  {activeTicket.dateStarted} {activeTicket.timeStarted || ''}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <RefreshCw className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                  Assigned Technician
-                </span>
-                <span className="text-ink font-medium">
-                  {activeTicket.workedBy || 'Awaiting Triage Claim'}
-                </span>
-              </div>
-            </div>
+        {/* Limited Public Privacy Notice */}
+        <div className="bg-canvas/70 border border-line rounded-2xl p-4 sm:p-5 flex items-start gap-3 text-xs text-ink-subtle">
+          <Lock className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <strong className="text-ink block">Ticket details are private</strong>
+            <p className="leading-relaxed">
+              For privacy on shared kiosks, only the tracking code and status stage are shown here.
+              Verify your Employee ID and registered email in the <strong>Create Ticket</strong> tab to view full ticket details and your ticket list.
+            </p>
           </div>
-
-          {/* Description */}
-          {activeTicket.description && (
-            <div className="pt-2 border-t border-line/60">
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-subtle mb-1">
-                Reported Description
-              </span>
-              <p className="text-xs text-ink leading-relaxed bg-surface p-3 rounded-xl border border-line">
-                {activeTicket.description}
-              </p>
-            </div>
-          )}
         </div>
 
         {/* Action Buttons */}
@@ -267,7 +213,7 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
           <button
             type="button"
             onClick={handleResetSearch}
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold flex items-center justify-center gap-2 press-fx shadow-sm transition-colors"
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center justify-center gap-2 press-fx shadow-sm transition-colors"
           >
             <Search className="w-4 h-4" />
             <span>Track Another Ticket</span>
@@ -279,35 +225,36 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
 
   // 2. RENDER LOOKUP INPUT FORM WHEN NO TICKET IS ACTIVELY DISPLAYED
   return (
-    <div className="bg-surface border border-line rounded-3xl p-6 sm:p-8 shadow-card space-y-5 max-w-lg mx-auto animate-fade-in">
+    <div className="bg-surface border border-line rounded-3xl p-6 sm:p-8 shadow-card space-y-5 max-w-lg mx-auto animate-card-in">
       <div className="text-center space-y-1.5">
-        <div className="w-10 h-10 rounded-2xl bg-canvas border border-line flex items-center justify-center mx-auto text-ink-subtle">
+        <div className="w-11 h-11 rounded-2xl bg-orange-50 dark:bg-orange-500/15 border border-orange-200 dark:border-orange-500/30 flex items-center justify-center mx-auto text-orange-500">
           <Search className="w-5 h-5" />
         </div>
         <h3 className="font-bold text-base text-ink">Track Ticket by Code</h3>
         <p className="text-xs text-ink-subtle leading-relaxed max-w-sm mx-auto">
-          Enter your 9-character ticket tracking code (e.g. <strong>T-2610-0101</strong>) to view live triage status, technician assignment, and repair progress.
+          Type your ticket code (for example <strong>T-2610-0101</strong>) to see if IT Support has started working on your issue.
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1.5">
-          <label className="block text-xs font-semibold text-ink text-center">
+          <label htmlFor="kiosk-track-code" className="block text-xs font-bold text-ink text-center">
             Ticket Tracking Code
           </label>
           <input
+            id="kiosk-track-code"
             type="text"
             value={codeInput}
             onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
             placeholder="T-2610-0101"
             autoFocus
             disabled={isLoading}
-            className="w-full px-4 py-3.5 bg-canvas border border-line rounded-2xl text-center font-mono font-black text-base uppercase tracking-widest text-ink placeholder:text-ink-faint focus:outline-none focus:border-zinc-500 transition-colors"
+            className="w-full px-4 py-3.5 bg-canvas border border-line rounded-2xl text-center font-mono font-black text-base uppercase tracking-widest text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/15 transition-all"
           />
         </div>
 
         {error && (
-          <div className="p-3 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-700 flex items-center gap-2 animate-fade-in">
+          <div className="p-3 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-2xl text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2 animate-fade-in">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
             <span>{error}</span>
           </div>
@@ -316,7 +263,7 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
         <button
           type="submit"
           disabled={isLoading || !codeInput.trim()}
-          className="w-full py-3.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center gap-2 press-fx shadow-sm transition-all"
+          className="w-full py-3.5 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-45 text-white font-bold text-xs flex items-center justify-center gap-2 press-fx shadow-sm transition-all"
         >
           {isLoading ? (
             <>

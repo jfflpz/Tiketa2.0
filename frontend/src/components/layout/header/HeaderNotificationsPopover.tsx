@@ -14,7 +14,7 @@ export interface HeaderNotificationsPopoverProps {
   tickets: Ticket[];
   onSelectTicket: (ticketId: string) => void;
   onViewAllInQueue: () => void;
-  onCopyShareLink: (ticketCode: string) => Promise<void>;
+  onCopyShareLink: (ticketCode: string) => Promise<void | boolean | { success: boolean }>;
 }
 
 const getPriorityBadge = (priority: Ticket['priority']) => {
@@ -78,9 +78,13 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
 
   const handleCopy = async (e: React.MouseEvent, code: string) => {
     e.stopPropagation();
-    await onCopyShareLink(code);
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 2000);
+    const res = await onCopyShareLink(code);
+    const succeeded =
+      typeof res === 'object' && res !== null ? res.success !== false : res !== false;
+    if (succeeded) {
+      setCopiedCode(code);
+      setTimeout(() => setCopiedCode(null), 2000);
+    }
   };
 
   return (
@@ -88,27 +92,30 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
       <button
         type="button"
         onClick={() => setNotifOpen(!notifOpen)}
-        className={`relative p-2 rounded-lg transition-colors active:scale-95 ${
-          notifOpen ? 'bg-orange-50 text-orange-600' : 'hover:bg-zinc-100 text-zinc-600'
+        className={`relative p-2 rounded-xl border transition-all duration-150 active:scale-95 ${
+          notifOpen
+            ? 'bg-orange-50 border-orange-200 text-orange-600 dark:bg-orange-950/40 dark:border-orange-800'
+            : 'bg-surface border-transparent hover:border-line hover:bg-canvas text-ink-subtle hover:text-ink'
         }`}
         title="Notifications & Verification Alerts"
         aria-label="Notifications"
       >
         <Bell className="w-4 h-4" />
         {totalNotifCount > 0 && (
-          <span className="px-1 min-w-[16px] h-4 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center absolute -top-0.5 -right-0.5 shadow-sm">
+          <span className="px-1 min-w-[16px] h-4 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center absolute -top-0.5 -right-0.5 shadow-xs tabular-nums">
             {totalNotifCount}
           </span>
         )}
       </button>
 
       {notifOpen && (
-        <div className="fixed left-3 right-3 top-[68px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-96 max-w-none sm:max-w-[92vw] bg-white rounded-2xl shadow-2xl border border-zinc-200/90 overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-100">
-          <div className="px-4 py-3 bg-zinc-50 border-b border-zinc-100 flex items-center justify-between">
+        <div className="fixed left-3 right-3 top-[56px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 w-auto sm:w-96 max-w-none sm:max-w-[92vw] bg-surface rounded-2xl shadow-2xl border border-line overflow-hidden z-50 animate-fade-in">
+          <div className="px-4 py-3 bg-canvas border-b border-line flex items-center justify-between">
             <div className="flex items-center gap-2">
+              <span className="w-1 h-3.5 rounded-full bg-orange-500" />
               <span className="text-xs font-bold text-ink">Notifications</span>
               {totalNotifCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[10px] font-bold">
+                <span className="px-2 py-0.5 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 text-orange-600 dark:text-orange-400 text-[10px] font-bold tabular-nums">
                   {totalNotifCount} action required
                 </span>
               )}
@@ -119,18 +126,20 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
                 onViewAllInQueue();
                 setNotifOpen(false);
               }}
-              className="text-[11px] font-semibold text-orange-600 hover:text-orange-700"
+              className="text-[11px] font-bold text-orange-600 hover:text-orange-700 press-fx"
             >
-              View All in Queue
+              View Queue &rarr;
             </button>
           </div>
 
-          <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100">
+          <div className="max-h-80 overflow-y-auto divide-y divide-line-subtle">
             {totalNotifCount === 0 ? (
               <div className="p-8 text-center">
-                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center mx-auto mb-2.5">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
                 <p className="text-xs font-bold text-ink">All caught up!</p>
-                <p className="text-[11px] text-zinc-500 mt-0.5">
+                <p className="text-[11px] text-ink-subtle mt-0.5">
                   No pending employee verifications or urgent alerts.
                 </p>
               </div>
@@ -138,28 +147,37 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
               <>
                 {/* Section: Pending Closure Verifications */}
                 {pendingVerifications.length > 0 && (
-                  <div className="p-2">
-                    <div className="px-2 py-1 text-[10px] font-bold tracking-wider text-amber-700 uppercase flex items-center gap-1.5">
+                  <div className="p-2.5 space-y-1.5">
+                    <div className="px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-700 dark:text-amber-400 uppercase flex items-center gap-1.5">
                       <Clock className="w-3 h-3" />
                       <span>Awaiting Employee Sign-Off ({pendingVerifications.length})</span>
                     </div>
                     {pendingVerifications.map((t) => (
                       <div
                         key={t.id}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
                           onSelectTicket(t.id);
                           setNotifOpen(false);
                         }}
-                        className="p-2.5 rounded-lg hover:bg-amber-50/60 transition-colors cursor-pointer flex items-start justify-between gap-2 text-xs"
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                            e.preventDefault();
+                            onSelectTicket(t.id);
+                            setNotifOpen(false);
+                          }
+                        }}
+                        className="p-2.5 rounded-xl bg-canvas/50 hover:bg-orange-50/50 dark:hover:bg-zinc-800/60 border border-line hover:border-orange-200 transition-all duration-150 cursor-pointer flex items-start justify-between gap-2 text-xs group focus:outline-none focus:ring-2 focus:ring-orange-400"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-zinc-900 text-white shrink-0 whitespace-nowrap">
+                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-surface border border-line text-ink group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-500 transition-colors shrink-0 whitespace-nowrap">
                               {t.ticketCode}
                             </span>
                             <span className="font-bold text-ink truncate">{t.task}</span>
                           </div>
-                          <p className="text-[11px] text-zinc-500 mt-1 truncate">
+                          <p className="text-[11px] text-ink-subtle mt-1 truncate">
                             Repaired by {t.workedBy ?? 'IT'} • Awaiting {t.requestor} ({t.location})
                           </p>
                         </div>
@@ -167,7 +185,7 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
                           <button
                             type="button"
                             onClick={(e) => handleCopy(e, t.ticketCode)}
-                            className="px-2 py-1 rounded bg-white hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold transition-colors active:scale-95 flex items-center gap-1"
+                            className="px-2 py-1 rounded-lg bg-surface hover:bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold transition-colors press-fx flex items-center gap-1"
                             title="Copy employee verification share link"
                           >
                             {copiedCode === t.ticketCode ? (
@@ -177,7 +195,7 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
                               </>
                             ) : (
                               <>
-                                <Copy className="w-3 h-3 text-amber-700" />
+                                <Copy className="w-3 h-3 text-amber-600" />
                                 <span>Link</span>
                               </>
                             )}
@@ -190,40 +208,41 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
 
                 {/* Section: Critical & High Priority Alerts */}
                 {priorityAlerts.length > 0 && (
-                  <div className="p-2">
-                    <div className="px-2 py-1 text-[10px] font-bold tracking-wider text-rose-700 uppercase flex items-center gap-1.5">
+                  <div className="p-2.5 space-y-1.5">
+                    <div className="px-2 py-0.5 text-[10px] font-bold tracking-wider text-rose-700 dark:text-rose-400 uppercase flex items-center gap-1.5">
                       <Flame className="w-3 h-3" />
                       <span>Urgent Tickets ({priorityAlerts.length})</span>
                     </div>
                     {priorityAlerts.map((t) => (
-                      <div
+                      <button
+                        type="button"
                         key={t.id}
                         onClick={() => {
                           onSelectTicket(t.id);
                           setNotifOpen(false);
                         }}
-                        className="p-2.5 rounded-lg hover:bg-rose-50/60 transition-colors cursor-pointer flex items-start justify-between gap-2 text-xs"
+                        className="w-full text-left p-2.5 rounded-xl bg-canvas/50 hover:bg-rose-50/50 dark:hover:bg-zinc-800/60 border border-line hover:border-rose-200 transition-all duration-150 cursor-pointer flex items-start justify-between gap-2 text-xs group focus:outline-none focus:ring-2 focus:ring-rose-400"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-zinc-900 text-white shrink-0 whitespace-nowrap">
+                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-surface border border-line text-ink group-hover:bg-rose-600 group-hover:text-white group-hover:border-rose-600 transition-colors shrink-0 whitespace-nowrap">
                               {t.ticketCode}
                             </span>
                             <span className="font-bold text-ink truncate">{t.task}</span>
                             <span
-                              className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${getPriorityBadge(
+                              className={`text-[9px] font-bold px-1.5 py-0.2 rounded-md border ${getPriorityBadge(
                                 t.priority
                               )}`}
                             >
                               {t.priority}
                             </span>
                           </div>
-                          <p className="text-[11px] text-zinc-500 mt-1 truncate">
+                          <p className="text-[11px] text-ink-subtle mt-1 truncate">
                             {t.requestor} • {t.location} • Status: {t.status}
                           </p>
                         </div>
-                        <ChevronRight className="w-4 h-4 text-zinc-300 shrink-0 self-center" />
-                      </div>
+                        <ChevronRight className="w-4 h-4 text-ink-faint group-hover:text-rose-600 shrink-0 self-center transition-colors" />
+                      </button>
                     ))}
                   </div>
                 )}

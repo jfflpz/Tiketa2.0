@@ -631,16 +631,46 @@ async def test_production_link_behavior(
             headers=accounts["tech"],
         )
         assert res_prod.status_code == 200
-        assert res_prod.json()["closure_url"] is None
+        assert res_prod.json()["closure_url"] is not None
+        assert "verifyTicket=" in res_prod.json()["closure_url"]
+        assert "token=" in res_prod.json()["closure_url"]
 
-        settings.ENVIRONMENT = "development"
-        res_dev = await client.post(
+        # Admin can also reissue validation links on behalf of assigned technicians
+        res_admin = await client.post(
+            f"/api/v1/tickets/{t1_id}/reissue-verification",
+            headers=accounts["admin"],
+        )
+        assert res_admin.status_code == 200
+        assert res_admin.json()["closure_url"] is not None
+        assert "token=" in res_admin.json()["closure_url"]
+
+        # Unassigned staff and supervisor cannot reissue verification links
+        res_other = await client.post(
+            f"/api/v1/tickets/{t1_id}/reissue-verification",
+            headers=accounts["tech2"],
+        )
+        assert res_other.status_code == 403
+
+        res_sup = await client.post(
+            f"/api/v1/tickets/{t1_id}/reissue-verification",
+            headers=accounts["supervisor"],
+        )
+        assert res_sup.status_code == 403
+
+        # Email-less RESL tickets still generate a usable closure_url for Viber handoff
+        async with AsyncSessionLocal() as db:
+            row = await db.get(Ticket, data["t1"].id)
+            row.requester_contact_enc = None
+            await db.commit()
+
+        res_no_email = await client.post(
             f"/api/v1/tickets/{t1_id}/reissue-verification",
             headers=accounts["tech"],
         )
-        assert res_dev.status_code == 200
-        assert res_dev.json()["closure_url"] is not None
-        assert "token=" in res_dev.json()["closure_url"]
+        assert res_no_email.status_code == 200
+        assert res_no_email.json()["notification_status"] == "skipped_no_email"
+        assert res_no_email.json()["closure_url"] is not None
+        assert "token=" in res_no_email.json()["closure_url"]
     finally:
         settings.ENVIRONMENT = original_env
 

@@ -9,6 +9,7 @@ const RepairNotesLibraryView = lazy(() => import('./features/notes/RepairNotesLi
 const JobLogSheetView = lazy(() => import('./features/joblogs/JobLogSheetView').then(m => ({ default: m.JobLogSheetView })));
 const TerminalHubsView = lazy(() => import('./features/terminals/TerminalHubsView').then(m => ({ default: m.TerminalHubsView })));
 const TeamWorkbenchView = lazy(() => import('./features/workbench/TeamWorkbenchView').then(m => ({ default: m.TeamWorkbenchView })));
+const EmployeeDirectoryView = lazy(() => import('./features/team/EmployeeDirectoryView').then(m => ({ default: m.EmployeeDirectoryView })));
 const StandardizedReportsView = lazy(() => import('./features/reports/StandardizedReportsView').then(m => ({ default: m.StandardizedReportsView })));
 const SharedCalendarView = lazy(() => import('./features/calendar/SharedCalendarView').then(m => ({ default: m.SharedCalendarView })));
 const AssetRegistryView = lazy(() => import('./features/assets/AssetRegistryView').then(m => ({ default: m.AssetRegistryView })));
@@ -33,7 +34,14 @@ export default function App() {
   const currentUser = useAppStore((state) => state.currentUser);
   const activeView = useAppStore((state) => state.activeView);
   const setActiveView = useAppStore((state) => state.setActiveView);
+  const theme = useAppStore((state) => state.theme);
   const verifyTicketCode = useAppStore((state) => state.verifyTicketCode);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+    }
+  }, [theme]);
   const isHydratingAuth = useAppStore((state) => state.isHydratingAuth);
   const fetchQueueApi = useAppStore((state) => state.fetchQueueApi);
   const hydrateAuthApi = useAppStore((state) => state.hydrateAuthApi);
@@ -58,33 +66,13 @@ export default function App() {
   }, [hydrateAuthApi, hydrateKioskEmployeeTickets]);
 
   useEffect(() => {
-    const apiBase = import.meta.env.VITE_API_BASE_URL;
-    let healthUrl: string;
-    try {
-      if (apiBase) {
-        healthUrl = new URL('/health', apiBase).href;
-      } else {
-        healthUrl = '/health';
-      }
-    } catch {
-      healthUrl = '/health';
-    }
-
-    const keepAlive = setInterval(() => {
-      fetch(healthUrl, { mode: 'cors' }).catch(() => {});
-    }, 14000);
-
-    return () => clearInterval(keepAlive);
-  }, []);
-
-  useEffect(() => {
     const onPopState = () => {
       const path = window.location.pathname;
       setCurrentPath(path);
       const route = resolvePathToView(path);
       if (route !== 'public' && currentUser) {
         const role: StaffRole = currentUser.role ?? 'it';
-        const allowed = ROLE_ALLOWED_VIEWS[role] ?? ['overview'];
+        const allowed = getAllowedViewsForUser(currentUser);
         if (allowed.includes(route)) {
           setActiveView(route);
         } else {
@@ -170,14 +158,14 @@ export default function App() {
     : (allowedViews[0] ?? getDefaultHomeForRole(userRole));
 
   return (
-    <div className="flex h-screen w-full max-w-full overflow-hidden bg-[#F4F6F9] text-ink font-sans">
+    <div className="flex h-[100dvh] w-full max-w-full overflow-hidden bg-canvas text-ink font-sans transition-colors duration-200">
       <Sidebar />
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <TopHeader />
 
-        <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-5">
-          <div className="max-w-[1440px] mx-auto">
+        <main className="flex-1 overflow-y-auto px-3 sm:px-5 py-3.5 sm:py-4 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:pb-6">
+          <div className="max-w-[1600px] mx-auto">
             <Suspense
               fallback={
                 <div className="flex items-center justify-center min-h-[350px]">
@@ -196,6 +184,7 @@ export default function App() {
               {(resolvedView === 'analytics' || resolvedView === 'reports') && (
                 <StandardizedReportsView />
               )}
+              {resolvedView === 'directory' && <EmployeeDirectoryView />}
               {resolvedView === 'team' && <TeamWorkbenchView />}
               {resolvedView === 'categories' && <CategoryCatalogView />}
             </Suspense>

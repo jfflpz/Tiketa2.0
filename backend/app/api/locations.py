@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
 
-from app.api.deps import DB, Admin, CurrentUser
+from app.api.deps import DB, CurrentUser, SupervisorOrAdmin, client_ip
 from app.core.cache import rate_limit
 from app.core.config import settings
 from app.core.security import digest
@@ -45,8 +45,8 @@ async def record_observation(
     request: Request,
     db: DB,
 ):
-    client_ip = request.client.host if request.client else "unknown"
-    await rate_limit("loc_ip:" + digest(client_ip), 60, 60)
+    ip = client_ip(request)
+    await rate_limit("loc_ip:" + digest(ip), 60, 60)
 
     obs = LocationObservation(
         session_id=body.session_id,
@@ -54,7 +54,7 @@ async def record_observation(
         longitude=body.longitude,
         accuracy=body.accuracy,
         captured_at=body.captured_at or now(),
-        ip_digest=digest(client_ip),
+        ip_digest=digest(ip),
     )
     db.add(obs)
     await db.commit()
@@ -263,7 +263,7 @@ async def hub_summaries(
 
 
 @router.post("", status_code=201, response_model=LocationOut)
-async def create_location(body: LocationCreate, db: DB, admin: Admin):
+async def create_location(body: LocationCreate, db: DB, admin: SupervisorOrAdmin):
     clean_code = body.code.strip().upper()
     clean_name = body.name.strip()
 
@@ -284,6 +284,17 @@ async def create_location(body: LocationCreate, db: DB, admin: Admin):
         is_active=body.is_active,
     )
     db.add(loc)
+    await db.flush()
+    na_dept = await db.scalar(select(Department).where(Department.code == "N/A"))
+    if na_dept:
+        db.add(
+            LocationDepartment(
+                location_id=loc.id,
+                department_id=na_dept.id,
+                is_default=False,
+                is_active=True,
+            )
+        )
     await db.commit()
     await db.refresh(loc)
     return loc
@@ -291,7 +302,7 @@ async def create_location(body: LocationCreate, db: DB, admin: Admin):
 
 @router.patch("/{location_id}", response_model=LocationOut)
 async def update_location(
-    location_id: UUID, body: LocationUpdate, db: DB, admin: Admin
+    location_id: UUID, body: LocationUpdate, db: DB, admin: SupervisorOrAdmin
 ):
     loc = await db.get(Location, location_id, with_for_update=True)
     if not loc:

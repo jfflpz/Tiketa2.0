@@ -60,15 +60,23 @@ export function mapStaffUtilizationRows(rows: unknown[]): StaffUtilizationRow[] 
 }
 
 export function mapDeptDemandRows(rows: unknown[]): DeptDemandRow[] {
-  return (rows as RawRow[]).map((r) => ({
-    company: String(r.company || 'Five Star Bus Co.'),
-    department: String(r.department || 'Operations'),
-    location: String(r.location || 'Pasay Terminal'),
-    totalTickets: Number(r.total_tickets ?? r.totalTickets ?? 0),
-    totalHoursConsumed: Number(r.total_hours ?? r.totalHoursConsumed ?? 0),
-    topRequestor: String(r.top_requester || r.topRequestor || 'Terminal Staff'),
-    primaryTask: String(r.primary_issue || r.primaryTask || 'Printer Troubleshoot'),
-  }));
+  return (rows as RawRow[])
+    .map((r) => ({
+      company: String(r.company || 'Five Star Bus Co.'),
+      department: String(r.department || 'Operations'),
+      location: String(r.location || 'Pasay Terminal'),
+      totalTickets: Number(r.total_tickets ?? r.totalTickets ?? 0),
+      totalHoursConsumed: Number(r.total_hours ?? r.totalHoursConsumed ?? 0),
+      topRequestor: String(r.top_requester || r.topRequestor || 'Terminal Staff'),
+      primaryTask: String(r.primary_issue || r.primaryTask || 'Printer Troubleshoot'),
+    }))
+    .sort(
+      (a, b) =>
+        b.totalTickets - a.totalTickets ||
+        b.totalHoursConsumed - a.totalHoursConsumed ||
+        a.department.localeCompare(b.department) ||
+        a.location.localeCompare(b.location)
+    );
 }
 
 export function mapAgingBacklogRows(rows: unknown[]): AgingBacklogRow[] {

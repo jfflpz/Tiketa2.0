@@ -25,11 +25,17 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
       ? ticket.employeeId === employeeProfile.employeeId
       : ticket.requestor === employeeProfile.fullName
     : false;
-  const isDelegatedTicket = Boolean(employeeProfile && !isOwnerMatch);
+  const isReporterViewing = Boolean(
+    !isOwnerMatch &&
+      ticket.reporterName &&
+      employeeProfile &&
+      ticket.reporterName === employeeProfile.fullName
+  );
+  const isDelegatedTicket = Boolean(employeeProfile && !isOwnerMatch && !isReporterViewing);
   const isOwnerWithSession = Boolean(employeeMatchToken && isOwnerMatch);
 
   const handleCopy = async () => {
-    const res = await copyTicketShareLink(ticket.ticketCode, ticket.id);
+    const res = await copyTicketShareLink(ticket.ticketCode, ticket.id, { mode: 'tracking' });
     if (res.success) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -54,8 +60,9 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
   return (
     <div className="space-y-4 animate-fade-in">
       {/* Top Bar with Back Button */}
-      <div className="flex items-center justify-between bg-surface border border-line rounded-2xl px-5 py-3 shadow-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-surface border border-line rounded-2xl px-5 py-3 shadow-card">
         <button
+          type="button"
           onClick={onBack}
           className="flex items-center gap-1.5 text-xs font-semibold text-ink-subtle hover:text-ink press-fx"
         >
@@ -63,7 +70,12 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
           <span>Back to Ticket List</span>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {ticket.reporterName && (
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200">
+              Submitted On Behalf
+            </span>
+          )}
           {isDelegatedTicket && (
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
               Delegated Access
@@ -72,6 +84,8 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
           <span className="font-mono font-bold text-xs text-ink">{ticket.ticketCode}</span>
           <StatusBadge status={ticket.status} />
           <button
+            type="button"
+            aria-label={`Copy share link for ${ticket.ticketCode}`}
             onClick={handleCopy}
             className="p-1 rounded-lg text-ink-subtle hover:text-ink hover:bg-canvas press-fx"
             title="Copy share link"
@@ -106,6 +120,7 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
           <div className="pt-1 flex flex-wrap items-center gap-2.5">
             {verifiedTicketCanClose ? (
               <button
+                type="button"
                 onClick={() => openVerificationModal(ticket.id)}
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs flex items-center gap-2 press-fx shadow-sm"
               >
@@ -157,17 +172,17 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
 
       {/* 4-Step Progress Indicator */}
       <div className="bg-surface border border-line rounded-2xl p-4 shadow-card">
-        <div className="grid grid-cols-4 gap-2 text-center text-xs font-semibold">
-          <div className={`p-2 rounded-xl ${currentStep >= 1 ? 'bg-zinc-900 text-white font-bold' : 'bg-canvas text-ink-faint'}`}>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs font-semibold">
+          <div className={`p-2.5 rounded-xl border ${currentStep >= 1 ? 'bg-orange-500 text-white border-orange-500 font-bold' : 'bg-canvas border-line text-ink-faint'}`}>
             1. Registered
           </div>
-          <div className={`p-2 rounded-xl ${currentStep >= 2 ? 'bg-zinc-900 text-white font-bold' : 'bg-canvas text-ink-faint'}`}>
+          <div className={`p-2.5 rounded-xl border ${currentStep >= 2 ? 'bg-orange-500 text-white border-orange-500 font-bold' : 'bg-canvas border-line text-ink-faint'}`}>
             2. In Progress
           </div>
-          <div className={`p-2 rounded-xl ${currentStep >= 3 ? 'bg-zinc-900 text-white font-bold' : 'bg-canvas text-ink-faint'}`}>
+          <div className={`p-2.5 rounded-xl border ${currentStep >= 3 ? 'bg-orange-500 text-white border-orange-500 font-bold' : 'bg-canvas border-line text-ink-faint'}`}>
             3. Resolved
           </div>
-          <div className={`p-2 rounded-xl ${currentStep >= 4 ? 'bg-emerald-600 text-white font-bold' : 'bg-canvas text-ink-faint'}`}>
+          <div className={`p-2.5 rounded-xl border ${currentStep >= 4 ? 'bg-emerald-600 text-white border-emerald-600 font-bold' : 'bg-canvas border-line text-ink-faint'}`}>
             4. Closed
           </div>
         </div>
@@ -186,14 +201,21 @@ export const EmployeeTicketDetails: React.FC<EmployeeTicketDetailsProps> = ({ ti
             <span className="font-semibold text-ink">{ticket.location} • {ticket.department}</span>
           </div>
           <div>
-            <span className="text-ink-subtle block text-[11px]">Requestor:</span>
+            <span className="text-ink-subtle block text-[11px]">
+              {ticket.reporterName ? 'Requested On Behalf Of:' : 'Requestor:'}
+            </span>
             <span className="font-medium text-ink">
               {ticket.requestor} {ticket.employeeId ? `(${ticket.employeeId})` : ''}
             </span>
+            {ticket.reporterName && (
+              <span className="block text-[11px] text-ink-subtle mt-0.5">
+                Reported by: <strong className="text-ink">{ticket.reporterName}</strong>
+              </span>
+            )}
           </div>
           <div>
             <span className="text-ink-subtle block text-[11px]">Assigned Technician:</span>
-            <span className="font-semibold text-brand">{ticket.workedBy || 'Awaiting Triage'}</span>
+            <span className="font-semibold text-brand">{ticket.workedBy || 'Waiting for IT Staff'}</span>
           </div>
         </div>
         <div className="pt-2 border-t border-line/60">

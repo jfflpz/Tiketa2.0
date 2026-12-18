@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { UserPlus, X, Eye, EyeOff, AlertCircle, Loader2, ShieldCheck, Wrench, GraduationCap } from 'lucide-react';
+import { UserPlus, X, AlertCircle, Loader2, Shield, ShieldCheck, Wrench, GraduationCap, KeyRound } from 'lucide-react';
 import type { TeamRole } from '../../../types/team';
 import { LOCATIONS } from '../../../constants/domain';
 import { useAppStore } from '../../../store/useAppStore';
@@ -10,11 +10,10 @@ export interface CreateITStaffModalProps {
   onClose: () => void;
   onSubmit: (data: {
     username: string;
-    password: string;
     name: string;
     email: string;
     role: TeamRole;
-    systemRole: 'it' | 'admin' | 'intern';
+    systemRole: 'it' | 'admin' | 'intern' | 'supervisor';
     department: string;
     primaryLocation: string;
     locationId?: string | null;
@@ -26,14 +25,14 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
   onClose,
   onSubmit,
 }) => {
+  const currentUser = useAppStore((state) => state.currentUser);
   const serverDictionaries = useAppStore((state) => state.serverDictionaries);
+  const isSupervisorActor = currentUser?.role === 'supervisor';
 
   const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [systemRole, setSystemRole] = useState<'it' | 'admin' | 'intern'>('it');
+  const [systemRole, setSystemRole] = useState<'it' | 'admin' | 'intern' | 'supervisor'>('it');
   const [role, setRole] = useState<TeamRole>('Field Technician');
   const [locationCode, setLocationCode] = useState('PSY');
   const [department, setDepartment] = useState('Terminal Operations & PMS');
@@ -67,11 +66,6 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
       return;
     }
 
-    if (!password || password.length < 12) {
-      setFormError('Password must be at least 12 characters long.');
-      return;
-    }
-
     if (!cleanEmail || !cleanName) {
       setFormError('Full name and email are required.');
       return;
@@ -85,7 +79,6 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
     try {
       const result = await onSubmit({
         username: cleanUsername,
-        password,
         name: cleanName,
         email: cleanEmail,
         role,
@@ -97,7 +90,6 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
 
       if (result) {
         setUsername('');
-        setPassword('');
         setName('');
         setEmail('');
         setFormError(null);
@@ -127,8 +119,14 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
               <UserPlus className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-ink">Propose Authorized Staff Account (Two-Man Rule)</h3>
-              <p className="text-[11px] text-zinc-400">Admin proposes account creation. A supervisor must approve this proposal before credentials are issued.</p>
+              <h3 className="text-sm font-bold text-ink">
+                {isSupervisorActor ? 'Create Authorized Staff Account' : 'Propose Authorized Staff Account (Two-Man Rule)'}
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                {isSupervisorActor
+                  ? 'Supervisors can activate new staff accounts immediately without separate approval.'
+                  : 'Admin proposes account creation. A supervisor must approve this proposal before credentials are issued.'}
+              </p>
             </div>
           </div>
           <button
@@ -165,7 +163,7 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
           {/* RBAC Role Selection */}
           <div>
             <label className="font-semibold text-zinc-700 block mb-1.5">System Access Role (RBAC)</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -178,7 +176,7 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
                     : 'border-[#ECEEF2] bg-[#F8F9FA] text-zinc-600'
                 }`}
               >
-                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'it' ? 'bg-orange-500 text-white' : 'bg-zinc-200 text-zinc-600'}`}>
+                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'it' ? 'bg-orange-500 text-white' : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}`}>
                   <Wrench className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
@@ -199,12 +197,33 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
                     : 'border-[#ECEEF2] bg-[#F8F9FA] text-zinc-600'
                 }`}
               >
-                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'intern' ? 'bg-sky-500 text-white' : 'bg-zinc-200 text-zinc-600'}`}>
+                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'intern' ? 'bg-sky-500 text-white' : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}`}>
                   <GraduationCap className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold truncate">IT Intern</div>
                   <div className="text-[10px] text-zinc-500 font-normal truncate">Bench &amp; notes</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSystemRole('supervisor');
+                  setRole('Admin');
+                }}
+                className={`flex items-center gap-2 p-2.5 rounded-2xl border text-left transition-all ${
+                  systemRole === 'supervisor'
+                    ? 'border-indigo-600 bg-indigo-50/50 text-indigo-950 font-bold'
+                    : 'border-[#ECEEF2] bg-[#F8F9FA] text-zinc-600'
+                }`}
+              >
+                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'supervisor' ? 'bg-indigo-600 text-white' : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}`}>
+                  <Shield className="w-3.5 h-3.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">Supervisor</div>
+                  <div className="text-[10px] text-zinc-500 font-normal truncate">Approvals &amp; full access</div>
                 </div>
               </button>
 
@@ -220,7 +239,7 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
                     : 'border-[#ECEEF2] bg-[#F8F9FA] text-zinc-600'
                 }`}
               >
-                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'admin' ? 'bg-emerald-600 text-white' : 'bg-zinc-200 text-zinc-600'}`}>
+                <div className={`p-1.5 rounded-xl shrink-0 ${systemRole === 'admin' ? 'bg-emerald-600 text-white' : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'}`}>
                   <ShieldCheck className="w-3.5 h-3.5" />
                 </div>
                 <div className="min-w-0">
@@ -231,7 +250,7 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
             <div>
               <label className="font-semibold text-zinc-700 block mb-1">
                 Username <span className="text-[10px] font-normal text-zinc-400">(optional, server-generated)</span>
@@ -250,31 +269,11 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
               </span>
             </div>
 
-            <div>
-              <label className="font-semibold text-zinc-700 block mb-1">
-                Password <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={12}
-                  maxLength={128}
-                  placeholder="Min. 12 characters"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 pr-9 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-mono text-ink focus:outline-none focus:border-orange-500"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
-                  tabIndex={-1}
-                >
-                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-              <span className="text-[10px] text-zinc-400 block mt-0.5">Must be at least 12 characters</span>
+            <div className="p-2.5 bg-zinc-50 border border-[#ECEEF2] rounded-xl flex items-start gap-2 text-[11px] text-zinc-600 sm:mt-5">
+              <KeyRound className="w-3.5 h-3.5 text-orange-600 shrink-0 mt-0.5" />
+              <span>
+                The server generates a secure one-time temporary password automatically upon activation.
+              </span>
             </div>
           </div>
 
@@ -351,7 +350,15 @@ export const CreateITStaffModal: React.FC<CreateITStaffModalProps> = ({
               className="px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold transition-colors press-fx inline-flex items-center gap-2 disabled:opacity-60"
             >
               {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{isSubmitting ? 'Submitting Proposal...' : 'Submit Proposal for Approval'}</span>
+              <span>
+                {isSubmitting
+                  ? isSupervisorActor
+                    ? 'Creating Account...'
+                    : 'Submitting Proposal...'
+                  : isSupervisorActor
+                  ? 'Create Staff Account'
+                  : 'Submit Proposal for Approval'}
+              </span>
             </button>
           </div>
         </form>

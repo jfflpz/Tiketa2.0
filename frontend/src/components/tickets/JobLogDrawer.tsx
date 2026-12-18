@@ -44,6 +44,27 @@ export const JobLogDrawer: React.FC = () => {
   const [notesDraft, setNotesDraft] = useState('');
   const [drawerTab, setDrawerTab] = useState<'CHAT' | 'JOB_LOG' | 'HISTORY'>('JOB_LOG');
   const [, setIsSavingNotes] = useState(false);
+  const [hasUnsavedEdits, setHasUnsavedEdits] = useState(false);
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+
+  const requestGuardedAction = useCallback(
+    (action: () => void) => {
+      if (hasUnsavedEdits) {
+        setPendingAction(() => action);
+      } else {
+        action();
+      }
+    },
+    [hasUnsavedEdits]
+  );
+
+  const closeDrawer = useCallback(() => {
+    requestGuardedAction(() => {
+      setHasUnsavedEdits(false);
+      setPendingAction(null);
+      setSelectedTicketId(null);
+    });
+  }, [requestGuardedAction, setSelectedTicketId]);
 
   const drawerRef = useRef<HTMLDivElement>(null);
   const triggerElementRef = useRef<HTMLElement | null>(null);
@@ -87,12 +108,12 @@ export const JobLogDrawer: React.FC = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        setSelectedTicketId(null);
+        closeDrawer();
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [selectedTicketId, setSelectedTicketId]);
+  }, [selectedTicketId, closeDrawer]);
 
   // Focus containment (Tab trap inside topmost drawer)
   const handleDrawerKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -211,10 +232,9 @@ export const JobLogDrawer: React.FC = () => {
 
   const messages = ticket.messages ?? [];
   const techSenderName = ticket.workedBy ?? currentUser?.name ?? 'Christian (IT Specialist)';
-  const isAdmin = currentUser?.role === 'admin';
-  const isSupervisor = currentUser?.role === 'supervisor';
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
   const isOwner = canEditTicket(currentUser, ticket);
-  const canMutateTicket = !isSupervisor && (isOwner || isAdmin);
+  const canMutateTicket = isOwner || isAdmin;
 
   const deadlineDate = ticket.closureDeadlineAt ? new Date(ticket.closureDeadlineAt) : null;
   const isDeadlineValid = Boolean(deadlineDate && !Number.isNaN(deadlineDate.getTime()));
@@ -248,27 +268,59 @@ export const JobLogDrawer: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex justify-end bg-black/25 backdrop-blur-[1px] transition-opacity">
+    <div className="fixed inset-0 z-[70] flex justify-end bg-black/30 backdrop-blur-[1px] animate-fade-in">
       <div
         className="fixed inset-0"
-        onClick={() => setSelectedTicketId(null)}
+        onClick={closeDrawer}
         aria-hidden="true"
       />
       <aside
         ref={drawerRef}
         onKeyDown={handleDrawerKeyDown}
-        className="relative z-10 w-full max-w-xl bg-surface h-full shadow-2xl border-l border-line flex flex-col justify-between overflow-hidden"
+        className="relative z-10 w-full max-w-xl bg-surface h-full shadow-2xl border-l border-line flex flex-col justify-between overflow-hidden animate-drawer-in"
       >
         {/* Drawer Header */}
         <JobLogDrawerHeader
           ticket={ticket}
           drawerTab={drawerTab}
           messageCount={messages.length}
-          onSelectTab={setDrawerTab}
+          onSelectTab={(tab) => requestGuardedAction(() => setDrawerTab(tab))}
           onCopyShareLink={() => copyTicketShareLink(ticket.ticketCode, ticket.id)}
           onRequestValidation={() => requestValidation(ticket.id)}
-          onClose={() => setSelectedTicketId(null)}
+          onClose={closeDrawer}
         />
+
+        {pendingAction && (
+          <div
+            role="alert"
+            className="mx-3.5 sm:mx-5 mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <span className="font-semibold text-amber-900">
+              You have unsaved ticket edits. Discard changes?
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingAction(null)}
+                className="px-2.5 py-1 rounded-lg bg-white border border-line text-ink font-semibold"
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const act = pendingAction;
+                  setHasUnsavedEdits(false);
+                  setPendingAction(null);
+                  act();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-semibold"
+              >
+                Discard Changes
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Drawer Body */}
         <div className="p-3.5 sm:p-5 pb-4 overflow-y-auto flex-1 space-y-3.5">
@@ -289,7 +341,7 @@ export const JobLogDrawer: React.FC = () => {
               </p>
               <div
                 data-testid="closure-deadline-banner"
-                className="text-[11px] font-medium text-amber-800 bg-amber-100/70 border border-amber-200 rounded-xl px-3 py-1.5"
+                className="text-[11px] font-medium text-amber-800 dark:text-amber-200 bg-amber-100/70 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 rounded-xl px-3 py-1.5"
               >
                 {isDeadlineValid ? (
                   isDeadlinePast ? (
@@ -315,20 +367,20 @@ export const JobLogDrawer: React.FC = () => {
                         'success'
                       );
                     } else {
-                      await copyTicketShareLink(ticket.ticketCode, ticket.id);
+                      await copyTicketShareLink(ticket.ticketCode, ticket.id, { mode: 'validation' });
                     }
                   }}
-                  className="py-1.5 px-3 bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
+                  className="py-1.5 px-3 bg-white dark:bg-surface hover:bg-amber-50 dark:hover:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
                   title="Copy Viber closure link"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   <span>Copy Viber Link</span>
                 </button>
-                {!isSupervisor && canMutateTicket && (
+                {canMutateTicket && (
                   <button
                     type="button"
                     onClick={() => reopenTicket(ticket.id)}
-                    className="py-1.5 px-3 bg-white hover:bg-zinc-50 text-zinc-700 border border-zinc-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
+                    className="py-1.5 px-3 bg-white dark:bg-surface hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border border-zinc-300 dark:border-line text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors press-fx shadow-2xs"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Reopen Ticket</span>
@@ -344,16 +396,16 @@ export const JobLogDrawer: React.FC = () => {
               data-testid="closure-outcome-banner"
               className={`border rounded-2xl p-3.5 space-y-1.5 animate-fade-in ${
                 ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
-                  ? 'bg-zinc-50 border-zinc-200'
-                  : 'bg-emerald-50/80 border-emerald-200'
+                  ? 'bg-zinc-50 border-zinc-200 dark:bg-zinc-800/40 dark:border-zinc-700/60'
+                  : 'bg-emerald-50/80 border-emerald-200 dark:bg-emerald-500/10 dark:border-emerald-500/25'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold ${
                     ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
-                      ? 'bg-zinc-200 text-zinc-800'
-                      : 'bg-emerald-100 text-emerald-800'
+                      ? 'bg-zinc-200 text-zinc-800 dark:bg-zinc-700/60 dark:text-zinc-200'
+                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
                   }`}
                 >
                   {ticket.closureReason === 'auto_closed' || (Boolean(ticket.autoClosedAt) && !ticket.userConfirmedAt)
@@ -371,7 +423,7 @@ export const JobLogDrawer: React.FC = () => {
                     Auto-closed: {new Date(ticket.autoClosedAt).toLocaleString()}
                   </span>
                 ) : ticket.userConfirmedAt ? (
-                  <span className="text-[11px] font-mono text-emerald-700">
+                  <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300">
                     Confirmed: {new Date(ticket.userConfirmedAt).toLocaleString()}
                   </span>
                 ) : null}
@@ -389,14 +441,12 @@ export const JobLogDrawer: React.FC = () => {
             <JobLogDrawerChat
               ticket={ticket}
               techSenderName={techSenderName}
-              readOnly={isSupervisor}
+              readOnly={false}
               onSendMessage={(msg, isInternal) => {
                 if (!canMutateTicket) {
                   addToast(
                     'Permission Denied',
-                    isSupervisor
-                      ? 'Supervisors have read-only access to ticket conversations.'
-                      : `Ticket is assigned to ${ticket.workedBy || 'another technician'}. Only the assigned owner or admin may post comments.`,
+                    `Ticket is assigned to ${ticket.workedBy || 'another technician'}. Only the assigned owner, supervisor, or admin may post comments.`,
                     'warning'
                   );
                   return false;
@@ -416,10 +466,15 @@ export const JobLogDrawer: React.FC = () => {
                 onAssignTicket={assignTicket}
                 onSaveJobLog={handleSaveJobLog}
                 onUpdateMode={(mode) => updateTicketMode(ticket.id, mode)}
+                onDirtyChange={setHasUnsavedEdits}
               />
               <TicketDelegationsPanel
                 ticketId={ticket.id}
-                canManage={currentUser?.role === 'it' || currentUser?.role === 'admin'}
+                canManage={
+                  currentUser?.role === 'it' ||
+                  currentUser?.role === 'supervisor' ||
+                  currentUser?.role === 'admin'
+                }
                 compact
               />
             </div>
@@ -435,18 +490,16 @@ export const JobLogDrawer: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!isSupervisor && (
-              <button
-                type="button"
-                onClick={handleOpenWorkbench}
-                className="flex-1 sm:flex-initial px-3 py-2 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-1.5 transition-all shadow-sm whitespace-nowrap"
-              >
-                <Wrench className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Go to Active Workbench</span>
-                <span className="sm:hidden">Workbench</span>
-              </button>
-            )}
-            {ticket.status === 'OPEN' && !isSupervisor && (
+            <button
+              type="button"
+              onClick={handleOpenWorkbench}
+              className="flex-1 sm:flex-initial px-3 py-2 bg-orange-500 hover:bg-orange-600 active:scale-95 text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-1.5 transition-all shadow-sm whitespace-nowrap"
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Go to Active Workbench</span>
+              <span className="sm:hidden">Workbench</span>
+            </button>
+            {ticket.status === 'OPEN' && (
               <button
                 type="button"
                 onClick={() => claimTicketApi(ticket.id)}
@@ -476,7 +529,7 @@ export const JobLogDrawer: React.FC = () => {
             )}
             <button
               type="button"
-              onClick={() => setSelectedTicketId(null)}
+              onClick={closeDrawer}
               className="px-3 py-2 bg-surface hover:bg-zinc-100 text-ink-subtle border border-line text-xs font-medium rounded-xl transition-colors press-fx shrink-0"
             >
               Close

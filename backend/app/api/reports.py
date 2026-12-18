@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, date, timedelta
 from types import SimpleNamespace
 from typing import Annotated, Literal
@@ -5,12 +6,16 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, func, select
 
 from app.api.deps import DB, CurrentUser, require_permission
+from app.core.cache import cache
 from app.core.config import settings
 from app.core.permissions import user_has_permission
+from app.core.security import decrypt, digest, encrypt
 from app.models import (
     Company,
     Department,
@@ -19,6 +24,7 @@ from app.models import (
     Requester,
     TaskCategory,
     Ticket,
+    TicketTechnician,
     User,
 )
 from app.schemas import (
@@ -35,6 +41,7 @@ from app.services.reports import (
     build_chronic_requester_tickets,
     build_classification_risk_report,
     build_report,
+    build_styled_xlsx,
     csv_chunks,
     percentage,
     pms_report,
@@ -52,6 +59,29 @@ REPORTS = Literal[
     "pms-compliance",
     "chronic-requestors",
 ]
+
+
+async def _get_report_cache(name: str, params: dict) -> Response | None:
+    try:
+        version = await cache.get("queue:version") or "0"
+        param_hash = digest(json.dumps(jsonable_encoder(params), sort_keys=True))
+        cached = await cache.get(f"rpt:{version}:{name}:{param_hash}")
+        if cached:
+            return Response(decrypt(cached), media_type="application/json")
+    except Exception:
+        pass
+    return None
+
+
+async def _set_report_cache(name: str, params: dict, payload_obj: dict) -> Response:
+    encoded = json.dumps(jsonable_encoder(payload_obj))
+    try:
+        version = await cache.get("queue:version") or "0"
+        param_hash = digest(json.dumps(jsonable_encoder(params), sort_keys=True))
+        await cache.set(f"rpt:{version}:{name}:{param_hash}", encrypt(encoded), ex=30)
+    except Exception:
+        pass
+    return Response(encoded, media_type="application/json")
 
 
 def window(date_from, date_to):
@@ -125,6 +155,23 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
         if value:
             query = query.where(column == value)
     records = (await db.execute(query)).all()
+    ticket_ids = [row[0].id for row in records]
+    collab_map: dict[UUID, list[tuple[UUID, str]]] = {}
+    if ticket_ids:
+        tech_rows = (
+            await db.execute(
+                select(TicketTechnician.ticket_id, User.id, User.full_name)
+                .join(User, User.id == TicketTechnician.technician_id)
+                .where(TicketTechnician.ticket_id.in_(ticket_ids))
+                .order_by(
+                    TicketTechnician.ticket_id,
+                    TicketTechnician.is_primary.desc(),
+                    TicketTechnician.assigned_at.asc(),
+                )
+            )
+        ).all()
+        for tid, uid, full_name in tech_rows:
+            collab_map.setdefault(tid, []).append((uid, full_name))
     return [
         SimpleNamespace(
             **{
@@ -135,6 +182,7 @@ async def load_rows(db, start, end, company_id, location_id, department_id, pms=
             location=row.location,
             department=row.department,
             technician=row.technician,
+            collaborators=collab_map.get(row[0].id, []),
             requester_employee_record_id=row.requester_employee_record_id,
             requester_type=row.requester_type,
             parent_category_code=row.parent_category_code,
@@ -154,6 +202,16 @@ async def kpis(
     location_id: UUID | None = None,
     department_id: UUID | None = None,
 ):
+    cache_params = {
+        "date_from": date_from,
+        "date_to": date_to,
+        "all_time": all_time,
+        "company_id": company_id,
+        "location_id": location_id,
+        "department_id": department_id,
+    }
+    if cached := await _get_report_cache("kpis", cache_params):
+        return cached
     start, end = await report_window(db, date_from, date_to, all_time)
     done = Ticket.status.in_(["RESL", "CLSD"])
     active = Ticket.status.in_(["OPEN", "PROG"])
@@ -187,14 +245,20 @@ async def kpis(
         if value:
             query = query.where(column == value)
     row = (await db.execute(query)).one()
-    return dict(
-        total_tickets=row.total,
-        active_tickets=row.active,
-        completed=row.completed,
-        overdue_backlog=row.overdue,
-        avg_labor_minutes=round(float(row.labor), 4) if row.labor is not None else None,
-        same_day_resolution_pct=percentage(row.same_day, row.completed),
-        sla_compliance_pct=percentage(row.on_time, row.completed + row.overdue),
+    return await _set_report_cache(
+        "kpis",
+        cache_params,
+        dict(
+            total_tickets=row.total,
+            active_tickets=row.active,
+            completed=row.completed,
+            overdue_backlog=row.overdue,
+            avg_labor_minutes=round(float(row.labor), 4)
+            if row.labor is not None
+            else None,
+            same_day_resolution_pct=percentage(row.same_day, row.completed),
+            sla_compliance_pct=percentage(row.on_time, row.completed + row.overdue),
+        ),
     )
 
 
@@ -210,6 +274,16 @@ async def hourly_demand(
     all_time: bool = False,
 ):
     """Publish hourly repair start demand across 24 ordered bins in Asia/Manila."""
+    cache_params = {
+        "date_from": date_from,
+        "date_to": date_to,
+        "company_id": company_id,
+        "location_id": location_id,
+        "department_id": department_id,
+        "all_time": all_time,
+    }
+    if cached := await _get_report_cache("hourly-demand", cache_params):
+        return cached
     start, end = await report_window(db, date_from, date_to, all_time)
 
     query = select(Ticket.started_at).where(
@@ -234,13 +308,19 @@ async def hourly_demand(
             local_hour = dt_aware.astimezone(tz).hour
             hour_counts[local_hour] += 1
 
-    return {
-        "date_from": start,
-        "date_to": end,
-        "timezone": settings.BUSINESS_TIMEZONE,
-        "source_field": "started_at",
-        "rows": [{"hour": f"{h:02d}:00", "tickets": hour_counts[h]} for h in range(24)],
-    }
+    return await _set_report_cache(
+        "hourly-demand",
+        cache_params,
+        {
+            "date_from": start,
+            "date_to": end,
+            "timezone": settings.BUSINESS_TIMEZONE,
+            "source_field": "started_at",
+            "rows": [
+                {"hour": f"{h:02d}:00", "tickets": hour_counts[h]} for h in range(24)
+            ],
+        },
+    )
 
 
 @router.get(
@@ -261,22 +341,40 @@ async def chronic_requestors_drilldown(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
 ):
+    cache_params = {
+        "date_from": date_from,
+        "date_to": date_to,
+        "all_time": all_time,
+        "company_id": company_id,
+        "location_id": location_id,
+        "department_id": department_id,
+        "min_tickets": min_tickets,
+        "include_legacy": include_legacy,
+        "offset": offset,
+        "limit": limit,
+    }
+    if cached := await _get_report_cache("chronic-drilldown", cache_params):
+        return cached
     start, end = await report_window(db, date_from, date_to, all_time)
     rows = await load_rows(db, start, end, company_id, location_id, department_id)
     persons = build_chronic_requester_drilldown(
         rows, min_tickets=min_tickets, include_legacy=include_legacy
     )
-    return {
-        "date_from": start,
-        "date_to": end,
-        "all_time": all_time,
-        "threshold": min_tickets,
-        "total": len(persons),
-        "offset": offset,
-        "limit": limit,
-        "reconciled_total_tickets": sum(p["total_tickets"] for p in persons),
-        "items": persons[offset : offset + limit],
-    }
+    return await _set_report_cache(
+        "chronic-drilldown",
+        cache_params,
+        {
+            "date_from": start,
+            "date_to": end,
+            "all_time": all_time,
+            "threshold": min_tickets,
+            "total": len(persons),
+            "offset": offset,
+            "limit": limit,
+            "reconciled_total_tickets": sum(p["total_tickets"] for p in persons),
+            "items": persons[offset : offset + limit],
+        },
+    )
 
 
 @router.get(
@@ -396,6 +494,18 @@ async def classification_risk_report(
     risk: Literal["Low", "Medium", "High", "Critical", "unknown"] | None = None,
     category_code: str | None = None,
 ):
+    cache_params = {
+        "date_from": date_from,
+        "date_to": date_to,
+        "all_time": all_time,
+        "company_id": company_id,
+        "location_id": location_id,
+        "department_id": department_id,
+        "risk": risk,
+        "category_code": category_code,
+    }
+    if cached := await _get_report_cache("classification-risk", cache_params):
+        return cached
     start, end = await report_window(db, date_from, date_to, all_time)
     rows = await load_rows(db, start, end, company_id, location_id, department_id)
     cat_names = {c.code: c.name for c in (await db.scalars(select(TaskCategory))).all()}
@@ -405,12 +515,16 @@ async def classification_risk_report(
         risk_filter=risk,
         category_code_filter=category_code,
     )
-    return {
-        "date_from": start,
-        "date_to": end,
-        "all_time": all_time,
-        **data,
-    }
+    return await _set_report_cache(
+        "classification-risk",
+        cache_params,
+        {
+            "date_from": start,
+            "date_to": end,
+            "all_time": all_time,
+            **data,
+        },
+    )
 
 
 @router.get("/{report_name}")
@@ -427,6 +541,18 @@ async def report(
     format: Literal["json", "csv", "xlsx"] = Query("json"),
 ):
     is_pms = report_name == "pms-compliance"
+    cache_params = {
+        "report_name": report_name,
+        "date_from": date_from,
+        "date_to": date_to,
+        "all_time": all_time,
+        "company_id": company_id,
+        "location_id": location_id,
+        "department_id": department_id,
+    }
+    if format == "json":
+        if cached := await _get_report_cache(f"report:{report_name}", cache_params):
+            return cached
     if is_pms and not all_time and date_to is None:
         import calendar
 
@@ -470,64 +596,13 @@ async def report(
             )
         columns = REPORT_COLUMNS[report_name]
         if format == "xlsx":
-            import io
-
-            import openpyxl
-            from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = "Report"
             headers = [c.replace("_", " ").title() for c in columns]
-            ws.append(headers)
-
-            ws.row_dimensions[1].height = 24.0
-            header_fill = PatternFill(
-                start_color="1F4E78", end_color="1F4E78", fill_type="solid"
+            rows_data = [[item.get(key, "") for key in columns] for item in data]
+            xlsx_bytes = await run_in_threadpool(
+                build_styled_xlsx, "Report", headers, rows_data
             )
-            header_font = Font(name="Arial", size=11, bold=True, color="FFFFFF")
-            header_align = Alignment(horizontal="center", vertical="center")
-            for col_idx in range(1, len(columns) + 1):
-                cell = ws.cell(row=1, column=col_idx)
-                cell.fill = header_fill
-                cell.font = header_font
-                cell.alignment = header_align
-
-            thin_border = Border(
-                left=Side(style="thin", color="BFBFBF"),
-                right=Side(style="thin", color="BFBFBF"),
-                top=Side(style="thin", color="BFBFBF"),
-                bottom=Side(style="thin", color="BFBFBF"),
-            )
-            data_font = Font(name="Arial", size=10)
-            data_align = Alignment(vertical="center")
-
-            for item in data:
-                row_vals = []
-                for key in columns:
-                    val = item.get(key, "")
-                    if isinstance(val, str) and val.startswith(("=", "+", "-", "@")):
-                        val = f"'{val}"
-                    row_vals.append(val if val is not None else "")
-                ws.append(row_vals)
-                row_idx = ws.max_row
-                for col_idx in range(1, len(columns) + 1):
-                    c = ws.cell(row=row_idx, column=col_idx)
-                    c.font = data_font
-                    c.border = thin_border
-                    c.alignment = data_align
-
-            for col_idx in range(1, len(columns) + 1):
-                col_letter = openpyxl.utils.get_column_letter(col_idx)
-                ws.column_dimensions[col_letter].width = 20
-
-            ws.views.sheetView[0].showGridLines = True
-            ws.freeze_panes = "A2"
-            buf = io.BytesIO()
-            wb.save(buf)
-            buf.seek(0)
             return Response(
-                content=buf.getvalue(),
+                content=xlsx_bytes,
                 media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 headers={
                     "Content-Disposition": f'attachment; filename="{report_name}.xlsx"'
@@ -542,9 +617,13 @@ async def report(
             },
         )
 
-    return {
-        "all_time": all_time,
-        "date_from": start,
-        "date_to": end,
-        "rows": data,
-    }
+    return await _set_report_cache(
+        f"report:{report_name}",
+        cache_params,
+        {
+            "all_time": all_time,
+            "date_from": start,
+            "date_to": end,
+            "rows": data,
+        },
+    )

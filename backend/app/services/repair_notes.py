@@ -38,17 +38,15 @@ def check_guide_edit_permission(user: User, note: RepairNote):
 
     if not user_has_permission(user, "notes:edit"):
         return False
-    if user.role == "admin":
+    if user.role in ("admin", "supervisor"):
         return True
     return note.author_id == user.id
 
 
 def check_ticket_access(user: User, ticket: Ticket):
-    if user.role == "supervisor":
-        return False
     if ticket.assigned_tech_id and ticket.assigned_tech_id != user.id:
         return False
-    if user.role == "admin" and not ticket.assigned_tech_id:
+    if user.role in ("admin", "supervisor") and not ticket.assigned_tech_id:
         return True
     return ticket.assigned_tech_id == user.id
 
@@ -62,17 +60,38 @@ def check_ticket_prog(ticket: Ticket):
 
 
 async def get_repair_note_out(
-    db, note: RepairNote, current_user: User, steps: list[RepairNoteStep] | None = None
+    db,
+    note: RepairNote,
+    current_user: User,
+    steps: list[RepairNoteStep] | None = None,
+    *,
+    task_names: dict[str, str] | None = None,
+    user_names: dict[uuid.UUID, str] | None = None,
+    ticket_codes: dict[uuid.UUID, str] | None = None,
 ) -> RepairNoteOut:
-    task_cat = await db.get(TaskCategory, note.task_code)
-    task_name = task_cat.name if task_cat else note.task_code
-    author = await db.get(User, note.author_id)
-    updated_by = await db.get(User, note.updated_by_id)
+    if task_names is not None and note.task_code in task_names:
+        task_name = task_names[note.task_code]
+    else:
+        task_cat = await db.get(TaskCategory, note.task_code)
+        task_name = task_cat.name if task_cat else note.task_code
+
+    if user_names is not None:
+        author_name = user_names.get(note.author_id, "Unknown")
+        updated_by_name = user_names.get(note.updated_by_id, "Unknown")
+    else:
+        author = await db.get(User, note.author_id)
+        updated_by = await db.get(User, note.updated_by_id)
+        author_name = author.full_name if author else "Unknown"
+        updated_by_name = updated_by.full_name if updated_by else "Unknown"
+
     source_ticket_code = None
     if note.source_ticket_id:
-        st = await db.get(Ticket, note.source_ticket_id)
-        if st:
-            source_ticket_code = st.ticket_code
+        if ticket_codes is not None:
+            source_ticket_code = ticket_codes.get(note.source_ticket_id)
+        else:
+            st = await db.get(Ticket, note.source_ticket_id)
+            if st:
+                source_ticket_code = st.ticket_code
 
     try:
         symptom_and_fix = decrypt(note.symptom_and_fix_enc)
@@ -108,9 +127,9 @@ async def get_repair_note_out(
         task_name=task_name,
         symptom_and_fix=symptom_and_fix,
         author_id=note.author_id,
-        author_name=author.full_name if author else "Unknown",
+        author_name=author_name,
         updated_by_id=note.updated_by_id,
-        updated_by_name=updated_by.full_name if updated_by else "Unknown",
+        updated_by_name=updated_by_name,
         source_ticket_id=note.source_ticket_id,
         source_ticket_code=source_ticket_code,
         revision=note.revision,
@@ -119,6 +138,63 @@ async def get_repair_note_out(
         steps=step_outs,
         can_edit=check_guide_edit_permission(current_user, note),
     )
+
+
+async def _batch_note_views(
+    db,
+    notes: list[RepairNote],
+    current_user: User,
+    *,
+    task_names: dict[str, str] | None = None,
+    steps_by_note: dict[uuid.UUID, list[RepairNoteStep]] | None = None,
+) -> list[RepairNoteOut]:
+    if not notes:
+        return []
+
+    if task_names is None:
+        codes = {n.task_code for n in notes}
+        cats = (
+            await db.scalars(select(TaskCategory).where(TaskCategory.code.in_(codes)))
+        ).all()
+        task_names = {c.code: c.name for c in cats}
+
+    user_ids = {n.author_id for n in notes} | {n.updated_by_id for n in notes}
+    users = (await db.scalars(select(User).where(User.id.in_(user_ids)))).all()
+    user_names = {u.id: u.full_name for u in users}
+
+    source_ids = {n.source_ticket_id for n in notes if n.source_ticket_id}
+    ticket_codes: dict[uuid.UUID, str] = {}
+    if source_ids:
+        tickets = (
+            await db.scalars(select(Ticket).where(Ticket.id.in_(source_ids)))
+        ).all()
+        ticket_codes = {t.id: t.ticket_code for t in tickets}
+
+    if steps_by_note is None:
+        note_ids = [n.id for n in notes]
+        step_rows = (
+            await db.scalars(
+                select(RepairNoteStep)
+                .where(RepairNoteStep.repair_note_id.in_(note_ids))
+                .order_by(RepairNoteStep.position.asc())
+            )
+        ).all()
+        steps_by_note = {}
+        for s in step_rows:
+            steps_by_note.setdefault(s.repair_note_id, []).append(s)
+
+    return [
+        await get_repair_note_out(
+            db,
+            n,
+            current_user,
+            steps=steps_by_note.get(n.id, []),
+            task_names=task_names,
+            user_names=user_names,
+            ticket_codes=ticket_codes,
+        )
+        for n in notes
+    ]
 
 
 async def list_repair_notes(
@@ -137,26 +213,40 @@ async def list_repair_notes(
 
     if q and q.strip():
         search_term = q.strip().lower()
-        result = await db.execute(query)
-        candidates = result.scalars().all()
+        candidates = list((await db.execute(query)).scalars().all())
+        if not candidates:
+            return RepairNoteListResponse(items=[], total=0, offset=offset, limit=limit)
 
-        matched_notes = []
+        cat_codes = {n.task_code for n in candidates}
+        cats = (
+            await db.scalars(
+                select(TaskCategory).where(TaskCategory.code.in_(cat_codes))
+            )
+        ).all()
+        task_names = {c.code: c.name for c in cats}
+
+        candidate_ids = [n.id for n in candidates]
+        all_steps = (
+            await db.scalars(
+                select(RepairNoteStep)
+                .where(RepairNoteStep.repair_note_id.in_(candidate_ids))
+                .order_by(RepairNoteStep.position.asc())
+            )
+        ).all()
+        steps_by_note: dict[uuid.UUID, list[RepairNoteStep]] = {}
+        for s in all_steps:
+            steps_by_note.setdefault(s.repair_note_id, []).append(s)
+
+        matched_notes: list[RepairNote] = []
         for note in candidates:
-            task_cat = await db.get(TaskCategory, note.task_code)
-            task_name = task_cat.name.lower() if task_cat else ""
+            task_name = task_names.get(note.task_code, "").lower()
             title_lower = note.title.lower()
             try:
                 body_lower = decrypt(note.symptom_and_fix_enc).lower()
             except Exception:
                 body_lower = ""
 
-            steps_stmt = (
-                select(RepairNoteStep)
-                .where(RepairNoteStep.repair_note_id == note.id)
-                .order_by(RepairNoteStep.position.asc())
-            )
-            note_steps = list((await db.execute(steps_stmt)).scalars().all())
-
+            note_steps = steps_by_note.get(note.id, [])
             steps_match = False
             for s in note_steps:
                 try:
@@ -172,13 +262,13 @@ async def list_repair_notes(
                 or search_term in body_lower
                 or steps_match
             ):
-                matched_notes.append((note, note_steps))
+                matched_notes.append(note)
 
         total = len(matched_notes)
-        paged_notes = matched_notes[offset : offset + limit]
-        items = [
-            await get_repair_note_out(db, n, user, steps=s) for n, s in paged_notes
-        ]
+        paged = matched_notes[offset : offset + limit]
+        items = await _batch_note_views(
+            db, paged, user, task_names=task_names, steps_by_note=steps_by_note
+        )
         return RepairNoteListResponse(
             items=items,
             total=total,
@@ -193,9 +283,8 @@ async def list_repair_notes(
     total = (await db.scalar(total_query)) or 0
 
     paged_query = query.offset(offset).limit(limit)
-    res = await db.execute(paged_query)
-    notes = res.scalars().all()
-    items = [await get_repair_note_out(db, n, user) for n in notes]
+    notes = list((await db.execute(paged_query)).scalars().all())
+    items = await _batch_note_views(db, notes, user)
     return RepairNoteListResponse(
         items=items,
         total=total,

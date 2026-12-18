@@ -4,15 +4,13 @@ import type {
   TicketStatus,
   SupportMode,
   TaskCategoryCode,
-  NewTicketInput,
   TicketChatMessage,
 } from '../../types/ticket';
-import { TASK_CATEGORIES } from '../../constants/domain';
 import { ticketsApi, extractApiErrorMessage } from '../../api/client';
 import { mapStaffTicket } from '../../utils/mapStaffTicket';
 import { sortTicketsSprint5 } from './ticketQueueSlice';
-import { canEditTicket } from '../../utils/ticketPermissions';
-export { canEditTicket };
+import { canEditTicket, canMutateTicket } from '../../utils/ticketPermissions';
+export { canEditTicket, canMutateTicket };
 
 export interface TicketOperationsSlice {
   // Staff Quick Intake modal & mutation
@@ -22,6 +20,9 @@ export interface TicketOperationsSlice {
     employeeId?: string;
     requesterId?: string;
     reporterEmployeeId?: string;
+    locationId?: string;
+    departmentId?: string;
+    siteLocation?: string;
     taskCode: TaskCategoryCode;
     description: string;
     mode: SupportMode;
@@ -36,6 +37,7 @@ export interface TicketOperationsSlice {
   ) => Promise<boolean>;
   pauseTicketWorkApi: (ticketId: string, reason?: string) => Promise<boolean>;
   resumeTicketWorkApi: (ticketId: string) => Promise<boolean>;
+  startRepairApi: (ticketId: string) => Promise<boolean>;
   fetchTicketCommentsApi: (ticketId: string) => Promise<void>;
   sendTicketMessageApi: (
     ticketId: string,
@@ -43,22 +45,13 @@ export interface TicketOperationsSlice {
     isInternal?: boolean
   ) => Promise<boolean>;
 
-  claimTicket: (ticketId: string, techName?: string, techId?: string) => void;
   updateTicketMode: (ticketId: string, mode: SupportMode) => void;
   updateTicketTask: (ticketId: string, taskCode: TaskCategoryCode) => void;
   updateTicketDescription: (ticketId: string, description: string) => void;
-  sendTicketMessage: (
-    ticketId: string,
-    senderRole: 'employee' | 'it',
-    senderName: string,
-    message: string,
-    isInternal?: boolean
-  ) => void;
   resolveTicket: (ticketId: string) => Promise<void>;
-  requestValidation: (ticketId: string) => void;
+  requestValidation: (ticketId: string) => Promise<boolean>;
   confirmClosure: (ticketId: string) => Promise<void>;
   reopenTicket: (ticketId: string, reason?: string) => Promise<void>;
-  createTicket: (input: NewTicketInput) => Ticket;
   assignTicket: (
     ticketId: string,
     technicianName: string,
@@ -100,6 +93,9 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
         employee_id: input.employeeId || undefined,
         requester_id: input.requesterId || undefined,
         reporter_employee_id: input.reporterEmployeeId || undefined,
+        ...(input.locationId ? { location_id: input.locationId } : {}),
+        ...(input.departmentId ? { department_id: input.departmentId } : {}),
+        ...(input.siteLocation?.trim() ? { site_location: input.siteLocation.trim() } : {}),
         task_code: input.taskCode,
         description: input.description,
         mode: input.mode,
@@ -146,13 +142,16 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
       const techName = res?.technician_name || sessionUser.name;
       const techId = res?.assigned_tech_id || sessionUser.id;
 
+      const mapped = res ? mapStaffTicket(res, get().serverDictionaries, techName) : null;
       set((state) =>
         updateTicketInState(state, ticketId, (t) => ({
           ...t,
+          ...(mapped || {}),
           status: 'PROG',
           workedBy: techName,
           workedById: techId,
           assigned_tech_id: techId,
+          messages: t.messages,
         }))
       );
 
@@ -196,8 +195,7 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     const target = findTargetTicket(get(), ticketId);
     if (!target) return false;
 
-    const isLead = sessionUser?.role === 'admin' || sessionUser?.role === 'supervisor';
-    if (target.status !== 'OPEN' && (target.assigned_tech_id || target.workedById) && !canEditTicket(sessionUser, target) && !isLead) {
+    if (target.status !== 'OPEN' && (target.assigned_tech_id || target.workedById) && !canMutateTicket(sessionUser, target)) {
       get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner or
       supervisor/admin may update status.`, 'warning');
       return false;
@@ -264,11 +262,26 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
           );
         }
       } else if (status === 'RESL') {
-        get().addToast(
-          'Verification Email Sent',
-          'A secure closure verification email has been delivered to the employee.',
-          'info'
-        );
+        const notifyStatus = res?.notification_status;
+        if (notifyStatus === 'skipped_no_email') {
+          get().addToast(
+            'Resolved (No Email)',
+            'Requester has no registered email; ticket will auto-close in 1 hour unless confirmed by delegate.',
+            'info'
+          );
+        } else if (notifyStatus === 'delivery_failed') {
+          get().addToast(
+            'Resolved (Email Failed)',
+            'Ticket resolved, but verification email failed to send. Retry via Reissue Verification Link if needed.',
+            'warning'
+          );
+        } else {
+          get().addToast(
+            'Verification Email Sent',
+            'A secure closure verification email has been delivered to the employee.',
+            'info'
+          );
+        }
       }
 
       try {
@@ -441,43 +454,11 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     }
   },
 
-  claimTicket: (ticketId, techName, techId) => {
-    const activeTechName = techName ?? get().currentUser?.name ?? 'Nathaniel D. Esguerra';
-    const activeTechId = techId ?? get().currentUser?.id ?? 'tm-2';
-    const target = findTargetTicket(get(), ticketId);
-
-    const claimMsg: TicketChatMessage = {
-      id: 'msg-' + Date.now(),
-      senderRole: 'it',
-      senderName: `${activeTechName} (IT Support)`,
-      message: `Hi! I have claimed your ticket (${target?.ticketCode ?? ''}) and started working on it. Feel free to message me here if you have any questions.`,
-      timestamp: formatTimeAmPm(new Date()),
-      isInternal: false,
-    };
-
-    set((state) =>
-      updateTicketInState(state, ticketId, (t) => ({
-        ...t,
-        status: 'PROG',
-        workedBy: activeTechName,
-        workedById: activeTechId,
-        assigned_tech_id: activeTechId,
-        messages: [...(t.messages ?? []), claimMsg],
-      }))
-    );
-    get().addToast(
-      `Claimed ${target?.ticketCode ?? 'Ticket'}`,
-      `Assigned to ${activeTechName} • Status → In Progress`,
-      'success'
-    );
-  },
-
   updateTicketMode: async (ticketId, mode) => {
     const target = findTargetTicket(get(), ticketId);
     if (!target) return;
     const sessionUser = get().currentUser;
-    const isLead = sessionUser?.role === 'admin' || sessionUser?.role === 'supervisor';
-    if ((target.assigned_tech_id || target.workedById) && !canEditTicket(sessionUser, target) && !isLead) {
+    if ((target.assigned_tech_id || target.workedById) && !canMutateTicket(sessionUser, target)) {
       get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner or supervisor/admin may update support mode.`, 'warning');
       return;
     }
@@ -492,25 +473,25 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
   },
 
   updateTicketTask: (ticketId, taskCode) => {
-    const category = TASK_CATEGORIES.find((c) => c.code === taskCode);
     const target = findTargetTicket(get(), ticketId);
     if (!target) return;
     const sessionUser = get().currentUser;
-    if (target && (target.assigned_tech_id || target.workedById) && !canEditTicket(sessionUser, target)) {
-      get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner may update the diagnosed task.`, 'warning');
+    if ((target.assigned_tech_id || target.workedById) && !canMutateTicket(sessionUser, target)) {
+      get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner or supervisor/admin may update the diagnosed task.`, 'warning');
       return;
     }
-    const taskName = category?.name ?? target.task;
+    const catName =
+      get().serverDictionaries?.tasks?.find((c) => c.code === taskCode)?.name ?? target.task;
     set((state) =>
       updateTicketInState(state, ticketId, (t) => ({
         ...t,
         taskCode,
-        task: taskName,
+        task: catName,
       }))
     );
     get().addToast(
       'Diagnosed Task Updated',
-      `Reclassified to ${taskName} (${taskCode})`,
+      `Reclassified to ${catName} (${taskCode})`,
       'success'
     );
     get().updateTicketStatusApi(ticketId, target.status, target.mode, taskCode);
@@ -519,8 +500,8 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
   updateTicketDescription: async (ticketId, description) => {
     const target = findTargetTicket(get(), ticketId);
     const sessionUser = get().currentUser;
-    if (target && (target.assigned_tech_id || target.workedById) && !canEditTicket(sessionUser, target)) {
-      get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner may update notes.`, 'warning');
+    if (target && (target.assigned_tech_id || target.workedById) && !canMutateTicket(sessionUser, target)) {
+      get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner or supervisor/admin may update notes.`, 'warning');
       return;
     }
     const prevDescription = target?.description;
@@ -554,32 +535,12 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     );
   },
 
-  sendTicketMessage: (ticketId, senderRole, senderName, message, isInternal = false) => {
-    const trimmed = message.trim();
-    if (!trimmed) return;
-    const newMsg: TicketChatMessage = {
-      id: 'msg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
-      senderRole,
-      senderName,
-      message: trimmed,
-      timestamp: formatTimeAmPm(new Date()),
-      isInternal,
-    };
-
-    set((state) =>
-      updateTicketInState(state, ticketId, (t) => ({
-        ...t,
-        messages: [...(t.messages ?? []), newMsg],
-      }))
-    );
-  },
-
   resolveTicket: async (ticketId) => {
     const target = findTargetTicket(get(), ticketId);
     if (!target) return;
     const sessionUser = get().currentUser;
-    if ((target.assigned_tech_id || target.workedById) && !canEditTicket(sessionUser, target)) {
-      get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner may resolve.`, 'warning');
+    if ((target.assigned_tech_id || target.workedById) && !canMutateTicket(sessionUser, target)) {
+      get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner or supervisor/admin may resolve.`, 'warning');
       return;
     }
     const mode = target.mode || 'SITE';
@@ -591,8 +552,8 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     const target = findTargetTicket(get(), ticketId);
     if (!target) return false;
     const sessionUser = get().currentUser;
-    if (!canEditTicket(sessionUser, target)) {
-      get().addToast('Permission Denied', `Only the assigned technician may pause work on ${target.ticketCode}.`, 'warning');
+    if (!canMutateTicket(sessionUser, target)) {
+      get().addToast('Permission Denied', `Only the assigned technician or supervisor/admin may pause work on ${target.ticketCode}.`, 'warning');
       return false;
     }
     if (target.status !== 'PROG' || target.isPaused) {
@@ -622,8 +583,8 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     const target = findTargetTicket(get(), ticketId);
     if (!target) return false;
     const sessionUser = get().currentUser;
-    if (!canEditTicket(sessionUser, target)) {
-      get().addToast('Permission Denied', `Only the assigned technician may resume work on ${target.ticketCode}.`, 'warning');
+    if (!canMutateTicket(sessionUser, target)) {
+      get().addToast('Permission Denied', `Only the assigned technician or supervisor/admin may resume work on ${target.ticketCode}.`, 'warning');
       return false;
     }
     if (target.status !== 'PROG' || !target.isPaused) {
@@ -649,35 +610,95 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
     }
   },
 
-  requestValidation: (ticketId) => {
-    const now = new Date();
+  startRepairApi: async (ticketId) => {
     const target = findTargetTicket(get(), ticketId);
-    const activeTechName =
-      target?.workedBy ?? get().currentUser?.name ?? 'Nathaniel D. Esguerra';
+    if (!target) return false;
+    const sessionUser = get().currentUser;
+    if (!canMutateTicket(sessionUser, target)) {
+      get().addToast('Permission Denied', `Only the assigned technician or supervisor/admin may start repair on ${target.ticketCode}.`, 'warning');
+      return false;
+    }
+    if (target.status !== 'PROG') {
+      return false;
+    }
+    try {
+      const updated = await ticketsApi.startRepair(ticketId);
+      const mapped = mapStaffTicket(updated, get().serverDictionaries, target.workedBy);
+      set((state) =>
+        updateTicketInState(state, ticketId, (t) => ({
+          ...t,
+          ...mapped,
+          messages: t.messages,
+        }))
+      );
+      get().addToast('Repair Timer Started', `Active repair timer started for ${target.ticketCode}.`, 'success');
+      return true;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to start repair timer on server');
+      get().addToast('Start Repair Failed', msg, 'warning');
+      return false;
+    }
+  },
 
-    const valMsg: TicketChatMessage = {
-      id: 'msg-val-req-' + Date.now(),
-      senderRole: 'it',
-      senderName: `${activeTechName} (IT Support)`,
-      message:
-        '🔔 VALIDATION REMINDER: IT Support is requesting your validation. Please test your equipment and confirm closure if working properly.',
-      timestamp: formatTimeAmPm(now),
-      isInternal: false,
-    };
+  requestValidation: async (ticketId) => {
+    const sessionAtStart = get().authSessionId;
+    const target = findTargetTicket(get(), ticketId);
+    const currentUser = get().currentUser;
 
-    set((state) =>
-      updateTicketInState(state, ticketId, (t) => ({
-        ...t,
-        validationRequested: true,
-        validationRequestedAt: now.toISOString(),
-        messages: [...(t.messages ?? []), valMsg],
-      }))
-    );
-    get().addToast(
-      'Validation Request Sent',
-      `Sent closure reminder to ${target?.requestor ?? 'requestor'}.`,
-      'info'
-    );
+    if (!target || target.id.startsWith('t-') || target.id.startsWith('tracked-')) {
+      return false;
+    }
+
+    try {
+      const reissue = await ticketsApi.reissueVerification(ticketId);
+      if (get().authSessionId !== sessionAtStart || !get().currentUser) return false;
+
+      // Persist reminder comment in PostgreSQL only when the current user owns the ticket
+      // (non-owner Admin can still reissue email/token without creating phantom local chat bubbles).
+      if (canEditTicket(currentUser, target)) {
+        await get().sendTicketMessageApi(
+          ticketId,
+          '🔔 VALIDATION REMINDER: IT Support is requesting your validation. Please test your equipment and confirm closure if working properly.',
+          false
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      set((state) =>
+        updateTicketInState(state, ticketId, (t) => ({
+          ...t,
+          validationRequested: true,
+          validationRequestedAt: nowIso,
+          closureUrl: reissue?.closure_url ?? t.closureUrl,
+        }))
+      );
+
+      if (reissue?.notification_status === 'skipped_no_email') {
+        get().addToast(
+          'Validation Refreshed (No Email)',
+          'Requester has no email on file. Use Copy Link to send the validation link via Viber/Chat.',
+          'info'
+        );
+      } else if (reissue?.notification_status === 'delivery_failed') {
+        get().addToast(
+          'Email Delivery Failed',
+          'Email delivery failed. Use Copy Link to send the fresh validation link via Viber/Chat.',
+          'warning'
+        );
+      } else {
+        get().addToast(
+          'Validation Request Sent',
+          `Sent verification email to ${target.requestor}.`,
+          'success'
+        );
+      }
+      return true;
+    } catch (err: unknown) {
+      if (get().authSessionId !== sessionAtStart || !get().currentUser) return false;
+      const msg = extractApiErrorMessage(err, 'Failed to re-send validation request.');
+      get().addToast('Validation Error', msg, 'warning');
+      return false;
+    }
   },
 
   confirmClosure: async (ticketId) => {
@@ -730,57 +751,6 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
       const msg = extractApiErrorMessage(err, 'Failed to reopen ticket');
       get().addToast('Reopen Failed', msg, 'warning');
     }
-  },
-
-  createTicket: (input) => {
-    const now = new Date();
-    const randomNum = Math.floor(261050 + Math.random() * 900);
-    const taskMeta = TASK_CATEGORIES.find((c) => c.code === input.taskCode);
-    const newTicket: Ticket = {
-      id: 't-' + Date.now(),
-      ticketCode: `T-${randomNum}`,
-      company: input.company,
-      companyCode: input.companyCode,
-      mode: input.mode,
-      department: input.department,
-      departmentCode: input.departmentCode,
-      requestor: input.requestor,
-      employeeId: input.employeeId,
-      task: taskMeta ? taskMeta.name : input.taskCode,
-      taskCode: input.taskCode,
-      description: input.description,
-      month: 'October 2026',
-      dateStarted: now.toISOString().split('T')[0],
-      timeStarted: now.toTimeString().split(' ')[0],
-      status: 'OPEN',
-      location: input.location,
-      locationCode: input.locationCode,
-      priority: taskMeta ? taskMeta.defaultPriority : 'Medium',
-      intakeSource: input.intakeSource ?? 'PC Kiosk',
-      createdAt: now.toISOString(),
-      messages: [
-        {
-          id: 'msg-init-' + Date.now(),
-          senderRole: 'employee',
-          senderName: input.requestor,
-          message: input.description,
-          timestamp: formatTimeAmPm(now),
-          isInternal: false,
-        },
-      ],
-    };
-
-    set((state) => ({
-      tickets: sortTicketsSprint5([newTicket, ...state.tickets]),
-    }));
-
-    get().addToast(
-      `Ticket ${newTicket.ticketCode} Submitted!`,
-      `IT Support has been notified (${newTicket.location})`,
-      'success'
-    );
-
-    return newTicket;
   },
 
   assignTicket: async (ticketId, technicianName, technicianId) => {

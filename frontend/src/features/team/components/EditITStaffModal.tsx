@@ -15,9 +15,11 @@ import {
   CheckSquare,
   Check,
   Loader2,
+  Unlock,
 } from 'lucide-react';
 import type { TeamMember, TeamMemberStatus, TeamRole, AvailabilityStatus } from '../../../types/team';
 import type { StaffRole } from '../../../types';
+import { adminApi, extractApiErrorMessage } from '../../../api/client';
 import { useAppStore } from '../../../store/useAppStore';
 import { DEFAULT_ROLE_PERMISSIONS } from '../../../utils/permissions';
 import { AVAILABILITY_OPTIONS, getAvailabilityMeta } from '../../../utils/availability';
@@ -79,15 +81,16 @@ export interface EditITStaffModalProps {
   onSubmit: (
     id: string,
     data: {
-      name: string;
-      email: string;
+      name?: string;
+      email?: string;
       username?: string;
       role?: TeamRole;
+      staffTitle?: string | null;
       systemRole: StaffRole;
       status?: TeamMemberStatus;
       custom_permissions?: string[];
-      department: string;
-      primaryLocation: string;
+      department?: string;
+      primaryLocation?: string;
       locationId?: string | null;
       is_active: boolean;
       password?: string;
@@ -105,13 +108,21 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
+  const [staffTitle, setStaffTitle] = useState('');
+  const [department, setDepartment] = useState('');
+  const [locationId, setLocationId] = useState('');
   const [systemRole, setSystemRole] = useState<StaffRole>('it');
   const [selectedStatus, setSelectedStatus] = useState<'active' | 'on_leave' | 'inactive'>('active');
   const [availabilityStatus, setAvailabilityStatus] = useState<AvailabilityStatus>('available');
   const [availabilityNote, setAvailabilityNote] = useState('');
   const [isUpdatingAvailability, setIsUpdatingAvailability] = useState(false);
+  const [isUnlockingLogin, setIsUnlockingLogin] = useState(false);
   const [customPermissions, setCustomPermissions] = useState<string[]>([]);
+  const currentUser = useAppStore((state) => state.currentUser);
+  const serverDictionaries = useAppStore((state) => state.serverDictionaries);
+  const addToast = useAppStore((state) => state.addToast);
   const updateStaffAvailabilityApi = useAppStore((state) => state.updateStaffAvailabilityApi);
+  const isSupervisorActor = currentUser?.role === 'supervisor';
 
   // Separate Admin Password Authorization Modal State
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -145,6 +156,9 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
       setName(member.name || '');
       setUsername(member.username || member.email?.split('@')[0] || '');
       setEmail(member.email || '');
+      setStaffTitle(member.staffTitle || '');
+      setDepartment(member.department || '');
+      setLocationId(member.locationId || '');
       setSystemRole(member.systemRole || 'it');
       setSelectedStatus(
         member.is_active === false || member.status === 'inactive' || member.status === 'offline'
@@ -182,9 +196,40 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
   if (!isOpen || !member) return null;
   if (typeof document === 'undefined') return null;
 
+  const initialAvailabilityStatus: AvailabilityStatus = member.availabilityStatus || 'available';
+  const initialAvailabilityNote = (member.availabilityNote || '').trim();
+  const hasAvailabilityChange =
+    availabilityStatus !== initialAvailabilityStatus ||
+    availabilityNote.trim() !== initialAvailabilityNote;
+
+  const initialName = (member.name || '').trim();
+  const initialEmail = (member.email || '').trim().toLowerCase();
+  const hasExistingEmail = Boolean(initialEmail);
+  const initialTitle = (member.staffTitle || '').trim();
+  const initialDept = (member.department || '').trim();
+  const initialLocId = member.locationId || '';
+  const initialUsername = (member.username || member.email?.split('@')[0] || '').trim().toLowerCase();
+  const initialPerms = [...(member.custom_permissions || [])].sort().join(',');
+  const currentPerms = [...customPermissions].sort().join(',');
+  const isPeerLead = Boolean(
+    (member.systemRole === 'admin' || member.systemRole === 'supervisor') &&
+      member.id !== currentUser?.id
+  );
+  const hasProfileFieldChange = isPeerLead
+    ? currentPerms !== initialPerms
+    : name.trim() !== initialName ||
+      (!hasExistingEmail && email.trim().toLowerCase() !== initialEmail) ||
+      staffTitle.trim() !== initialTitle ||
+      department.trim() !== initialDept ||
+      locationId !== initialLocId ||
+      (!isCooldownActive && username.trim().toLowerCase() !== initialUsername) ||
+      currentPerms !== initialPerms;
+
   const isRoleChanged = Boolean(member && systemRole !== member.systemRole);
   const isDeactivated = selectedStatus === 'inactive' && member.is_active !== false;
-  const isGovernedAction = isRoleChanged || isDeactivated;
+  const isGovernedAction = !isSupervisorActor && (isRoleChanged || isDeactivated);
+  const isAvailabilityOnlyChange =
+    !isGovernedAction && !hasProfileFieldChange && hasAvailabilityChange;
 
   const roleDefaultKeys = DEFAULT_ROLE_PERMISSIONS[systemRole] || [];
   const defaultPermissions = AVAILABLE_PERMISSIONS.filter((p) => roleDefaultKeys.includes(p.key));
@@ -194,24 +239,42 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
     const cleanName = name.trim();
     const cleanEmail = email.trim().toLowerCase();
     const cleanUsername = username.trim().toLowerCase();
+    const selectedLoc = serverDictionaries?.locations?.find((l) => l.id === locationId);
+    const primaryLocationLabel = selectedLoc
+      ? `${selectedLoc.name} (${selectedLoc.code})`
+      : locationId
+      ? member.primaryLocation || 'Terminal Hub'
+      : 'Main HQ / Regional Fleet';
 
     setIsSubmitting(true);
     try {
       const success = await onSubmit(member.id, {
-        name: cleanName,
-        email: cleanEmail,
-        username: !isCooldownActive && cleanUsername ? cleanUsername : undefined,
+        ...(isPeerLead
+          ? {}
+          : {
+              name: cleanName,
+              email: cleanEmail,
+              username: !isCooldownActive && cleanUsername ? cleanUsername : undefined,
+              staffTitle: staffTitle.trim() || null,
+              department: department.trim(),
+              primaryLocation: primaryLocationLabel,
+              locationId: locationId || null,
+            }),
         systemRole,
         status: selectedStatus,
         custom_permissions: customPermissions,
-        department: member.department || 'Terminal Operations & PMS',
-        primaryLocation: member.primaryLocation || 'Pasay (PSY)',
-        locationId: null,
         is_active: selectedStatus !== 'inactive',
         acting_admin_password: adminPasswordToUse?.trim() || undefined,
       });
 
       if (success) {
+        if (hasAvailabilityChange && member.is_active !== false) {
+          await updateStaffAvailabilityApi(member.id, {
+            availability_status: availabilityStatus,
+            availability_note: availabilityNote.trim() ? availabilityNote.trim() : null,
+            expected_updated_at: member.availabilityUpdatedAt ?? null,
+          });
+        }
         setAuthPassword('');
         setIsAuthModalOpen(false);
         onClose();
@@ -238,30 +301,55 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
     const cleanEmail = email.trim().toLowerCase();
     const cleanUsername = username.trim().toLowerCase();
 
-    if (!cleanName) {
-      setFormError('Full name is required.');
-      return;
-    }
-
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setFormError('A valid email address is required.');
-      return;
-    }
-
-    if (!isCooldownActive && cleanUsername) {
-      if (cleanUsername.length < 3) {
-        setFormError('Username must be at least 3 characters.');
+    if (!isPeerLead) {
+      if (!cleanName) {
+        setFormError('Full name is required.');
         return;
       }
-      if (!/^[a-z0-9_.-]+$/.test(cleanUsername)) {
-        setFormError('Username can only contain lowercase letters, numbers, underscores, dots, and hyphens.');
+
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        setFormError('A valid email address is required.');
         return;
+      }
+
+      if (staffTitle.trim().length === 1) {
+        setFormError('Job title must be at least 2 characters when provided.');
+        return;
+      }
+
+      if (!isCooldownActive && cleanUsername) {
+        if (cleanUsername.length < 3) {
+          setFormError('Username must be at least 3 characters.');
+          return;
+        }
+        if (!/^[a-z0-9_.-]+$/.test(cleanUsername)) {
+          setFormError('Username can only contain lowercase letters, numbers, underscores, dots, and hyphens.');
+          return;
+        }
       }
     }
 
     // Governed action (B-03): Submit proposal directly for Supervisor review
     if (isGovernedAction) {
       await executeSave();
+      return;
+    }
+
+    // Availability-only changes route to PATCH /users/{id}/availability (allowed for Supervisors via team:manage)
+    if (isAvailabilityOnlyChange) {
+      setIsUpdatingAvailability(true);
+      try {
+        const ok = await updateStaffAvailabilityApi(member.id, {
+          availability_status: availabilityStatus,
+          availability_note: availabilityNote.trim() ? availabilityNote.trim() : null,
+          expected_updated_at: member.availabilityUpdatedAt ?? null,
+        });
+        if (ok) {
+          onClose();
+        }
+      } finally {
+        setIsUpdatingAvailability(false);
+      }
       return;
     }
 
@@ -331,13 +419,29 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
               </div>
             )}
 
+            {isPeerLead && (
+              <div
+                data-testid="peer-lead-privacy-notice"
+                className="p-3 bg-zinc-50 border border-[#ECEEF2] rounded-xl flex items-start gap-2 text-[11px] text-zinc-700"
+              >
+                <Lock className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Privacy Protected:</strong> Personal information and username for fellow Admin/Supervisor accounts can only be updated by the account owner in My Profile. Governance controls remain editable.
+                </span>
+              </div>
+            )}
+
             {/* Username Governance (S5-13: Immediate Save + 168h Cooldown) */}
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-semibold text-ink">
                   System Username <span className="text-rose-500">*</span>
                 </label>
-                {isCooldownActive ? (
+                {isPeerLead ? (
+                  <span className="text-[10px] text-zinc-500 font-medium">
+                    Owner-controlled privacy
+                  </span>
+                ) : isCooldownActive ? (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
                     <Clock className="w-3 h-3" />
                     Cooldown active until {nextEligibleDate}
@@ -356,7 +460,7 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  disabled={isSubmitting || isCooldownActive}
+                  disabled={isSubmitting || isCooldownActive || isPeerLead}
                   placeholder="e.g. jdoe_it"
                   className="w-full pl-7 pr-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-mono font-bold text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60 disabled:cursor-not-allowed"
                 />
@@ -380,7 +484,7 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. John Doe"
                   required
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isPeerLead}
                   className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
                 />
               </div>
@@ -395,9 +499,67 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="specialist@fivestar.com.ph"
                   required
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || hasExistingEmail || isPeerLead}
+                  className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                />
+                {hasExistingEmail && (
+                  <p className="text-[10px] text-zinc-400 mt-1">
+                    Owner-controlled: staff change &amp; verify their own email in My Profile.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Job Title, Department & Primary Location Hub */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-ink mb-1">
+                  Job Title
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={staffTitle}
+                  onChange={(e) => setStaffTitle(e.target.value)}
+                  placeholder="e.g. IT Supervisor"
+                  disabled={isSubmitting || isPeerLead}
                   className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-ink mb-1">
+                  Department
+                </label>
+                <input
+                  type="text"
+                  maxLength={100}
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                  placeholder="e.g. IT Operations"
+                  disabled={isSubmitting || isPeerLead}
+                  className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-ink mb-1">
+                  Primary Location Hub
+                </label>
+                <select
+                  aria-label="Primary Location Hub"
+                  value={locationId}
+                  onChange={(e) => setLocationId(e.target.value)}
+                  disabled={isSubmitting || isPeerLead}
+                  className="w-full px-2.5 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
+                >
+                  <option value="">Main HQ / Regional Fleet</option>
+                  {(serverDictionaries?.locations || []).map((loc) => (
+                    <option key={loc.id} value={loc.id}>
+                      {loc.name} ({loc.code})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -434,11 +596,19 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                   );
                 })}
               </div>
-              {isRoleChanged && (
+              {isRoleChanged && !isSupervisorActor && (
                 <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2 text-[11px] text-amber-800 animate-fade-in">
                   <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
                   <span>
                     <strong>Governed Action (B-03):</strong> Direct RBAC tier changes require an account proposal submitted to the <strong>Pending Approvals Queue</strong> for Supervisor confirmation.
+                  </span>
+                </div>
+              )}
+              {isRoleChanged && isSupervisorActor && (
+                <div className="mt-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2 text-[11px] text-emerald-800 animate-fade-in">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Direct Supervisor Update:</strong> Role changes apply immediately upon confirmation without a separate approval proposal.
                   </span>
                 </div>
               )}
@@ -460,7 +630,14 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                     <button
                       key={st.id}
                       type="button"
-                      onClick={() => setSelectedStatus(st.id as any)}
+                      onClick={() => {
+                        setSelectedStatus(st.id as any);
+                        if (st.id === 'on_leave') {
+                          setAvailabilityStatus('on_leave');
+                        } else if (st.id === 'active' && availabilityStatus === 'on_leave') {
+                          setAvailabilityStatus('available');
+                        }
+                      }}
                       disabled={isSubmitting}
                       className={`py-2 px-2 rounded-xl text-xs font-semibold flex flex-col items-center gap-0.5 transition-all press-fx ${
                         isSelected
@@ -577,6 +754,52 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                   Last updated by <strong className="text-zinc-600">{member.availabilityUpdatedByName}</strong>
                 </p>
               )}
+            </div>
+
+            {/* Login Lockout Recovery */}
+            <div className="p-3.5 rounded-2xl bg-zinc-50 border border-[#ECEEF2] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                  <Unlock className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                  <span>Login Lockout Recovery</span>
+                </div>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Clear 15-minute failed-attempt lockouts for @{member.username || member.name} immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isUnlockingLogin || isSubmitting}
+                onClick={async () => {
+                  setIsUnlockingLogin(true);
+                  try {
+                    const res = await adminApi.unlockUserLogin(member.id);
+                    addToast(
+                      'Login Lockouts Cleared',
+                      res.cleared > 0
+                        ? `Cleared ${res.cleared} login lockout record(s) for @${res.username}.`
+                        : `No active login lockouts found for @${res.username}.`,
+                      'success'
+                    );
+                  } catch (err) {
+                    addToast(
+                      'Unlock Failed',
+                      extractApiErrorMessage(err, 'Could not clear login lockouts'),
+                      'warning'
+                    );
+                  } finally {
+                    setIsUnlockingLogin(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white hover:bg-orange-50 border border-[#ECEEF2] hover:border-orange-300 text-xs font-bold text-ink transition-colors press-fx shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {isUnlockingLogin ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Unlock className="w-3.5 h-3.5 text-orange-600" />
+                )}
+                <span>Unlock Login</span>
+              </button>
             </div>
 
             {/* Feature Access & Permissions: Separated into Default Access vs Other Features */}
@@ -706,12 +929,12 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
           </div>
 
           {/* Modal Actions (Pinned) */}
-          <div className="p-4 px-6 border-t border-[#ECEEF2] bg-[#F8F9FA]/80 flex items-center justify-end gap-2.5 shrink-0">
+          <div className="p-4 px-6 border-t border-[#ECEEF2] bg-[#F8F9FA]/80 dark:bg-canvas/90 flex items-center justify-end gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-semibold transition-colors press-fx"
+              className="px-4 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-semibold transition-colors press-fx"
             >
               Cancel
             </button>
@@ -753,7 +976,7 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
                 </div>
                 <div>
                   <h4 id="auth-modal-title" className="text-sm font-bold text-ink">
-                    Admin Authorization
+                    {isSupervisorActor ? 'Supervisor Authorization' : 'Admin Authorization'}
                   </h4>
                   <p className="text-[11px] text-zinc-500">Confirm changes to staff account</p>
                 </div>
@@ -770,7 +993,7 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
             </div>
 
             <p className="text-xs text-zinc-600 leading-relaxed">
-              Please enter your current Administrator password to confirm and apply modifications for <strong>{name}</strong>.
+              Please enter your current {isSupervisorActor ? 'Supervisor' : 'Administrator'} password to confirm and apply modifications for <strong>{name}</strong>.
             </p>
 
             {authModalError && (
@@ -782,14 +1005,19 @@ export const EditITStaffModal: React.FC<EditITStaffModalProps> = ({
 
             <div className="space-y-1.5">
               <label className="block text-[11px] font-semibold text-zinc-700">
-                Admin Password <span className="text-rose-500">*</span>
+                {isSupervisorActor ? 'Supervisor Password' : 'Admin Password'}{' '}
+                <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <input
                   type={showAuthPassword ? 'text' : 'password'}
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="Enter your current admin password"
+                  placeholder={
+                    isSupervisorActor
+                      ? 'Enter your current supervisor password'
+                      : 'Enter your current admin password'
+                  }
                   autoFocus
                   disabled={isAuthSubmitting}
                   className="w-full pl-3 pr-9 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"

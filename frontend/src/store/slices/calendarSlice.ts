@@ -1,6 +1,8 @@
 import type { AppSliceCreator } from '../types';
 import { calendarApi, extractApiErrorMessage } from '../../api/client';
 import type {
+  BranchScheduleCreateInput,
+  BranchScheduleStatus,
   CalendarResponse,
   RescheduleRequestItem,
   RescheduleStatus,
@@ -28,6 +30,26 @@ export interface CalendarSlice {
   decideRescheduleRequestApi: (
     requestId: string,
     payload: { decision: 'approve' | 'reject'; note?: string | null },
+    refreshRange?: { dateFrom: string; dateTo: string; includeUndated?: boolean }
+  ) => Promise<boolean>;
+  createBranchScheduleApi: (
+    payload: BranchScheduleCreateInput,
+    refreshRange?: { dateFrom: string; dateTo: string; includeUndated?: boolean }
+  ) => Promise<boolean>;
+  updateBranchScheduleApi: (
+    scheduleId: string,
+    payload: {
+      technician_id?: string;
+      location_id?: string;
+      scheduled_date?: string;
+      visit_type?: string;
+      notes?: string | null;
+      status?: BranchScheduleStatus;
+    },
+    refreshRange?: { dateFrom: string; dateTo: string; includeUndated?: boolean }
+  ) => Promise<boolean>;
+  deleteBranchScheduleApi: (
+    scheduleId: string,
     refreshRange?: { dateFrom: string; dateTo: string; includeUndated?: boolean }
   ) => Promise<boolean>;
 }
@@ -139,6 +161,78 @@ export const createCalendarSlice: AppSliceCreator<CalendarSlice> = (set, get) =>
       }
       const msg = extractApiErrorMessage(err, 'Failed to process reschedule decision');
       get().addToast('Decision Failed', msg, 'warning');
+      return false;
+    }
+  },
+
+  createBranchScheduleApi: async (payload, refreshRange) => {
+    try {
+      const created = await calendarApi.createBranchSchedule(payload);
+      get().addToast(
+        'Visit & Ticket Scheduled',
+        created.ticket_code
+          ? `${created.technician_name} scheduled at ${created.location_name || 'branch'} (${created.ticket_code}).`
+          : `${created.technician_name} scheduled at ${created.location_name || 'branch'} on ${created.scheduled_date}.`,
+        'success'
+      );
+      if (refreshRange) {
+        await Promise.all([
+          get().fetchCalendarApi(
+            refreshRange.dateFrom,
+            refreshRange.dateTo,
+            refreshRange.includeUndated
+          ),
+          get().fetchQueueApi?.(),
+        ]);
+      } else {
+        await get().fetchQueueApi?.();
+      }
+      return true;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to schedule technician visit');
+      get().addToast('Schedule Failed', msg, 'warning');
+      return false;
+    }
+  },
+
+  updateBranchScheduleApi: async (scheduleId, payload, refreshRange) => {
+    try {
+      const updated = await calendarApi.updateBranchSchedule(scheduleId, payload);
+      get().addToast(
+        'Schedule Updated',
+        `${updated.technician_name} • ${updated.scheduled_date} (${updated.status}).`,
+        'success'
+      );
+      if (refreshRange) {
+        await get().fetchCalendarApi(
+          refreshRange.dateFrom,
+          refreshRange.dateTo,
+          refreshRange.includeUndated
+        );
+      }
+      return true;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to update schedule');
+      get().addToast('Update Failed', msg, 'warning');
+      return false;
+    }
+  },
+
+  deleteBranchScheduleApi: async (scheduleId, refreshRange) => {
+    try {
+      await calendarApi.deleteBranchSchedule(scheduleId);
+      get().addToast('Schedule Removed', 'Branch visit removed from calendar.', 'info');
+      if (refreshRange) {
+        await get().fetchCalendarApi(
+          refreshRange.dateFrom,
+          refreshRange.dateTo,
+          refreshRange.includeUndated
+        );
+      }
+      return true;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to remove schedule');
+      get().addToast('Delete Failed', msg, 'warning');
       return false;
     }
   },

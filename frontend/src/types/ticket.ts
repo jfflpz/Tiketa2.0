@@ -111,12 +111,14 @@ export interface Ticket {
   status: TicketStatus; // 13. Status (OPEN, PROG, RESL, CLSD)
   location: string; // 14. Location (Terminal Name)
   locationCode: string; // AVN, BTM, CAL, PSY, CMA, etc.
+  siteLocation?: string | null; // Optional booth / window / specific room
   companyId?: string;
   locationId?: string;
   departmentId?: string;
   workedBy?: string; // 15. Worked by (Technician name)
   workedById?: string; // Assigned tech UUID
   assigned_tech_id?: string; // Backend direct assignee UUID
+  collaborator_ids?: string[];
 
   // Additional metadata, Closure Verification, Two-Way Chat & Editable Checklist
   priority: 'Low' | 'Medium' | 'High' | 'Critical';
@@ -138,6 +140,11 @@ export interface Ticket {
   validationRequestedAt?: string;
   isPaused?: boolean;
   pausedAt?: string;
+  claimedAt?: string;
+  closedAt?: string;
+  repairStartedAt?: string;
+  activeLaborSeconds?: number;
+  currentIntervalStartedAt?: string;
   activeMinutes?: number;
   elapsedMinutes?: number;
   scheduledDate?: string | null;

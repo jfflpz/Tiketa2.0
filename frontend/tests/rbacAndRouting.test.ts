@@ -46,9 +46,9 @@ describe('Route Utils & Canonical Paths', () => {
 });
 
 describe('Role-Based Access Control (RBAC) Matrix', () => {
-  it('intern has access ONLY to overview, workbench, calendar, assets, notes, joblogs', () => {
+  it('intern has access ONLY to overview, workbench, calendar, assets, notes, joblogs, directory', () => {
     const allowed = ROLE_ALLOWED_VIEWS.intern;
-    expect(allowed).toEqual(['overview', 'workbench', 'calendar', 'assets', 'notes', 'joblogs']);
+    expect(allowed).toEqual(['overview', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'directory']);
     expect(allowed).not.toContain('tickets');
     expect(allowed).not.toContain('terminals');
     expect(allowed).not.toContain('analytics');
@@ -56,23 +56,34 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     expect(allowed).not.toContain('team');
   });
 
-  it('it role has access to operational fleet views', () => {
+  it('it role has access to operational fleet views plus directory', () => {
     const allowed = ROLE_ALLOWED_VIEWS.it;
-    expect(allowed).toEqual(['overview', 'tickets', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'terminals']);
+    expect(allowed).toEqual(['overview', 'tickets', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'terminals', 'directory']);
     expect(allowed).toContain('tickets');
     expect(allowed).toContain('terminals');
+    expect(allowed).toContain('directory');
     expect(allowed).not.toContain('analytics');
     expect(allowed).not.toContain('reports');
     expect(allowed).not.toContain('team');
   });
 
-  it('supervisor role has access to analytics, governance, calendar, and read-only tickets views without workbench', () => {
+  it('supervisor role has full admin parity across all 12 views', () => {
     const allowed = ROLE_ALLOWED_VIEWS.supervisor;
-    expect(allowed).toEqual(['tickets', 'calendar', 'assets', 'analytics', 'reports', 'team', 'joblogs', 'terminals']);
-    expect(allowed).not.toContain('overview');
-    expect(allowed).toContain('tickets');
-    expect(allowed).not.toContain('workbench');
-    expect(allowed).toContain('terminals');
+    expect(allowed).toHaveLength(12);
+    expect(allowed).toEqual([
+      'overview',
+      'tickets',
+      'workbench',
+      'calendar',
+      'assets',
+      'notes',
+      'joblogs',
+      'terminals',
+      'analytics',
+      'reports',
+      'team',
+      'categories',
+    ]);
   });
 
   it('admin role has full access to all 12 views without omission', () => {
@@ -102,7 +113,7 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     };
     expect(getEffectivePermissions(partTimer)).toEqual(['workbench:access', 'notes:view']);
     expect(hasPermission(partTimer, 'tickets:claim')).toBe(false);
-    expect(getAllowedViewsForUser(partTimer)).toEqual(['calendar', 'assets', 'overview', 'workbench', 'joblogs', 'notes']);
+    expect(getAllowedViewsForUser(partTimer)).toEqual(['calendar', 'assets', 'overview', 'workbench', 'joblogs', 'directory', 'notes']);
 
     const promotedIntern = {
       role: 'intern' as const,
@@ -111,5 +122,15 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     };
     expect(hasPermission(promotedIntern, 'tickets:claim')).toBe(true);
     expect(getAllowedViewsForUser(promotedIntern)).toContain('tickets');
+  });
+
+  it('unlocks analytics/reports views for IT users granted custom_permissions', () => {
+    const itWithAnalytics = {
+      role: 'it' as const,
+      effectivePermissions: ['workbench:access', 'tickets:view', 'analytics:view'],
+      custom_permissions: ['analytics:view'],
+    };
+    expect(getAllowedViewsForUser(itWithAnalytics)).toContain('analytics');
+    expect(getAllowedViewsForUser(itWithAnalytics)).toContain('reports');
   });
 });

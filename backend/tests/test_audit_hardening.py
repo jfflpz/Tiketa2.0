@@ -1,12 +1,13 @@
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
-from app.models import Employee, User
+from app.models import Employee, Ticket, User
 
 
 @pytest.mark.asyncio
@@ -135,14 +136,14 @@ async def test_audit_3_4_5_7_service_record_status_reclass_reopen_and_delegated_
         json={
             "status": "RESL",
             "mode": "SITE",
-            "task_code": "NET-CFG",
-            "subcategory_code": "NET-CFG-OUT",
+            "task_code": "PC-TS",
+            "subcategory_code": "PC-TS-PERF",
         },
         headers=accounts["admin"],
     )
     assert status_reclass.status_code == 200, status_reclass.text
-    assert status_reclass.json()["resolved_risk"] == "Critical"
-    assert status_reclass.json()["parent_category_code"] == "NET-CFG"
+    assert status_reclass.json()["resolved_risk"] == "Medium"
+    assert status_reclass.json()["parent_category_code"] == "PC-TS"
 
     act = (
         await client.get(
@@ -150,7 +151,7 @@ async def test_audit_3_4_5_7_service_record_status_reclass_reopen_and_delegated_
         )
     ).json()
     status_ev = next(i for i in act["items"] if i["event_type"] == "status_changed")
-    assert status_ev["changes"]["resolved_risk"] == {"from": "High", "to": "Critical"}
+    assert status_ev["changes"]["resolved_risk"] == {"from": "High", "to": "Medium"}
 
     # Nonemployee without email: rejected without delegate, allowed with confirming delegate, and cleared on reopen
     async with AsyncSessionLocal() as db:
@@ -184,12 +185,14 @@ async def test_audit_3_4_5_7_service_record_status_reclass_reopen_and_delegated_
     ).json()["id"]
     await client.patch(f"/api/v1/tickets/{t_nonemp}/claim", headers=accounts["tech"])
 
-    resl_blocked = await client.patch(
+    resl_ok = await client.patch(
         f"/api/v1/tickets/{t_nonemp}/status",
         json={"status": "RESL", "mode": "REM"},
         headers=accounts["tech"],
     )
-    assert resl_blocked.status_code == 409
+    assert resl_ok.status_code == 200
+    assert resl_ok.json()["status"] == "RESL"
+    assert resl_ok.json()["notification_status"] == "skipped_no_email"
 
     await client.post(
         f"/api/v1/tickets/{t_nonemp}/delegations",
@@ -200,13 +203,6 @@ async def test_audit_3_4_5_7_service_record_status_reclass_reopen_and_delegated_
         },
         headers=accounts["tech"],
     )
-    resl_ok = await client.patch(
-        f"/api/v1/tickets/{t_nonemp}/status",
-        json={"status": "RESL", "mode": "REM"},
-        headers=accounts["tech"],
-    )
-    assert resl_ok.status_code == 200
-    assert resl_ok.json()["status"] == "RESL"
 
     match_res = await client.post(
         "/api/v1/employees/match",
@@ -267,3 +263,83 @@ async def test_audit_6_concurrent_username_requests_resolve_distinct_names(
     )
     assert r1.status_code == 201 and r2.status_code == 201
     assert r1.json()["username"] != r2.json()["username"]
+
+
+@pytest.mark.asyncio
+async def test_ep3_r1_status_reopen_scope_closed_at_and_prod_loopback_spray(
+    client, accounts, monkeypatch
+):
+    # 1. Production loopback (Tailscale Funnel) must not lock out unrelated employees via ip:spray
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    for idx in range(10):
+        miss = await client.post(
+            "/api/v1/employees/match",
+            json={"employee_id": f"88{idx}", "email": "wrong@example.com"},
+            headers={"X-Kiosk-Session-ID": f"prod-loopback-{idx}"},
+        )
+        assert miss.status_code == 404
+
+    ok = await client.post(
+        "/api/v1/employees/match",
+        json={"employee_id": "1042", "email": "maria.santos@example.com"},
+        headers={"X-Kiosk-Session-ID": "prod-loopback-ok"},
+    )
+    assert ok.status_code == 200
+    monkeypatch.setattr(settings, "ENVIRONMENT", "test")
+
+    # 2. Non-owner IT and Supervisor cannot reopen via PATCH /status
+    created = (
+        await client.post(
+            "/api/v1/tickets/quick-intake",
+            json={
+                "employee_id": "1042",
+                "task_code": "PRN-TS",
+                "description": "Closed ticket reopen boundary check",
+            },
+            headers=accounts["tech"],
+        )
+    ).json()
+    tid = created["id"]
+    await client.patch(f"/api/v1/tickets/{tid}/claim", headers=accounts["tech"])
+    await client.patch(
+        f"/api/v1/tickets/{tid}/status",
+        json={"status": "RESL", "mode": "REM"},
+        headers=accounts["tech"],
+    )
+
+    for forbidden_role in ("intern", "tech2"):
+        res = await client.patch(
+            f"/api/v1/tickets/{tid}/status",
+            json={"status": "PROG"},
+            headers=accounts[forbidden_role],
+        )
+        assert res.status_code == 403
+
+    # 3. Commenting on a ticket closed >72h ago must not shift closed_at or bypass reopen limit
+    old_closed = datetime.now(UTC) - timedelta(hours=80)
+    async with AsyncSessionLocal() as db:
+        ticket = await db.get(Ticket, uuid.UUID(tid))
+        ticket.status = "CLSD"
+        ticket.closed_at = old_closed
+        ticket.user_confirmed_at = old_closed
+        ticket.updated_at = old_closed
+        await db.commit()
+
+    comment_res = await client.post(
+        f"/api/v1/tickets/{tid}/comments",
+        json={"body": "Post-closure note", "is_internal": True},
+        headers=accounts["tech"],
+    )
+    assert comment_res.status_code == 201
+
+    detail = (
+        await client.get(f"/api/v1/tickets/{tid}", headers=accounts["tech"])
+    ).json()
+    assert detail["closed_at"].startswith(old_closed.strftime("%Y-%m-%d"))
+
+    reopen_late = await client.patch(
+        f"/api/v1/tickets/{tid}/status",
+        json={"status": "PROG"},
+        headers=accounts["admin"],
+    )
+    assert reopen_late.status_code == 409

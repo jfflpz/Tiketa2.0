@@ -6,6 +6,7 @@ import {
   getMonthDateRange,
 } from '../../features/reports/utils/periodUtils';
 import { REPORT_SLUGS } from '../../features/reports/types/reportSchemas';
+import { getManilaDateKey } from '../../utils/timeFormat';
 
 export interface ReportsSlice {
   kpis: ReportKPIs | null;
@@ -225,7 +226,7 @@ export const createReportsSlice: AppSliceCreator<ReportsSlice> = (set, get) => {
         const url = window.URL.createObjectURL(new Blob([blob]));
         const link = document.createElement('a');
         link.href = url;
-        link.setAttribute('download', `${reportName}-${new Date().toISOString().split('T')[0]}.xlsx`);
+        link.setAttribute('download', `${reportName}-${getManilaDateKey(new Date().toISOString())}.xlsx`);
         document.body.appendChild(link);
         link.click();
         link.remove();

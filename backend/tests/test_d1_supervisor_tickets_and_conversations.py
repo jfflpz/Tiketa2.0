@@ -78,11 +78,32 @@ async def test_d1_supervisor_reads_active_tickets_and_conversations(client, acco
         )
     ).status_code == 403
 
-    # 5. Supervisor still cannot post operational comments -> 403
+    # 5. Supervisor has same comment parity as Admin: 403 on another tech's claimed ticket,
+    #    201 on unassigned/self-claimed tickets
     assert (
         await client.post(
             f"/api/v1/tickets/{ticket_id}/comments",
-            json={"body": "Supervisor attempt", "is_internal": True},
+            json={
+                "body": "Supervisor attempt on tech-owned ticket",
+                "is_internal": True,
+            },
             headers=accounts["supervisor"],
         )
     ).status_code == 403
+    unassigned = await client.post(
+        "/api/v1/tickets/quick-intake",
+        json={
+            "employee_id": "1042",
+            "task_code": "PRN-TS",
+            "description": "Supervisor unassigned ticket comment test",
+        },
+        headers=accounts["supervisor"],
+    )
+    assert unassigned.status_code == 201
+    assert (
+        await client.post(
+            f"/api/v1/tickets/{unassigned.json()['id']}/comments",
+            json={"body": "Supervisor operational note", "is_internal": True},
+            headers=accounts["supervisor"],
+        )
+    ).status_code == 201

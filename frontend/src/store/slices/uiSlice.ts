@@ -13,6 +13,7 @@ export type ActiveView =
   | 'notes' // Screen 4: Saved Repair Notes Library
   | 'joblogs' // Screen 5: 15-Column Master Job Log Spreadsheet & AI Importer
   | 'terminals' // Screen 6: 15 Bus Terminal Hubs Monitor
+  | 'directory' // Staff Screen: Verified Employee Directory & Profile Proposals
   | 'team' // Admin Screen: IT Team Roster & Governance
   | 'categories' // Admin Screen: Hierarchical Category Catalog & Default Risks
   | 'analytics' // Admin Screen: Executive Analytics Overview
@@ -56,6 +57,8 @@ export interface UISlice {
   toggleMobileSidebar: () => void;
   activeOfficeLocationCode: string;
   setActiveOfficeLocationCode: (code: string) => void;
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
   toasts: ToastItem[];
   addToast: (title: string, description?: any, type?: 'success' | 'info' | 'warning') => void;
   removeToast: (id: string) => void;
@@ -86,6 +89,20 @@ export const createUISlice: StateCreator<any, [], [], UISlice> = (set, get) => (
 
   activeOfficeLocationCode: 'CMA',
   setActiveOfficeLocationCode: (code) => set({ activeOfficeLocationCode: code }),
+
+  theme:
+    typeof window !== 'undefined' && localStorage.getItem('tiketa_theme') === 'dark'
+      ? 'dark'
+      : 'light',
+  toggleTheme: () =>
+    set((state: any) => {
+      const next = state.theme === 'dark' ? 'light' : 'dark';
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('tiketa_theme', next);
+        document.documentElement.classList.toggle('dark', next === 'dark');
+      }
+      return { theme: next };
+    }),
 
   toasts: [],
   addToast: (title, description, type = 'success') => {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Building2, Plus, Trash2, Pencil, Search, RotateCcw } from 'lucide-react';
+import { Building2, Plus, Trash2, Pencil, RotateCcw, Search, X } from 'lucide-react';
 import type { EmployeeProfile } from '../../../types';
 
 export interface VerifiedEmployeeTableProps {
@@ -17,11 +17,16 @@ export interface VerifiedEmployeeTableProps {
   onLocationFilterChange?: (val: string) => void;
   statusFilter?: 'ALL' | 'ACTIVE' | 'INACTIVE';
   onStatusFilterChange?: (val: 'ALL' | 'ACTIVE' | 'INACTIVE') => void;
+  missingEmailOnly?: boolean;
+  onMissingEmailOnlyChange?: (val: boolean) => void;
+  missingEmailCount?: number;
   companiesList?: string[];
   departmentsList?: string[];
   locationsList?: string[];
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
+  canEdit?: boolean;
+  addButtonLabel?: string;
 }
 
 export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
@@ -39,11 +44,16 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
   onLocationFilterChange,
   statusFilter = 'ALL',
   onStatusFilterChange,
+  missingEmailOnly = false,
+  onMissingEmailOnlyChange,
+  missingEmailCount = 0,
   companiesList = [],
   departmentsList = [],
   locationsList = [],
   hasActiveFilters = false,
   onResetFilters,
+  canEdit = true,
+  addButtonLabel = 'Add Employee',
 }) => {
   return (
     <div className="bg-white border border-[#ECEEF2] rounded-3xl p-5 shadow-card space-y-4">
@@ -54,12 +64,35 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             Verified Company Employee Directory ({employees.length})
           </h2>
           <p className="text-xs text-zinc-500">
-            Authorized staff profiles recognized by the employee kiosk intake for automated company &amp; terminal binding.
+            Authorized staff profiles for automated kiosk binding
           </p>
         </div>
 
         {/* Filters in Card Header */}
         <div className="flex flex-wrap items-center gap-2">
+          {onSearchChange && (
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                aria-label="Search employees by name or ID"
+                value={employeeSearch}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search name or ID..."
+                className="pl-8 pr-7 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink placeholder:text-zinc-400 focus:outline-none focus:border-orange-400 w-44 sm:w-52"
+              />
+              {employeeSearch && (
+                <button
+                  type="button"
+                  aria-label="Clear employee search"
+                  onClick={() => onSearchChange('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-ink"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
           {onCompanyFilterChange && (
             <select
               value={companyFilter}
@@ -102,31 +135,36 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             </select>
           )}
 
-          {onStatusFilterChange && (
-            <select
-              value={statusFilter}
-              onChange={(e) => onStatusFilterChange(e.target.value as any)}
-              className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none focus:border-orange-400"
-              aria-label="Filter by Status"
+              {onStatusFilterChange && (
+                <select
+                  value={statusFilter}
+                  onChange={(e) => onStatusFilterChange(e.target.value as any)}
+                  className="px-2.5 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-semibold text-ink focus:outline-none
+                  focus:border-orange-400"
+                  aria-label="Filter by Status"
+                >
+                  <option value="ALL">All Status</option>
+                  <option value="ACTIVE">Active Only</option>
+                  <option value="INACTIVE">Inactive Only</option>
+                </select>
+              )}
+
+          {onMissingEmailOnlyChange && (
+            <button
+              type="button"
+              onClick={() => onMissingEmailOnlyChange(!missingEmailOnly)}
+              className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border transition-colors press-fx ${
+                missingEmailOnly
+                  ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                  : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+              }`}
+              aria-pressed={missingEmailOnly}
             >
-              <option value="ALL">All Status</option>
-              <option value="ACTIVE">Active Only</option>
-              <option value="INACTIVE">Inactive Only</option>
-            </select>
+              Missing Email Only ({missingEmailCount})
+            </button>
           )}
 
-          {onSearchChange && (
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={employeeSearch}
-                onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search name, ID..."
-                className="pl-8 pr-3 py-1.5 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-400 w-36 sm:w-44"
-              />
-            </div>
-          )}
+       
 
           {hasActiveFilters && onResetFilters && (
             <button
@@ -146,7 +184,7 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
             className="py-1.5 px-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors press-fx"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Add Employee</span>
+            <span>{addButtonLabel}</span>
           </button>
         </div>
       </div>
@@ -162,13 +200,13 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
               <th className="py-2.5 px-3">Assigned Location</th>
               <th className="py-2.5 px-3">Department</th>
               <th className="py-2.5 px-3">Status</th>
-              <th className="py-2.5 px-3 text-right">Actions</th>
+              {canEdit && <th className="py-2.5 px-3 text-right">Actions</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-[#ECEEF2]">
             {employees.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-zinc-400 space-y-1">
+                <td colSpan={canEdit ? 8 : 7} className="py-8 text-center text-zinc-400 space-y-1">
                   <p className="text-xs font-semibold">No employee profiles match the selected filters.</p>
                   {hasActiveFilters && onResetFilters && (
                     <button
@@ -188,11 +226,11 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
                 return (
                   <tr
                     key={emp.id || emp.employee_id}
-                    onClick={() => onEditEmployee(emp)}
-                    className={`hover:bg-orange-50/60 cursor-pointer transition-colors ${
+                    onClick={canEdit ? () => onEditEmployee(emp) : undefined}
+                    className={`transition-colors ${canEdit ? 'hover:bg-orange-50/60 cursor-pointer' : 'hover:bg-zinc-50/50'} ${
                       isDeactivated ? 'opacity-60 bg-zinc-50/40' : ''
                     }`}
-                    title="Click row to view details and edit employee"
+                    title={canEdit ? 'Click row to view details and edit employee' : undefined}
                   >
                     <td className="py-3 px-3">
                       <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-zinc-900 text-white">
@@ -200,7 +238,16 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
                       </span>
                     </td>
                     <td className="py-3 px-3 font-bold text-ink">{emp.full_name}</td>
-                    <td className="py-3 px-3 font-mono text-zinc-500">{emp.email}</td>
+                    <td className="py-3 px-3">
+                      {emp.email ? (
+                        <span className="font-mono text-zinc-500">{emp.email}</span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border
+                        border-amber-200">
+                          Missing email
+                        </span>
+                      )}
+                    </td>
                     <td className="py-3 px-3 text-zinc-700">{emp.company_name}</td>
                     <td className="py-3 px-3">
                       <span className="inline-flex items-center gap-1 text-zinc-600 font-medium">
@@ -221,34 +268,36 @@ export const VerifiedEmployeeTable: React.FC<VerifiedEmployeeTableProps> = ({
                         {isDeactivated ? 'Inactive' : 'Active'}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onEditEmployee(emp);
-                          }}
-                          className="p-1 rounded-lg text-zinc-400 hover:text-orange-600 hover:bg-orange-50 transition-colors"
-                          title="Edit Employee"
-                          aria-label="Edit Employee"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteEmployee(emp.employee_id, emp.full_name);
-                          }}
-                          className="p-1 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                          title="Delete Employee"
-                          aria-label="Delete Employee"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
+                    {canEdit && (
+                      <td className="py-3 px-3 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditEmployee(emp);
+                            }}
+                            className="p-1 rounded-lg text-zinc-400 hover:text-orange-600 hover:bg-orange-50 transition-colors"
+                            title="Edit Employee"
+                            aria-label="Edit Employee"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteEmployee(emp.employee_id, emp.full_name);
+                            }}
+                            className="p-1 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            title="Delete Employee"
+                            aria-label="Delete Employee"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })

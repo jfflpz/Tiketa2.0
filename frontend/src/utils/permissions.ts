@@ -14,7 +14,17 @@ export type StaffTitle = (typeof STAFF_TITLES)[number];
 export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, string[]> = {
   intern: ['workbench:access', 'notes:view'],
   it: ['workbench:access', 'notes:view', 'notes:edit', 'tickets:view', 'tickets:claim', 'terminals:view'],
-  supervisor: ['notes:view', 'tickets:view', 'terminals:view', 'analytics:view', 'reports:export', 'team:manage'],
+  supervisor: [
+    'workbench:access',
+    'notes:view',
+    'notes:edit',
+    'tickets:view',
+    'tickets:claim',
+    'terminals:view',
+    'analytics:view',
+    'reports:export',
+    'team:manage',
+  ],
   admin: [
     'workbench:access',
     'notes:view',
@@ -29,9 +39,22 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, string[]> = {
 };
 
 export const ROLE_ALLOWED_VIEWS: Record<StaffRole, ActiveView[]> = {
-  intern: ['overview', 'workbench', 'calendar', 'assets', 'notes', 'joblogs'],
-  it: ['overview', 'tickets', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'terminals'],
-  supervisor: ['tickets', 'calendar', 'assets', 'analytics', 'reports', 'team', 'joblogs', 'terminals'],
+  intern: ['overview', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'directory'],
+  it: ['overview', 'tickets', 'workbench', 'calendar', 'assets', 'notes', 'joblogs', 'terminals', 'directory'],
+  supervisor: [
+    'overview',
+    'tickets',
+    'workbench',
+    'calendar',
+    'assets',
+    'notes',
+    'joblogs',
+    'terminals',
+    'analytics',
+    'reports',
+    'team',
+    'categories',
+  ],
   admin: [
     'overview',
     'tickets',
@@ -49,7 +72,7 @@ export const ROLE_ALLOWED_VIEWS: Record<StaffRole, ActiveView[]> = {
 };
 
 const PERMISSION_TO_VIEWS: Record<string, ActiveView[]> = {
-  'workbench:access': ['overview', 'workbench', 'joblogs'],
+  'workbench:access': ['overview', 'workbench', 'joblogs', 'directory'],
   'notes:view': ['notes'],
   'notes:edit': ['notes'],
   'tickets:view': ['tickets'],
@@ -105,10 +128,7 @@ export function getAllowedViewsForUser(
       for (const v of views) viewSet.add(v);
     }
   }
-  if (user.role === 'supervisor') {
-    viewSet.add('joblogs');
-  }
-  if (user.role === 'admin') {
+  if (user.role === 'admin' || user.role === 'supervisor') {
     viewSet.add('categories');
   }
   return Array.from(viewSet);

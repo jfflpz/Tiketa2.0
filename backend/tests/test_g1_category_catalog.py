@@ -20,30 +20,36 @@ async def test_g1_category_catalog_hierarchy_inheritance_deactivation_and_audit(
     assert net_children["NET-CFG-WIFI"]["default_risk"] is None
     assert net_children["NET-CFG-WIFI"]["effective_risk"] == "High"
     assert net_children["NET-CFG-WIFI"]["risk_source"] == "inherited"
-    assert net_children["NET-CFG-OUT"]["default_risk"] == "Critical"
-    assert net_children["NET-CFG-OUT"]["effective_risk"] == "Critical"
+    assert net_children["NET-CFG-OUT"]["default_risk"] == "High"
+    assert net_children["NET-CFG-OUT"]["effective_risk"] == "High"
     assert net_children["NET-CFG-OUT"]["risk_source"] == "explicit"
 
     tree = await client.get("/api/v1/categories/tree", headers=accounts["tech"])
     assert tree.status_code == 200
-    assert len(tree.json()) == 14
+    assert len(tree.json()) == 15
 
     dicts = (await client.get("/api/v1/dictionaries", headers=accounts["tech"])).json()
-    assert len(dicts["tasks"]) == 24
+    assert len(dicts["tasks"]) == 25
 
-    # 2. Only Admin can create, update, deactivate, or read category audit
+    # 2. Only Admin and Supervisor can create, update, deactivate, or read category audit
     new_cat = {
         "code": "SEC-OPS",
         "name": "Security Operations",
         "default_risk": None,
     }
     assert (await client.post("/api/v1/categories", json=new_cat)).status_code == 401
-    for role in ("intern", "tech", "supervisor"):
+    for role in ("intern", "tech"):
         assert (
             await client.post(
                 "/api/v1/categories", json=new_cat, headers=accounts[role]
             )
         ).status_code == 403
+    sup_cat = await client.post(
+        "/api/v1/categories",
+        json={"code": "SUP-OPS", "name": "Supervisor Operations", "default_risk": None},
+        headers=accounts["supervisor"],
+    )
+    assert sup_cat.status_code == 201
 
     # Parent created with missing risk stays None (never silently Low)
     created_parent = await client.post(

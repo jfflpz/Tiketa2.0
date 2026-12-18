@@ -46,6 +46,7 @@ class User(Base, TimestampMixin):
     full_name: Mapped[str] = mapped_column(String(150), nullable=False)
     role: Mapped[StaffRole] = mapped_column(String(20), nullable=False)
     staff_title: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    department: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     location_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("locations.id"), nullable=True
