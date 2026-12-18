@@ -284,7 +284,7 @@ async def test_audit_remediation_parity_security_and_cascades(
     assert profile_json["department"] == "Regional Fleet Systems"
     assert profile_json["location_id"] == loc_id
 
-    # 3. Supervisor parity on ticket assignment (including supervisor), status claim/reopen/override, delegations, and guide edits
+    # 3. Supervisors cannot be assigned as workers (422), while retaining parity on assigning workers, status claim/reopen/override, delegations, and guide edits
     t_res = await client.post(
         "/api/v1/tickets/quick-intake",
         json={
@@ -301,6 +301,14 @@ async def test_audit_remediation_parity_security_and_cascades(
         await client.patch(
             f"/api/v1/tickets/{t_id}/assign",
             json={"technician_id": sup_id},
+            headers=supervisor_headers,
+        )
+    ).status_code == 422
+
+    assert (
+        await client.patch(
+            f"/api/v1/tickets/{t_id}/assign",
+            json={"technician_id": intern_id},
             headers=supervisor_headers,
         )
     ).status_code == 200

@@ -13,6 +13,10 @@ import {
   BackendUser,
   UserCreateInput,
   EmployeeCreateInput,
+  EmployeeProfileRequestCreateInput,
+  AutoCreateUnlinkedOut,
+  MergeRequestersInput,
+  MergeRequestersOut,
   DictionariesResponse,
   AdminEmployeeItem,
   EmployeeLookupResult,
@@ -70,7 +74,9 @@ export interface TeamSlice {
     payload: PromoteRequesterInput
   ) => Promise<PromoteRequesterOut | null>;
   createEmployeeApi: (payload: EmployeeCreateInput) => Promise<boolean>;
-  createEmployeeProposalApi: (payload: EmployeeCreateInput) => Promise<EmployeeProfileRequest | null>;
+  createEmployeeProposalApi: (payload: EmployeeProfileRequestCreateInput) => Promise<EmployeeProfileRequest | null>;
+  autoCreateUnlinkedApi: () => Promise<AutoCreateUnlinkedOut | null>;
+  mergeRequestersApi: (payload: MergeRequestersInput) => Promise<MergeRequestersOut | null>;
   updateEmployeeApi: (
     id: string,
     payload: Partial<AdminEmployeeItem>
@@ -556,20 +562,21 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
     }
   },
 
-  createEmployeeProposalApi: async (payload: EmployeeCreateInput) => {
+  createEmployeeProposalApi: async (payload: EmployeeProfileRequestCreateInput) => {
     try {
       const created = await employeeRequestsApi.create(payload);
+      const idLabel = created.is_id_pending ? 'Pending HR ID (NE)' : `ID #${created.employee_id}`;
       if (created.status === 'approved') {
-        await get().fetchEmployees();
+        await Promise.all([get().fetchEmployees(), get().fetchNonEmployees()]);
         get().addToast(
-          'Employee Profile Created',
-          `${created.full_name} (${created.employee_id}) added to company directory.`,
+          created.is_id_pending ? 'Provisional Profile Created' : 'Employee Profile Created',
+          `${created.full_name} (${idLabel}) added to directory.`,
           'success'
         );
       } else {
         get().addToast(
           'Submitted for Validation',
-          `Employee profile for ${created.full_name} (${created.employee_id}) is pending Admin or Supervisor approval.`,
+          `Employee profile for ${created.full_name} (${idLabel}) is pending Admin or Supervisor approval.`,
           'success'
         );
       }
@@ -577,6 +584,48 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
     } catch (err: unknown) {
       const msg = extractApiErrorMessage(err, 'Failed to submit employee profile proposal');
       get().addToast('Submission Failed', msg, 'warning');
+      return null;
+    }
+  },
+
+  autoCreateUnlinkedApi: async () => {
+    try {
+      const res = await directoryApi.autoCreateUnlinked();
+      await Promise.all([
+        get().fetchNonEmployees(),
+        get().fetchEmployees(),
+        get().fetchQueueApi(),
+      ]);
+      get().addToast(
+        'Legacy Requestor Scan Complete',
+        `Created ${res.created_requesters} provisional NE account(s), linked ${res.linked_tickets} ticket(s). ${res.duplicate_candidates_found} duplicate pair(s) flagged for review.`,
+        'success'
+      );
+      return res;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to scan unlinked job logs');
+      get().addToast('Scan Failed', msg, 'warning');
+      return null;
+    }
+  },
+
+  mergeRequestersApi: async (payload: MergeRequestersInput) => {
+    try {
+      const res = await directoryApi.mergeRequesters(payload);
+      await Promise.all([
+        get().fetchNonEmployees(),
+        get().fetchEmployees(),
+        get().fetchQueueApi(),
+      ]);
+      get().addToast(
+        'Profiles Merged',
+        `Merged into ${res.target.full_name}. Transferred ${res.merged_tickets} ticket(s).`,
+        'success'
+      );
+      return res;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to merge duplicate profiles');
+      get().addToast('Merge Failed', msg, 'warning');
       return null;
     }
   },

@@ -13,7 +13,7 @@ async def test_d3_calendar_visibility_own_moves_and_approval_races(client, accou
     next_day = today + timedelta(days=1)
     later_day = today + timedelta(days=2)
 
-    # 1. Tech creates & claims a ticket -> scheduled_date defaults to Manila today
+    # 1. Tech creates & claims a ticket -> scheduled_date stays None (Needs Visit Date) until tech schedules it
     created = await client.post(
         "/api/v1/tickets/quick-intake",
         json={
@@ -25,7 +25,21 @@ async def test_d3_calendar_visibility_own_moves_and_approval_races(client, accou
     )
     assert created.status_code == 201
     ticket_id = created.json()["id"]
-    await client.patch(f"/api/v1/tickets/{ticket_id}/claim", headers=accounts["tech"])
+    claimed = await client.patch(
+        f"/api/v1/tickets/{ticket_id}/claim", headers=accounts["tech"]
+    )
+    assert claimed.status_code == 200
+    assert claimed.json()["scheduled_date"] is None
+
+    # Assigned tech explicitly sets initial planned visit date -> applied immediately without Supervisor approval
+    init_sched = await client.post(
+        f"/api/v1/calendar/assignments/{ticket_id}/reschedule",
+        json={"proposed_date": str(today), "reason": "Scheduled site trip"},
+        headers=accounts["tech"],
+    )
+    assert init_sched.status_code == 200, init_sched.text
+    assert init_sched.json()["mode"] == "applied"
+    assert init_sched.json()["scheduled_date"] == str(today)
 
     # 2. All roles (including intern) can view calendar without leaking description
     cal = await client.get(
@@ -41,14 +55,35 @@ async def test_d3_calendar_visibility_own_moves_and_approval_races(client, accou
         await client.get(f"/api/v1/tickets/{ticket_id}", headers=accounts["intern"])
     ).status_code == 403
 
-    # 3. Another user (even Admin) cannot reschedule tech's assignment -> 403
+    # 3. Another non-lead user (tech2) cannot reschedule tech's assignment -> 403
     assert (
         await client.post(
             f"/api/v1/calendar/assignments/{ticket_id}/reschedule",
             json={"proposed_date": str(next_day)},
-            headers=accounts["admin"],
+            headers=accounts["tech2"],
         )
     ).status_code == 403
+
+    # Supervisor/Admin CAN directly move an active scheduled ticket with optional reason -> mode="applied"
+    move_day = today + timedelta(days=5)
+    sup_move = await client.post(
+        f"/api/v1/calendar/assignments/{ticket_id}/reschedule",
+        json={"proposed_date": str(move_day), "reason": "Urgent branch coverage shift"},
+        headers=accounts["supervisor"],
+    )
+    assert sup_move.status_code == 200, sup_move.text
+    assert sup_move.json()["mode"] == "applied"
+    assert sup_move.json()["scheduled_date"] == str(move_day)
+
+    # Restore to today as Admin so subsequent owner-approval flow checks today -> next_day
+    adm_move = await client.post(
+        f"/api/v1/calendar/assignments/{ticket_id}/reschedule",
+        json={"proposed_date": str(today)},
+        headers=accounts["admin"],
+    )
+    assert adm_move.status_code == 200, adm_move.text
+    assert adm_move.json()["mode"] == "applied"
+    assert adm_move.json()["scheduled_date"] == str(today)
 
     # 4. Tech proposes reschedule -> pending, original date preserved
     prop = await client.post(

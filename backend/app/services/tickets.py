@@ -529,11 +529,7 @@ async def create_past_job_log(
     if actor.role in ("intern", "it") and tech_id != actor.id:
         raise HTTPException(403, "Technicians may only record past jobs for themselves")
     tech = await db.get(User, tech_id)
-    if (
-        not tech
-        or not tech.is_active
-        or tech.role not in ("intern", "it", "supervisor", "admin")
-    ):
+    if not tech or not tech.is_active or tech.role not in ("intern", "it", "admin"):
         raise HTTPException(422, "Assigned technician not found or inactive")
 
     started_utc = started_local.astimezone(UTC)
@@ -656,8 +652,6 @@ async def claim(db, row, user):
     row.status = "PROG"
     row.assigned_tech_id = user.id
     row.started_at = now()
-    if row.scheduled_date is None:
-        row.scheduled_date = local(row.started_at).date()
     db.add(
         TicketTechnician(
             ticket_id=row.id,

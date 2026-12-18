@@ -6,6 +6,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { TASK_CATEGORIES } from '../../constants/domain';
 import type { TaskCategoryCode } from '../../types/ticket';
 import { formatPersonNameLastFirst } from '../../utils/nameFormat';
+import { DuplicateNameWarning } from '../common/DuplicateNameWarning';
 import { useQuickIntake } from './useQuickIntake';
 
 const fieldClass = 'w-full px-3 py-2 bg-canvas border border-line rounded-xl text-sm text-ink';
@@ -158,6 +159,11 @@ export const QuickIntakeModal = () => {
                         onChange={(e) => form.setNewNonEmpName(e.target.value)}
                         onBlur={() => form.setNewNonEmpName((prev) => formatPersonNameLastFirst(prev))}
                         className={fieldClass}
+                      />
+                      <DuplicateNameWarning
+                        fullName={form.newNonEmpName}
+                        locationId={form.newNonEmpLocationId}
+                        departmentId={form.newNonEmpDeptId}
                       />
                       <div className="grid grid-cols-2 gap-2">
                         <input

@@ -93,8 +93,8 @@ export const createCalendarSlice: AppSliceCreator<CalendarSlice> = (set, get) =>
       const res = await calendarApi.rescheduleAssignment(ticketId, payload);
       if (res.mode === 'applied') {
         get().addToast(
-          'Schedule Updated',
-          `Assignment moved to ${res.scheduled_date}.`,
+          'Visit Date Scheduled',
+          `Visit date set to ${res.scheduled_date}.`,
           'success'
         );
       } else {

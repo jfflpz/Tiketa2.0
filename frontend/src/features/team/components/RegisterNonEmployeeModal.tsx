@@ -4,6 +4,8 @@ import { X, UserPlus, AlertCircle, Building2, Briefcase, Loader2 } from 'lucide-
 import { useAppStore } from '../../../store/useAppStore';
 import { directoryApi, type NonEmployeeRequesterCreateInput } from '../../../api/client';
 import { normalizeApiError } from '../../../utils/errorUtils';
+import { formatPersonNameLastFirst } from '../../../utils/nameFormat';
+import { DuplicateNameWarning } from '../../../components/common/DuplicateNameWarning';
 
 interface RegisterNonEmployeeModalProps {
   isOpen: boolean;
@@ -63,7 +65,7 @@ export const RegisterNonEmployeeModal: React.FC<RegisterNonEmployeeModalProps> =
     e.preventDefault();
     setFormError(null);
 
-    const cleanName = fullName.trim();
+    const cleanName = formatPersonNameLastFirst(fullName);
     const cleanEmail = email.trim().toLowerCase();
 
     if (!cleanName) {
@@ -142,9 +144,12 @@ export const RegisterNonEmployeeModal: React.FC<RegisterNonEmployeeModalProps> =
               placeholder="e.g. Bautista, Elena R."
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
+              onBlur={() => setFullName((prev) => formatPersonNameLastFirst(prev))}
               className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
             />
           </div>
+
+          <DuplicateNameWarning fullName={fullName} locationId={locationId} departmentId={deptId} />
 
           <div>
             <label className="font-semibold text-zinc-700 block mb-1">

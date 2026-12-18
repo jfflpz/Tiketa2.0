@@ -350,6 +350,7 @@ class ServiceRecordUpdate(BaseModel):
 
 class AssignInput(Input):
     technician_id: UUID
+    scheduled_date: date | None = None
 
 
 class StatusInput(Input):
@@ -894,6 +895,7 @@ class NonEmployeeRequesterCreate(Input):
     full_name: str = Field(min_length=2, max_length=150)
     email: EmailStr | None = Field(default=None, max_length=150)
     external_ref: str | None = Field(default=None, max_length=80)
+    is_id_pending: bool = False
     company_id: UUID
     location_id: UUID
     department_id: UUID
@@ -911,6 +913,7 @@ class RequesterOut(BaseModel):
     location_id: UUID
     department_id: UUID
     is_active: bool
+    is_id_pending: bool = False
 
 
 class PromoteRequesterInput(Input):
@@ -1379,12 +1382,30 @@ class ClassificationRiskReportResponse(BaseModel):
 
 
 class EmployeeProfileRequestCreate(Input):
-    employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
+    employee_id: str | None = Field(default=None, max_length=50)
+    is_id_pending: bool = False
     full_name: str = Field(min_length=2, max_length=150)
     email: EmailStr | None = Field(default=None, max_length=150)
     company_id: UUID
     location_id: UUID
     department_id: UUID
+
+    @model_validator(mode="after")
+    def validate_id_or_pending(self) -> "EmployeeProfileRequestCreate":
+        clean_id = (self.employee_id or "").strip() or None
+        if self.is_id_pending:
+            if clean_id is not None:
+                raise ValueError(
+                    "Leave Employee ID empty when Employee ID is not declared yet"
+                )
+            self.employee_id = None
+            return self
+        if not clean_id or not clean_id.isdigit() or not (1 <= len(clean_id) <= 50):
+            raise ValueError(
+                "Employee ID must consist only of 1–50 numbers, or mark ID as pending"
+            )
+        self.employee_id = clean_id
+        return self
 
 
 class EmployeeProfileRequestRejectInput(Input):
@@ -1393,7 +1414,8 @@ class EmployeeProfileRequestRejectInput(Input):
 
 class EmployeeProfileRequestOut(BaseModel):
     id: UUID
-    employee_id: str
+    employee_id: str | None = None
+    is_id_pending: bool = False
     full_name: str
     email: str | None = None
     company_id: UUID
@@ -1410,7 +1432,68 @@ class EmployeeProfileRequestOut(BaseModel):
     reviewer_name: str | None = None
     reviewed_at: datetime | None = None
     approved_employee_id: UUID | None = None
+    approved_requester_id: UUID | None = None
     created_at: datetime
+
+
+class DuplicateMatchItem(BaseModel):
+    kind: Literal["employee", "nonemployee"]
+    record_id: UUID
+    requester_id: UUID | None = None
+    identifier: str | None = None
+    full_name: str
+    company_name: str = ""
+    location_name: str = ""
+    department_name: str = ""
+    match_reason: str
+    score: int
+    is_id_pending: bool = False
+
+
+class AutoCreateUnlinkedOut(BaseModel):
+    created_requesters: int
+    linked_to_existing: int
+    linked_tickets: int
+    skipped_placeholders: int
+    skipped_ambiguous: int
+    duplicate_candidates_found: int
+
+
+class DuplicateCandidateParty(BaseModel):
+    requester_id: UUID
+    requester_type: Literal["employee", "nonemployee"]
+    identifier: str | None = None
+    full_name: str
+    email: str | None = None
+    company_id: UUID
+    location_id: UUID
+    department_id: UUID
+    company_name: str = ""
+    location_name: str = ""
+    department_name: str = ""
+    is_id_pending: bool = False
+    ticket_count: int = 0
+
+
+class DuplicatePairOut(BaseModel):
+    source: DuplicateCandidateParty
+    target: DuplicateCandidateParty
+    reason: str
+    score: int
+    can_swap: bool
+
+
+class MergeRequestersInput(Input):
+    source_requester_id: UUID
+    target_requester_id: UUID
+
+
+class MergeRequestersOut(BaseModel):
+    target: RequesterOut
+    merged_tickets: int
+    merged_assets: int
+    merged_delegations: int
+    merged_past_jobs: int
 
 
 class PastJobRequestRejectInput(Input):

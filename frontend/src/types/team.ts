@@ -108,7 +108,8 @@ export interface TopContributor {
 
   export interface EmployeeProfileRequest {
     id: string;
-    employee_id: string;
+    employee_id?: string | null;
+    is_id_pending?: boolean;
     full_name: string;
     email?: string | null;
     company_id: string;
@@ -125,5 +126,6 @@ export interface TopContributor {
     reviewer_name?: string | null;
     reviewed_at?: string | null;
     approved_employee_id?: string | null;
+    approved_requester_id?: string | null;
     created_at: string;
   }

@@ -105,7 +105,7 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
     setSiteLocation('');
     setTaskCode('');
     setMode('');
-    setAssignedTechId(currentUser?.id || '');
+    setAssignedTechId(currentUser?.role === 'supervisor' ? '' : currentUser?.id || '');
     setDateStarted('');
     setTimeStarted('');
     setDateFinished('');
@@ -206,6 +206,10 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
     }
     if ((dateStarted && dateStarted > todayManila) || (dateFinished && dateFinished > todayManila)) {
       setError('Past job start and finish dates cannot be in the future.');
+      return;
+    }
+    if (isSupervisorOrAdmin && !assignedTechId) {
+      setError('Please select an IT, Intern, or Admin worker for this past job.');
       return;
     }
 
@@ -536,15 +540,27 @@ export const PastJobLogModal: React.FC<PastJobLogModalProps> = ({
                 Worked By (Technician)
                 <select
                   aria-label="Past Job Worked By"
+                  required={currentUser?.role === 'supervisor'}
                   value={assignedTechId}
                   onChange={(e) => setAssignedTechId(e.target.value)}
                   className={fieldClass + ' mt-1'}
                 >
-                  {currentUser?.id && (
-                    <option value={currentUser.id}>{currentUser.name} (Self)</option>
+                  {currentUser?.role === 'supervisor' ? (
+                    <option value="">Select worker (IT, Intern, or Admin)...</option>
+                  ) : (
+                    currentUser?.id && (
+                      <option value={currentUser.id}>{currentUser.name} (Self)</option>
+                    )
                   )}
                   {itTeamMembers
-                    .filter((m) => m.id !== currentUser?.id && m.is_active !== false)
+                    .filter((m) => {
+                      const effRole = m.systemRole || m.role;
+                      return (
+                        m.id !== currentUser?.id &&
+                        m.is_active !== false &&
+                        (effRole === 'it' || effRole === 'intern' || effRole === 'admin')
+                      );
+                    })
                     .map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name} ({(m.systemRole || m.role || 'IT').toUpperCase()})

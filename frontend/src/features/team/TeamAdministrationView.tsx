@@ -1,7 +1,7 @@
 // @spec UI-TEAM-01: IT Support Specialist Roster, Employee Directory & Account Governance
 import React, { useCallback, useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, Loader2, ShieldCheck, UserCheck, ArrowUpRight, Copy, Check } from 'lucide-react';
+import { UserPlus, Plus, Briefcase, Fingerprint, Clock, Search, Loader2, ShieldCheck, UserCheck, ArrowUpRight, Copy, Check, GitMerge, Sparkles } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { TeamMember } from '../../types/team';
 import type { EmployeeProfile } from '../../types';
@@ -17,8 +17,9 @@ import { AddEmployeeModal } from './components/AddEmployeeModal';
 import { EditEmployeeModal } from './components/EditEmployeeModal';
 import { PromoteRequesterModal } from './components/PromoteRequesterModal';
 import { RegisterNonEmployeeModal } from './components/RegisterNonEmployeeModal';
+import { MergeDuplicatesModal } from './components/MergeDuplicatesModal';
 import { PendingApprovalsQueue } from './components/PendingApprovalsQueue';
-import { accountRequestsApi, directoryApi, type IncompleteSummaryOut, type RequesterItem } from '../../api/client';
+import { accountRequestsApi, directoryApi, type EmployeeCreateInput, type IncompleteSummaryOut, type RequesterItem } from '../../api/client';
 import { hasPermission } from '../../utils/permissions';
 import { normalizeApiError } from '../../utils/errorUtils';
 
@@ -34,6 +35,8 @@ export const TeamAdministrationView: React.FC = () => {
   const fetchNonEmployees = useAppStore((state) => state.fetchNonEmployees);
   const promoteRequesterApi = useAppStore((state) => state.promoteRequesterApi);
   const createEmployeeApi = useAppStore((state) => state.createEmployeeApi);
+  const createEmployeeProposalApi = useAppStore((state) => state.createEmployeeProposalApi);
+  const autoCreateUnlinkedApi = useAppStore((state) => state.autoCreateUnlinkedApi);
   const updateEmployeeApi = useAppStore((state) => state.updateEmployeeApi);
   const deactivateEmployeeApi = useAppStore((state) => state.deactivateEmployeeApi);
 
@@ -69,6 +72,9 @@ export const TeamAdministrationView: React.FC = () => {
   const [selectedEmployeeForEdit, setSelectedEmployeeForEdit] = useState<EmployeeProfile | null>(null);
   const [isPromoteModalOpen, setPromoteModalOpen] = useState(false);
   const [selectedRequesterForPromote, setSelectedRequesterForPromote] = useState<RequesterItem | null>(null);
+  const [isMergeDuplicatesOpen, setMergeDuplicatesOpen] = useState(false);
+  const [isAutoCreatingUnlinked, setAutoCreatingUnlinked] = useState(false);
+  const [duplicateCount, setDuplicateCount] = useState(0);
   const [incompleteSummary, setIncompleteSummary] = useState<IncompleteSummaryOut | null>(null);
   const [isCredentialsDrawerOpen, setCredentialsDrawerOpen] = useState(false);
   const [createdCredential, setCreatedCredential] = useState<{
@@ -80,7 +86,22 @@ export const TeamAdministrationView: React.FC = () => {
 
   const canManageCredentials =
     currentUser?.role === 'it' || currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
+  const isSupervisorOrAdmin =
+    currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
   const canManageTeam = hasPermission(currentUser, 'team:manage');
+
+  const loadDuplicateCount = useCallback(async () => {
+    if (!isSupervisorOrAdmin || !directoryApi.listDuplicateCandidates) {
+      setDuplicateCount(0);
+      return;
+    }
+    try {
+      const pairs = await directoryApi.listDuplicateCandidates(100);
+      setDuplicateCount(Array.isArray(pairs) ? pairs.length : 0);
+    } catch {
+      // Ignore transient errors
+    }
+  }, [isSupervisorOrAdmin]);
 
   const loadIncompleteSummary = useCallback(async () => {
     if (!canManageCredentials || !directoryApi.getIncompleteSummary) {
@@ -105,7 +126,8 @@ export const TeamAdministrationView: React.FC = () => {
     fetchNonEmployees();
     fetchQueueApi();
     loadIncompleteSummary();
-  }, [fetchDictionaries, fetchITMembers, fetchEmployees, fetchNonEmployees, fetchQueueApi, loadIncompleteSummary]);
+    void loadDuplicateCount();
+  }, [fetchDictionaries, fetchITMembers, fetchEmployees, fetchNonEmployees, fetchQueueApi, loadIncompleteSummary, loadDuplicateCount]);
 
   // Operational metrics
   const activeTechCount = itTeamMembers.filter((m) => m.status === 'active').length;
@@ -369,14 +391,57 @@ export const TeamAdministrationView: React.FC = () => {
               <span>Add Employee</span>
             </button>
           ) : activeTab === 'NON_EMPLOYEES' ? (
-            <button
-              type="button"
-              onClick={() => setRegisterNEModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>Register Non-Employee</span>
-            </button>
+            <>
+              {isSupervisorOrAdmin && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isAutoCreatingUnlinked}
+                    onClick={async () => {
+                      setAutoCreatingUnlinked(true);
+                      try {
+                        const res = await autoCreateUnlinkedApi();
+                        if (res) {
+                          void loadIncompleteSummary();
+                          void loadDuplicateCount();
+                        }
+                      } finally {
+                        setAutoCreatingUnlinked(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-surface dark:border dark:border-line dark:hover:bg-canvas text-white dark:text-ink text-xs font-bold shadow-sm transition-colors press-fx disabled:opacity-60"
+                    title="Scan unlinked historical job logs and auto-create provisional NE-ID profiles for exact unique names"
+                  >
+                    {isAutoCreatingUnlinked ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    )}
+                    <span>
+                      {isAutoCreatingUnlinked
+                        ? 'Scanning...'
+                        : `Auto-Create Unlinked${incompleteSummary?.unlinked_tickets ? ` (${incompleteSummary.unlinked_tickets})` : ''}`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMergeDuplicatesOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-xs font-bold transition-colors press-fx"
+                  >
+                    <GitMerge className="w-3.5 h-3.5" />
+                    <span>Review Duplicates ({duplicateCount})</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setRegisterNEModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Register Non-Employee</span>
+              </button>
+            </>
           ) : activeTab === 'IT_STAFF' ? (
             <>
               <button
@@ -521,9 +586,16 @@ export const TeamAdministrationView: React.FC = () => {
                       filteredNonEmployees.map((req) => (
                         <tr key={req.id} className="hover:bg-orange-50/40 transition-colors">
                           <td className="py-3 px-3">
-                            <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-zinc-900 text-white">
-                              {req.external_ref || 'NE'}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-zinc-900 text-white">
+                                {req.external_ref || 'NE'}
+                              </span>
+                              {req.is_id_pending && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
+                                  Pending HR ID
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3 px-3 font-bold text-ink">{req.full_name}</td>
                           <td className="py-3 px-3">
@@ -669,7 +741,20 @@ export const TeamAdministrationView: React.FC = () => {
         isOpen={isAddEmployeeModalOpen}
         onClose={() => setAddEmployeeModalOpen(false)}
         onSubmit={async (data) => {
-          return await createEmployeeApi(data);
+          if (data.is_id_pending) {
+            const created = await createEmployeeProposalApi(data);
+            if (created) {
+              void loadIncompleteSummary();
+              void loadDuplicateCount();
+              return true;
+            }
+            return false;
+          }
+          const ok = await createEmployeeApi(data as EmployeeCreateInput);
+          if (ok) {
+            void loadDuplicateCount();
+          }
+          return ok;
         }}
       />
 
@@ -686,7 +771,7 @@ export const TeamAdministrationView: React.FC = () => {
         }}
       />
 
-      {/* MODAL 5: PROMOTE NON-EMPLOYEE TO REGULAR EMPLOYEE (ADMIN ONLY) */}
+      {/* MODAL 5: PROMOTE NON-EMPLOYEE TO REGULAR EMPLOYEE (ADMIN & SUPERVISOR) */}
       <PromoteRequesterModal
         isOpen={isPromoteModalOpen}
         onClose={() => {
@@ -698,8 +783,18 @@ export const TeamAdministrationView: React.FC = () => {
           const res = await promoteRequesterApi(requesterId, payload);
           if (res) {
             loadIncompleteSummary();
+            void loadDuplicateCount();
           }
           return res;
+        }}
+      />
+
+      <MergeDuplicatesModal
+        isOpen={isMergeDuplicatesOpen}
+        onClose={() => setMergeDuplicatesOpen(false)}
+        onChanged={() => {
+          void loadIncompleteSummary();
+          void loadDuplicateCount();
         }}
       />
 
@@ -714,6 +809,7 @@ export const TeamAdministrationView: React.FC = () => {
           );
           void fetchNonEmployees();
           void loadIncompleteSummary();
+          void loadDuplicateCount();
         }}
       />
 

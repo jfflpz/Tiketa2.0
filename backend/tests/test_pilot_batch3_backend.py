@@ -17,13 +17,14 @@ async def test_past_job_log_allows_unlinked_id_name_and_blocks_future_dates(
     future_day = today + timedelta(days=2)
 
     async with AsyncSessionLocal() as db:
+        tech = await db.scalar(select(User).where(User.username == "tech"))
         loc = await db.scalar(select(Location).limit(1))
         na_dept = await db.scalar(
             select(Department).where(Department.code.in_(["NA", "N/A"]))
         )
         if not na_dept:
             na_dept = await db.scalar(select(Department).limit(1))
-        assert loc is not None and na_dept is not None
+        assert tech is not None and loc is not None and na_dept is not None
 
     # 1. Unmatched numeric ID + custom Name + N/A department works without failing (Supervisor direct)
     res = await client.post(
@@ -33,6 +34,7 @@ async def test_past_job_log_allows_unlinked_id_name_and_blocks_future_dates(
             "requester_name": "Walk-In Conductor Santos",
             "location_id": str(loc.id),
             "department_id": str(na_dept.id),
+            "assigned_tech_id": str(tech.id),
         },
         headers=accounts["supervisor"],
     )
@@ -45,7 +47,7 @@ async def test_past_job_log_allows_unlinked_id_name_and_blocks_future_dates(
     # 2. Custom Name with zero ID also works
     res2 = await client.post(
         "/api/v1/tickets/past-job",
-        json={"requester_name": "Booth Clerk Reyes"},
+        json={"requester_name": "Booth Clerk Reyes", "assigned_tech_id": str(tech.id)},
         headers=accounts["supervisor"],
     )
     assert res2.status_code == 201, res2.text
@@ -54,14 +56,18 @@ async def test_past_job_log_allows_unlinked_id_name_and_blocks_future_dates(
     # 3. Future date_started or date_finished rejected with 422 (#22) on both direct & request endpoints
     bad_start = await client.post(
         "/api/v1/tickets/past-job",
-        json={"date_started": str(future_day)},
+        json={"date_started": str(future_day), "assigned_tech_id": str(tech.id)},
         headers=accounts["supervisor"],
     )
     assert bad_start.status_code == 422
 
     bad_finish = await client.post(
         "/api/v1/tickets/past-job",
-        json={"date_started": str(today), "date_finished": str(future_day)},
+        json={
+            "date_started": str(today),
+            "date_finished": str(future_day),
+            "assigned_tech_id": str(tech.id),
+        },
         headers=accounts["supervisor"],
     )
     assert bad_finish.status_code == 422

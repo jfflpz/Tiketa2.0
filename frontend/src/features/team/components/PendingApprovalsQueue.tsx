@@ -20,6 +20,7 @@ export const PendingApprovalsQueue: React.FC = () => {
   const addToast = useAppStore((state) => state.addToast);
   const fetchITMembers = useAppStore((state) => state.fetchITMembers);
   const fetchEmployees = useAppStore((state) => state.fetchEmployees);
+  const fetchNonEmployees = useAppStore((state) => state.fetchNonEmployees);
 
   const isSupervisor = currentUser?.role === 'supervisor';
   const isSupervisorOrAdmin = currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
@@ -63,7 +64,7 @@ export const PendingApprovalsQueue: React.FC = () => {
         `${req.full_name} (${req.employee_id}) is now verified in the employee directory.`,
         'success'
       );
-      await Promise.all([loadRequests(), fetchEmployees()]);
+      await Promise.all([loadRequests(), fetchEmployees(), fetchNonEmployees()]);
     } catch (err: any) {
       addToast(
         'Approval Failed',
@@ -364,7 +365,7 @@ export const PendingApprovalsQueue: React.FC = () => {
                         <div>
                           <h4 className="text-xs font-bold text-ink">{req.full_name}</h4>
                           <span className="text-[11px] font-mono text-zinc-500">
-                            ID #{req.employee_id}{req.email ? ` • ${req.email}` : ' • No email'}
+                            {req.is_id_pending ? 'Pending HR ID (NE)' : `ID #${req.employee_id}`}{req.email ? ` • ${req.email}` : ' • No email'}
                           </span>
                         </div>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800">
@@ -444,7 +445,9 @@ export const PendingApprovalsQueue: React.FC = () => {
                   className="bg-white border border-[#ECEEF2] rounded-2xl p-3.5 space-y-1.5 text-xs"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-ink">{req.full_name} (ID #{req.employee_id})</span>
+                    <span className="font-bold text-ink">
+                      {req.full_name} ({req.is_id_pending ? 'Pending HR ID' : `ID #${req.employee_id}`})
+                    </span>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
                         req.status === 'approved'

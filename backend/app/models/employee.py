@@ -109,6 +109,9 @@ class Requester(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    is_id_pending: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -120,7 +123,7 @@ class EmployeeProfileRequest(Base, TimestampMixin):
     __tablename__ = "employee_requests"
     __table_args__ = (
         CheckConstraint(
-            "employee_id ~ '^[0-9]{1,50}$'",
+            "(is_id_pending = true AND employee_id IS NULL) OR (is_id_pending = false AND employee_id ~ '^[0-9]{1,50}$')",
             name="ck_employee_requests_numeric_id",
         ),
         CheckConstraint(
@@ -135,7 +138,7 @@ class EmployeeProfileRequest(Base, TimestampMixin):
             "uq_pending_emp_req_employee_id",
             "employee_id",
             unique=True,
-            postgresql_where=text("status = 'pending'"),
+            postgresql_where=text("status = 'pending' AND employee_id IS NOT NULL"),
         ),
         Index(
             "uq_pending_emp_req_email",
@@ -148,7 +151,12 @@ class EmployeeProfileRequest(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    employee_id: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    employee_id: Mapped[str | None] = mapped_column(
+        String(50), nullable=True, index=True
+    )
+    is_id_pending: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     full_name: Mapped[str] = mapped_column(String(150), nullable=False)
     email: Mapped[str | None] = mapped_column(String(150), nullable=True, index=True)
     company_id: Mapped[uuid.UUID] = mapped_column(
@@ -188,6 +196,11 @@ class EmployeeProfileRequest(Base, TimestampMixin):
         ForeignKey("employees.id", ondelete="SET NULL"),
         nullable=True,
     )
+    approved_requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("requesters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
     company = relationship("Company")
     location = relationship("Location")
@@ -195,3 +208,4 @@ class EmployeeProfileRequest(Base, TimestampMixin):
     requester = relationship("User", foreign_keys=[requested_by_id])
     reviewer = relationship("User", foreign_keys=[reviewed_by_id])
     approved_employee = relationship("Employee", foreign_keys=[approved_employee_id])
+    approved_requester = relationship("Requester", foreign_keys=[approved_requester_id])

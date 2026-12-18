@@ -322,6 +322,7 @@ export interface RequesterItem {
     location_id: string;
     department_id: string;
     is_active: boolean;
+    is_id_pending?: boolean;
 }
 
 export interface PastJobLogInput {
@@ -347,6 +348,7 @@ export interface NonEmployeeRequesterCreateInput {
     full_name: string;
     email?: string | null;
     external_ref?: string | null;
+    is_id_pending?: boolean;
     company_id: string;
     location_id: string;
     department_id: string;
@@ -620,7 +622,89 @@ export const directoryApi = {
     const res = await apiClient.get<EmployeeLookupResult[]>('/employees', { params });
     return res.data;
     },
+    duplicateCheck: async (params: {
+    full_name: string;
+    location_id?: string;
+    department_id?: string;
+    }): Promise<DuplicateMatchItem[]> => {
+    const res = await apiClient.get<DuplicateMatchItem[]>('/directory/duplicate-check', { params });
+    return res.data;
+    },
+    autoCreateUnlinked: async (): Promise<AutoCreateUnlinkedOut> => {
+    const res = await apiClient.post<AutoCreateUnlinkedOut>('/directory/auto-create-unlinked');
+    return res.data;
+    },
+    listDuplicateCandidates: async (limit = 100): Promise<DuplicatePairOut[]> => {
+    const res = await apiClient.get<DuplicatePairOut[]>('/directory/duplicate-candidates', {
+        params: { limit },
+    });
+    return res.data;
+    },
+    mergeRequesters: async (payload: MergeRequestersInput): Promise<MergeRequestersOut> => {
+    const res = await apiClient.post<MergeRequestersOut>('/directory/merge-requesters', payload);
+    return res.data;
+    },
 };
+
+export interface DuplicateMatchItem {
+    kind: 'employee' | 'nonemployee';
+    record_id: string;
+    requester_id?: string | null;
+    identifier?: string | null;
+    full_name: string;
+    company_name: string;
+    location_name: string;
+    department_name: string;
+    match_reason: string;
+    score: number;
+    is_id_pending?: boolean;
+}
+
+export interface AutoCreateUnlinkedOut {
+    created_requesters: number;
+    linked_to_existing: number;
+    linked_tickets: number;
+    skipped_placeholders: number;
+    skipped_ambiguous: number;
+    duplicate_candidates_found: number;
+}
+
+export interface DuplicateCandidateParty {
+    requester_id: string;
+    requester_type: 'employee' | 'nonemployee';
+    identifier?: string | null;
+    full_name: string;
+    email?: string | null;
+    company_id: string;
+    location_id: string;
+    department_id: string;
+    company_name: string;
+    location_name: string;
+    department_name: string;
+    is_id_pending: boolean;
+    ticket_count: number;
+}
+
+export interface DuplicatePairOut {
+    source: DuplicateCandidateParty;
+    target: DuplicateCandidateParty;
+    reason: string;
+    score: number;
+    can_swap: boolean;
+}
+
+export interface MergeRequestersInput {
+    source_requester_id: string;
+    target_requester_id: string;
+}
+
+export interface MergeRequestersOut {
+    target: RequesterItem;
+    merged_tickets: number;
+    merged_assets: number;
+    merged_delegations: number;
+    merged_past_jobs: number;
+}
 
 export interface IncompleteSummaryOut {
     missing_email_employees: number;
@@ -761,9 +845,14 @@ export const ticketsApi = {
     const res = await apiClient.patch(`/tickets/${ticketId}/claim`);
     return res.data;
     },
-    assignTicket: async (ticketId: string, technicianId: string) => {
+    assignTicket: async (
+    ticketId: string,
+    technicianId: string,
+    scheduledDate?: string | null
+    ) => {
     const res = await apiClient.patch(`/tickets/${ticketId}/assign`, {
         technician_id: technicianId,
+        ...(scheduledDate ? { scheduled_date: scheduledDate } : {}),
     });
     return res.data;
     },
@@ -1538,6 +1627,16 @@ export interface EmployeeCreateInput {
     department_id: string;
 }
 
+export interface EmployeeProfileRequestCreateInput {
+    employee_id?: string | null;
+    is_id_pending?: boolean;
+    full_name: string;
+    email?: string | null;
+    company_id: string;
+    location_id: string;
+    department_id: string;
+}
+
 export interface PromoteRequesterInput {
     employee_id: string;
     full_name?: string | null;
@@ -1834,7 +1933,7 @@ export const employeeRequestsApi = {
     });
     return res.data;
     },
-    create: async (payload: EmployeeCreateInput): Promise<EmployeeProfileRequest> => {
+    create: async (payload: EmployeeProfileRequestCreateInput): Promise<EmployeeProfileRequest> => {
     const res = await apiClient.post<EmployeeProfileRequest>('/employee-requests', payload);
     return res.data;
     },

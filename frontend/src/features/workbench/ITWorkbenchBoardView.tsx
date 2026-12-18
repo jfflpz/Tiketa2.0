@@ -23,7 +23,9 @@ import {
   Save,
   Pause,
   Play,
+  CalendarClock,
 } from 'lucide-react';
+import { getManilaDateIso } from '../../utils/manilaDate';
 import { useAppStore } from '../../store/useAppStore';
 import { SupportMode, Ticket, TicketStatus } from '../../types/ticket';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -82,6 +84,8 @@ export const ITWorkbenchBoardView: React.FC = () => {
   const resumeTicketWorkApi = useAppStore((state) => state.resumeTicketWorkApi);
   const startRepairApi = useAppStore((state) => state.startRepairApi);
   const claimTicketApi = useAppStore((state) => state.claimTicketApi);
+  const rescheduleAssignmentApi = useAppStore((state) => state.rescheduleAssignmentApi);
+  const fetchQueueApi = useAppStore((state) => state.fetchQueueApi);
   const addToast = useAppStore((state) => state.addToast);
   const updateTicketDescription = useAppStore((state) => state.updateTicketDescription);
   const currentUser = useAppStore((state) => state.currentUser);
@@ -90,6 +94,10 @@ export const ITWorkbenchBoardView: React.FC = () => {
   const [adminWorkbenchFilter, setAdminWorkbenchFilter] = useState<'claimed' | 'assigned'>('claimed');
   const [isTogglingPause, setIsTogglingPause] = useState(false);
   const [isStartingRepair, setIsStartingRepair] = useState(false);
+  const [isReschedulingVisit, setIsReschedulingVisit] = useState(false);
+  const [wbVisitDate, setWbVisitDate] = useState(() => getManilaDateIso(0));
+  const [wbVisitReason, setWbVisitReason] = useState('');
+  const [isSavingWbVisit, setIsSavingWbVisit] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const [chatDraft, setChatDraft] = useState('');
@@ -143,6 +151,20 @@ export const ITWorkbenchBoardView: React.FC = () => {
 
   const focusedTicket = rawFocusedTicket;
   const isOwner = canEditTicket(currentUser, focusedTicket);
+  const isPrimaryOwner = Boolean(
+    currentUser &&
+      focusedTicket &&
+      (focusedTicket.assigned_tech_id === currentUser.id ||
+        focusedTicket.workedById === currentUser.id ||
+        (focusedTicket.workedBy &&
+          focusedTicket.workedBy.toLowerCase() === currentUser.name.toLowerCase()))
+  );
+  const canRescheduleFocusedTicket = Boolean(
+    focusedTicket &&
+      (isPrimaryOwner || isAdmin) &&
+      focusedTicket.status !== 'RESL' &&
+      focusedTicket.status !== 'CLSD'
+  );
   const hasValidationBanner = Boolean(
     focusedTicket &&
       focusedTicket.status !== 'CLSD' &&
@@ -875,7 +897,92 @@ export const ITWorkbenchBoardView: React.FC = () => {
                     <span>Closed &amp; Verified</span>
                   </span>
                 )}
+                {focusedTicket.scheduledDate && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-canvas text-ink-muted border border-line text-[10px] font-semibold">
+                    <CalendarClock className="w-3 h-3 text-orange-500" />
+                    <span>Visit: {focusedTicket.scheduledDate}</span>
+                  </span>
+                )}
+                {canRescheduleFocusedTicket && !isReschedulingVisit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWbVisitDate(focusedTicket.scheduledDate || getManilaDateIso(0));
+                      setWbVisitReason('');
+                      setIsReschedulingVisit(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface hover:bg-orange-50 border border-line hover:border-orange-300 text-orange-600 text-[11px] font-bold transition-colors press-fx"
+                  >
+                    <CalendarClock className="w-3 h-3" />
+                    <span>{focusedTicket.scheduledDate ? 'Reschedule' : 'Set Visit Date'}</span>
+                  </button>
+                )}
               </div>
+              {canRescheduleFocusedTicket && isReschedulingVisit && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <input
+                    type="date"
+                    aria-label="Workbench planned visit date"
+                    min={getManilaDateIso(0)}
+                    value={wbVisitDate}
+                    onChange={(e) => setWbVisitDate(e.target.value)}
+                    className="px-2 py-1 rounded-lg bg-canvas border border-line text-xs font-semibold text-ink focus:border-orange-500 focus:outline-none"
+                  />
+                  {focusedTicket.scheduledDate && (
+                    <input
+                      type="text"
+                      aria-label="Workbench reschedule reason"
+                      maxLength={250}
+                      placeholder="Reason (optional)"
+                      value={wbVisitReason}
+                      onChange={(e) => setWbVisitReason(e.target.value)}
+                      className="px-2.5 py-1 rounded-lg bg-canvas border border-line text-xs text-ink placeholder:text-ink-faint focus:border-orange-500 focus:outline-none w-44"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    disabled={
+                      isSavingWbVisit ||
+                      !wbVisitDate ||
+                      (Boolean(focusedTicket.scheduledDate) &&
+                        wbVisitDate === focusedTicket.scheduledDate)
+                    }
+                    onClick={async () => {
+                      setIsSavingWbVisit(true);
+                      try {
+                        const ok = await rescheduleAssignmentApi(focusedTicket.id, {
+                          proposed_date: wbVisitDate,
+                          reason: focusedTicket.scheduledDate ? wbVisitReason.trim() || null : null,
+                        });
+                        if (ok) {
+                          setIsReschedulingVisit(false);
+                          setWbVisitReason('');
+                          await Promise.all([
+                            fetchWorkbenchTicketApi(focusedTicket.id),
+                            fetchQueueApi(),
+                          ]);
+                        }
+                      } finally {
+                        setIsSavingWbVisit(false);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-xs font-bold"
+                  >
+                    {isSavingWbVisit ? 'Saving...' : focusedTicket.scheduledDate ? 'Save Reschedule' : 'Set Date'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingWbVisit}
+                    onClick={() => {
+                      setIsReschedulingVisit(false);
+                      setWbVisitReason('');
+                    }}
+                    className="px-2 py-1 rounded-lg bg-canvas border border-line text-xs text-ink-subtle hover:text-ink"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
               <p className="text-xs text-ink-subtle mt-0.5 line-clamp-2 sm:truncate">
                 Requested by <strong className="text-ink">{focusedTicket.requestor}</strong> &bull; {focusedTicket.department} ({focusedTicket.companyCode}) &bull; {focusedTicket.locationCode}
               </p>

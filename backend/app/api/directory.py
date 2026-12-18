@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import timedelta
 from typing import Annotated, Literal
 from uuid import UUID
@@ -23,7 +24,12 @@ from app.core.cache import (
     record_matching_attempt,
 )
 from app.core.config import settings
-from app.core.names import format_person_name_last_first
+from app.core.names import (
+    classify_duplicate_candidate,
+    format_person_name_last_first,
+    is_generic_placeholder_name,
+    normalize_person_name_key,
+)
 from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
 from app.core.security import (
     digest,
@@ -34,6 +40,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models import (
+    Asset,
     Company,
     Department,
     Employee,
@@ -41,10 +48,12 @@ from app.models import (
     Location,
     LocationDepartment,
     MaintenancePlan,
+    PastJobRequest,
     Requester,
     TaskCategory,
     Ticket,
     TicketCounter,
+    TicketDelegation,
     TicketTechnician,
     User,
     UserProfilePhoto,
@@ -52,6 +61,7 @@ from app.models import (
 from app.schemas import (
     AdminResetPasswordRequest,
     AdminUsernameUpdateRequest,
+    AutoCreateUnlinkedOut,
     AvailabilityUpdate,
     CompanyCreate,
     CompanyOut,
@@ -62,6 +72,9 @@ from app.schemas import (
     DepartmentCreate,
     DepartmentOut,
     DepartmentUpdate,
+    DuplicateCandidateParty,
+    DuplicateMatchItem,
+    DuplicatePairOut,
     EmployeeInput,
     EmployeeMatchInput,
     EmployeeMatchOut,
@@ -73,6 +86,8 @@ from app.schemas import (
     IncompleteSummaryOut,
     LocationDepartmentOut,
     LocationDepartmentUpdate,
+    MergeRequestersInput,
+    MergeRequestersOut,
     NonEmployeeRequesterCreate,
     PlanInput,
     PromoteRequesterInput,
@@ -92,7 +107,11 @@ from app.services.directory import (
     find_employee,
     validate_scope,
 )
-from app.services.tickets import ensure_employee_requester, now
+from app.services.tickets import (
+    ensure_employee_requester,
+    now,
+    record_ticket_event,
+)
 
 router = APIRouter(tags=["Directory"])
 
@@ -1258,6 +1277,7 @@ async def register_nonemployee_requester(
         full_name=format_person_name_last_first(body.full_name),
         email=str(body.email).strip().lower() if body.email else None,
         external_ref=ext_ref,
+        is_id_pending=body.is_id_pending,
         company_id=body.company_id,
         location_id=body.location_id,
         department_id=body.department_id,
@@ -1354,6 +1374,7 @@ async def promote_requester(
 
     req.requester_type = "employee"
     req.employee_record_id = new_emp.id
+    req.is_id_pending = False
     req.full_name = full_name
     req.email = next_email
     req.company_id = company_id
@@ -1675,6 +1696,7 @@ async def _employee_request_views(
         EmployeeProfileRequestOut(
             id=r.id,
             employee_id=r.employee_id,
+            is_id_pending=r.is_id_pending,
             full_name=r.full_name,
             email=r.email,
             company_id=r.company_id,
@@ -1691,6 +1713,7 @@ async def _employee_request_views(
             reviewer_name=users_map.get(r.reviewed_by_id) if r.reviewed_by_id else None,
             reviewed_at=r.reviewed_at,
             approved_employee_id=r.approved_employee_id,
+            approved_requester_id=r.approved_requester_id,
             created_at=r.created_at,
         )
         for r in rows
@@ -1699,7 +1722,51 @@ async def _employee_request_views(
 
 async def _apply_employee_profile_request(
     db: DB, req: EmployeeProfileRequest, reviewer_id: UUID
-) -> Employee:
+) -> Employee | Requester:
+    await validate_scope(db, req.location_id, req.department_id, req.company_id)
+
+    if req.is_id_pending:
+        if req.email:
+            existing_req_email = await db.scalar(
+                select(Requester.id).where(
+                    Requester.requester_type == "nonemployee",
+                    Requester.email.is_not(None),
+                    func.lower(Requester.email) == req.email.lower(),
+                )
+            )
+            if existing_req_email:
+                raise HTTPException(
+                    409,
+                    "A non-employee or provisional requester with this email already exists",
+                )
+        ext_ref = await _next_nonemployee_ref(db)
+        provisional_req = Requester(
+            requester_type="nonemployee",
+            external_ref=ext_ref,
+            is_id_pending=True,
+            full_name=req.full_name,
+            email=req.email,
+            company_id=req.company_id,
+            location_id=req.location_id,
+            department_id=req.department_id,
+            is_active=True,
+            created_by_id=req.requested_by_id,
+        )
+        db.add(provisional_req)
+        await db.flush()
+        req.status = "approved"
+        req.reviewed_by_id = reviewer_id
+        req.reviewed_at = now()
+        req.approved_requester_id = provisional_req.id
+        await db.commit()
+        await db.refresh(req)
+        return provisional_req
+
+    if not req.employee_id:
+        raise HTTPException(
+            422, "Employee ID is required for regular employee approval"
+        )
+
     existing_emp_id = await db.scalar(
         select(Employee.id).where(Employee.employee_id == req.employee_id)
     )
@@ -1712,7 +1779,6 @@ async def _apply_employee_profile_request(
         if existing_email:
             raise HTTPException(409, "Employee email is already registered")
 
-    await validate_scope(db, req.location_id, req.department_id, req.company_id)
     emp = Employee(
         employee_id=req.employee_id,
         full_name=req.full_name,
@@ -1724,11 +1790,12 @@ async def _apply_employee_profile_request(
     )
     db.add(emp)
     await db.flush()
-    await ensure_employee_requester(db, emp)
+    emp_req = await ensure_employee_requester(db, emp)
     req.status = "approved"
     req.reviewed_by_id = reviewer_id
     req.reviewed_at = now()
     req.approved_employee_id = emp.id
+    req.approved_requester_id = emp_req.id
     await db.commit()
     await db.refresh(req)
     return emp
@@ -1745,29 +1812,45 @@ async def create_employee_profile_request(
     if actor.role not in ("intern", "it", "supervisor", "admin"):
         raise HTTPException(403, "Not authorized to submit employee profile requests")
 
-    clean_emp_id = body.employee_id.strip()
+    clean_emp_id = (
+        None if body.is_id_pending else (body.employee_id or "").strip() or None
+    )
     clean_name = format_person_name_last_first(body.full_name)
     clean_email = str(body.email).strip().lower() if body.email else None
 
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
 
-    if await db.scalar(select(Employee.id).where(Employee.employee_id == clean_emp_id)):
-        raise HTTPException(409, f"Employee ID {clean_emp_id} already exists")
-    if await db.scalar(
-        select(EmployeeProfileRequest.id).where(
-            EmployeeProfileRequest.status == "pending",
-            EmployeeProfileRequest.employee_id == clean_emp_id,
-        )
-    ):
-        raise HTTPException(
-            409,
-            f"A pending employee profile request for ID {clean_emp_id} already exists",
-        )
+    if not body.is_id_pending and clean_emp_id is not None:
+        if await db.scalar(
+            select(Employee.id).where(Employee.employee_id == clean_emp_id)
+        ):
+            raise HTTPException(409, f"Employee ID {clean_emp_id} already exists")
+        if await db.scalar(
+            select(EmployeeProfileRequest.id).where(
+                EmployeeProfileRequest.status == "pending",
+                EmployeeProfileRequest.employee_id == clean_emp_id,
+            )
+        ):
+            raise HTTPException(
+                409,
+                f"A pending employee profile request for ID {clean_emp_id} already exists",
+            )
     if clean_email:
         if await db.scalar(
             select(Employee.id).where(func.lower(Employee.email) == clean_email)
         ):
             raise HTTPException(409, "An employee with this email already exists")
+        if body.is_id_pending and await db.scalar(
+            select(Requester.id).where(
+                Requester.requester_type == "nonemployee",
+                Requester.email.is_not(None),
+                func.lower(Requester.email) == clean_email,
+            )
+        ):
+            raise HTTPException(
+                409,
+                "A non-employee or provisional requester with this email already exists",
+            )
         if await db.scalar(
             select(EmployeeProfileRequest.id).where(
                 EmployeeProfileRequest.status == "pending",
@@ -1780,6 +1863,7 @@ async def create_employee_profile_request(
 
     req = EmployeeProfileRequest(
         employee_id=clean_emp_id,
+        is_id_pending=body.is_id_pending,
         full_name=clean_name,
         email=clean_email,
         company_id=body.company_id,
@@ -1875,3 +1959,532 @@ async def reject_employee_profile_request(
     await db.commit()
     await db.refresh(req)
     return (await _employee_request_views(db, [req]))[0]
+
+
+async def _load_scope_maps(
+    db: DB,
+    company_ids: set[UUID],
+    location_ids: set[UUID],
+    department_ids: set[UUID],
+) -> tuple[dict[UUID, str], dict[UUID, str], dict[UUID, str]]:
+    comp_map = (
+        {
+            c.id: c.name
+            for c in (
+                await db.scalars(select(Company).where(Company.id.in_(company_ids)))
+            ).all()
+        }
+        if company_ids
+        else {}
+    )
+    loc_map = (
+        {
+            loc.id: loc.name
+            for loc in (
+                await db.scalars(select(Location).where(Location.id.in_(location_ids)))
+            ).all()
+        }
+        if location_ids
+        else {}
+    )
+    dept_map = (
+        {
+            d.id: d.name
+            for d in (
+                await db.scalars(
+                    select(Department).where(Department.id.in_(department_ids))
+                )
+            ).all()
+        }
+        if department_ids
+        else {}
+    )
+    return comp_map, loc_map, dept_map
+
+
+async def _load_duplicate_pairs(db: DB, *, limit: int = 100) -> list[DuplicatePairOut]:
+    active_reqs = list(
+        (await db.scalars(select(Requester).where(Requester.is_active.is_(True)))).all()
+    )
+    if len(active_reqs) < 2:
+        return []
+
+    emp_ids = {r.employee_record_id for r in active_reqs if r.employee_record_id}
+    emp_code_map = (
+        {
+            e.id: e.employee_id
+            for e in (
+                await db.scalars(select(Employee).where(Employee.id.in_(emp_ids)))
+            ).all()
+        }
+        if emp_ids
+        else {}
+    )
+
+    ticket_counts: dict[UUID, int] = dict(
+        (
+            await db.execute(
+                select(Ticket.requester_id, func.count(Ticket.id))
+                .where(Ticket.requester_id.is_not(None))
+                .group_by(Ticket.requester_id)
+            )
+        ).all()
+    )
+
+    comp_map, loc_map, dept_map = await _load_scope_maps(
+        db,
+        {r.company_id for r in active_reqs},
+        {r.location_id for r in active_reqs},
+        {r.department_id for r in active_reqs},
+    )
+
+    def _to_party(r: Requester) -> DuplicateCandidateParty:
+        ident = (
+            emp_code_map.get(r.employee_record_id)
+            if r.employee_record_id
+            else r.external_ref
+        )
+        return DuplicateCandidateParty(
+            requester_id=r.id,
+            requester_type=r.requester_type,  # type: ignore[arg-type]
+            identifier=ident,
+            full_name=r.full_name,
+            email=r.email,
+            company_id=r.company_id,
+            location_id=r.location_id,
+            department_id=r.department_id,
+            company_name=comp_map.get(r.company_id, ""),
+            location_name=loc_map.get(r.location_id, ""),
+            department_name=dept_map.get(r.department_id, ""),
+            is_id_pending=r.is_id_pending,
+            ticket_count=ticket_counts.get(r.id, 0),
+        )
+
+    pairs: list[DuplicatePairOut] = []
+    n = len(active_reqs)
+    for i in range(n):
+        a = active_reqs[i]
+        for j in range(i + 1, n):
+            b = active_reqs[j]
+            # Never suggest merging two distinct official numeric HR Employee IDs
+            if a.requester_type == "employee" and b.requester_type == "employee":
+                continue
+            match = classify_duplicate_candidate(
+                a.full_name,
+                b.full_name,
+                location_id_a=a.location_id,
+                location_id_b=b.location_id,
+                department_id_a=a.department_id,
+                department_id_b=b.department_id,
+            )
+            if not match:
+                continue
+            reason, score = match
+            party_a = _to_party(a)
+            party_b = _to_party(b)
+
+            if party_a.requester_type == "employee":
+                source, target, can_swap = party_b, party_a, False
+            elif party_b.requester_type == "employee":
+                source, target, can_swap = party_a, party_b, False
+            else:
+                can_swap = True
+                score_a = (len(party_a.full_name), party_a.ticket_count)
+                score_b = (len(party_b.full_name), party_b.ticket_count)
+                if score_a >= score_b:
+                    source, target = party_b, party_a
+                else:
+                    source, target = party_a, party_b
+
+            pairs.append(
+                DuplicatePairOut(
+                    source=source,
+                    target=target,
+                    reason=reason,
+                    score=score,
+                    can_swap=can_swap,
+                )
+            )
+
+    pairs.sort(
+        key=lambda p: (
+            -p.score,
+            -(p.source.ticket_count + p.target.ticket_count),
+            p.target.full_name.casefold(),
+        )
+    )
+    return pairs[:limit]
+
+
+@router.get("/directory/duplicate-check", response_model=list[DuplicateMatchItem])
+async def check_duplicate_names(
+    full_name: Annotated[str, Query(min_length=2, max_length=150)],
+    db: DB,
+    user: Annotated[
+        User, Depends(require_roles("intern", "it", "supervisor", "admin"))
+    ],
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+):
+    if is_generic_placeholder_name(full_name):
+        return []
+
+    active_emps = list(
+        (await db.scalars(select(Employee).where(Employee.is_active.is_(True)))).all()
+    )
+    active_reqs = list(
+        (await db.scalars(select(Requester).where(Requester.is_active.is_(True)))).all()
+    )
+    emp_req_map = {
+        r.employee_record_id: r.id for r in active_reqs if r.employee_record_id
+    }
+
+    comp_ids = {e.company_id for e in active_emps} | {r.company_id for r in active_reqs}
+    loc_ids = {e.location_id for e in active_emps} | {
+        r.location_id for r in active_reqs
+    }
+    dept_ids = {e.department_id for e in active_emps} | {
+        r.department_id for r in active_reqs
+    }
+    comp_map, loc_map, dept_map = await _load_scope_maps(
+        db, comp_ids, loc_ids, dept_ids
+    )
+
+    matches: list[DuplicateMatchItem] = []
+    for emp in active_emps:
+        res = classify_duplicate_candidate(
+            full_name,
+            emp.full_name,
+            location_id_a=location_id,
+            location_id_b=emp.location_id,
+            department_id_a=department_id,
+            department_id_b=emp.department_id,
+        )
+        if res:
+            reason, score = res
+            matches.append(
+                DuplicateMatchItem(
+                    kind="employee",
+                    record_id=emp.id,
+                    requester_id=emp_req_map.get(emp.id),
+                    identifier=emp.employee_id,
+                    full_name=emp.full_name,
+                    company_name=comp_map.get(emp.company_id, ""),
+                    location_name=loc_map.get(emp.location_id, ""),
+                    department_name=dept_map.get(emp.department_id, ""),
+                    match_reason=reason,
+                    score=score,
+                    is_id_pending=False,
+                )
+            )
+
+    for req in active_reqs:
+        if req.requester_type != "nonemployee":
+            continue
+        res = classify_duplicate_candidate(
+            full_name,
+            req.full_name,
+            location_id_a=location_id,
+            location_id_b=req.location_id,
+            department_id_a=department_id,
+            department_id_b=req.department_id,
+        )
+        if res:
+            reason, score = res
+            matches.append(
+                DuplicateMatchItem(
+                    kind="nonemployee",
+                    record_id=req.id,
+                    requester_id=req.id,
+                    identifier=req.external_ref,
+                    full_name=req.full_name,
+                    company_name=comp_map.get(req.company_id, ""),
+                    location_name=loc_map.get(req.location_id, ""),
+                    department_name=dept_map.get(req.department_id, ""),
+                    match_reason=reason,
+                    score=score,
+                    is_id_pending=req.is_id_pending,
+                )
+            )
+
+    matches.sort(key=lambda m: (-m.score, m.kind != "employee", m.full_name.casefold()))
+    return matches[:8]
+
+
+@router.post("/directory/auto-create-unlinked", response_model=AutoCreateUnlinkedOut)
+async def auto_create_from_unlinked_logs(
+    db: DB,
+    user: SupervisorOrAdmin,
+):
+    unlinked_tickets = list(
+        (
+            await db.scalars(
+                select(Ticket).where(Ticket.requester_id.is_(None)).with_for_update()
+            )
+        ).all()
+    )
+
+    tbd_loc_id = await db.scalar(select(Location.id).where(Location.code == "TBD"))
+
+    # Build lookup of existing active requesters (ensure active employees have Requester rows)
+    active_emps = list(
+        (await db.scalars(select(Employee).where(Employee.is_active.is_(True)))).all()
+    )
+    active_reqs = list(
+        (await db.scalars(select(Requester).where(Requester.is_active.is_(True)))).all()
+    )
+    linked_emp_ids = {r.employee_record_id for r in active_reqs if r.employee_record_id}
+    for emp in active_emps:
+        if emp.id not in linked_emp_ids:
+            active_reqs.append(await ensure_employee_requester(db, emp))
+
+    by_name: dict[str, list[Requester]] = {}
+    for req in active_reqs:
+        key = normalize_person_name_key(req.full_name)
+        if key:
+            by_name.setdefault(key, []).append(req)
+
+    groups: dict[str, list[Ticket]] = {}
+    skipped_placeholders = 0
+    for ticket in unlinked_tickets:
+        raw_name = (ticket.requester_name or "").strip()
+        if is_generic_placeholder_name(raw_name):
+            skipped_placeholders += 1
+            continue
+        key = normalize_person_name_key(raw_name)
+        if not key:
+            skipped_placeholders += 1
+            continue
+        groups.setdefault(key, []).append(ticket)
+
+    created_requesters = 0
+    linked_to_existing = 0
+    linked_tickets = 0
+    skipped_ambiguous = 0
+    event_time = now()
+
+    for key in sorted(groups.keys()):
+        group_tickets = groups[key]
+        existing_matches = by_name.get(key, [])
+        if len(existing_matches) > 1:
+            skipped_ambiguous += 1
+            continue
+
+        if len(existing_matches) == 1:
+            target_req = existing_matches[0]
+            linked_to_existing += 1
+        else:
+            # Prefer non-TBD terminal scopes when choosing the primary profile scope
+            scoped_counts = Counter(
+                (t.company_id, t.location_id, t.department_id)
+                for t in group_tickets
+                if not (tbd_loc_id and t.location_id == tbd_loc_id)
+            )
+            if not scoped_counts:
+                scoped_counts = Counter(
+                    (t.company_id, t.location_id, t.department_id)
+                    for t in group_tickets
+                )
+            comp_id, loc_id, dept_id = scoped_counts.most_common(1)[0][0]
+            formatted_name = format_person_name_last_first(
+                group_tickets[0].requester_name
+            )
+            ext_ref = await _next_nonemployee_ref(db)
+            target_req = Requester(
+                requester_type="nonemployee",
+                external_ref=ext_ref,
+                is_id_pending=True,
+                full_name=formatted_name,
+                email=None,
+                company_id=comp_id,
+                location_id=loc_id,
+                department_id=dept_id,
+                is_active=True,
+                created_by_id=user.id,
+            )
+            db.add(target_req)
+            await db.flush()
+            by_name.setdefault(key, []).append(target_req)
+            created_requesters += 1
+
+        for ticket in group_tickets:
+            prev_name = ticket.requester_name
+            ticket.requester_id = target_req.id
+            ticket.employee_id = target_req.employee_record_id
+            ticket.requester_name = target_req.full_name
+            if ticket.requester_contact_enc is None and target_req.email:
+                ticket.requester_contact_enc = encrypt(target_req.email)
+            record_ticket_event(
+                db,
+                ticket_id=ticket.id,
+                event_type="requester_linked",
+                actor_id=user.id,
+                actor_name=user.full_name,
+                actor_role=user.role,
+                at=event_time,
+                changes={
+                    "previous_requester_name": prev_name,
+                    "linked_requester_id": str(target_req.id),
+                    "linked_full_name": target_req.full_name,
+                    "external_ref": target_req.external_ref,
+                    "source": "auto_create_unlinked",
+                },
+            )
+            linked_tickets += 1
+
+    if linked_tickets > 0:
+        await invalidate_queue_version()
+    await db.commit()
+
+    duplicate_pairs = await _load_duplicate_pairs(db, limit=200)
+    return AutoCreateUnlinkedOut(
+        created_requesters=created_requesters,
+        linked_to_existing=linked_to_existing,
+        linked_tickets=linked_tickets,
+        skipped_placeholders=skipped_placeholders,
+        skipped_ambiguous=skipped_ambiguous,
+        duplicate_candidates_found=len(duplicate_pairs),
+    )
+
+
+@router.get("/directory/duplicate-candidates", response_model=list[DuplicatePairOut])
+async def list_duplicate_candidates(
+    db: DB,
+    user: SupervisorOrAdmin,
+    limit: int = Query(100, ge=1, le=200),
+):
+    return await _load_duplicate_pairs(db, limit=limit)
+
+
+@router.post("/directory/merge-requesters", response_model=MergeRequestersOut)
+async def merge_requesters(
+    body: MergeRequestersInput,
+    db: DB,
+    user: SupervisorOrAdmin,
+):
+    if body.source_requester_id == body.target_requester_id:
+        raise HTTPException(
+            422, "Source and target requester must be different records"
+        )
+
+    # Lock in consistent UUID order to prevent deadlocks
+    ordered_ids = sorted([body.source_requester_id, body.target_requester_id], key=str)
+    locked_rows = {
+        r.id: r
+        for r in (
+            await db.scalars(
+                select(Requester)
+                .where(Requester.id.in_(ordered_ids))
+                .order_by(Requester.id)
+                .with_for_update()
+            )
+        ).all()
+    }
+    source = locked_rows.get(body.source_requester_id)
+    target = locked_rows.get(body.target_requester_id)
+    if not source or not target:
+        raise HTTPException(404, "Source or target requester record not found")
+    if not source.is_active:
+        raise HTTPException(409, "Source requester is already inactive")
+    if not target.is_active:
+        raise HTTPException(409, "Cannot merge into an inactive requester record")
+    if source.requester_type == "employee":
+        raise HTTPException(
+            409,
+            "Verified numeric HR employees cannot be merged away; merge the NE-ID record into the Verified Employee instead",
+        )
+
+    event_time = now()
+    transferred_tickets = list(
+        (
+            await db.scalars(
+                select(Ticket).where(Ticket.requester_id == source.id).with_for_update()
+            )
+        ).all()
+    )
+    for t in transferred_tickets:
+        prev_name = t.requester_name
+        t.requester_id = target.id
+        t.employee_id = target.employee_record_id
+        t.requester_name = target.full_name
+        if (
+            t.status in ("OPEN", "PROG", "RESL")
+            and t.requester_contact_enc is None
+            and target.email
+        ):
+            t.requester_contact_enc = encrypt(target.email)
+        record_ticket_event(
+            db,
+            ticket_id=t.id,
+            event_type="requester_merged",
+            actor_id=user.id,
+            actor_name=user.full_name,
+            actor_role=user.role,
+            at=event_time,
+            changes={
+                "merged_from_requester_id": str(source.id),
+                "merged_from_ref": source.external_ref,
+                "previous_requester_name": prev_name,
+                "target_requester_id": str(target.id),
+                "target_full_name": target.full_name,
+            },
+        )
+
+    asset_res = await db.execute(
+        update(Asset)
+        .where(Asset.assigned_requester_id == source.id)
+        .values(assigned_requester_id=target.id)
+    )
+    del_req_res = await db.execute(
+        update(TicketDelegation)
+        .where(TicketDelegation.requester_id == source.id)
+        .values(requester_id=target.id)
+    )
+    del_target_res = await db.execute(
+        update(TicketDelegation)
+        .where(TicketDelegation.delegate_requester_id == source.id)
+        .values(
+            delegate_requester_id=target.id,
+            delegate_employee_id=target.employee_record_id,
+        )
+    )
+    target_emp_num: str | None = None
+    if target.employee_record_id:
+        target_emp = await db.get(Employee, target.employee_record_id)
+        if target_emp:
+            target_emp_num = target_emp.employee_id
+    else:
+        target_emp = None
+
+    pjr_values: dict[str, object] = {
+        "requester_id": target.id,
+        "requester_name": target.full_name,
+    }
+    if target_emp_num:
+        pjr_values["employee_id"] = target_emp_num
+    pjr_res = await db.execute(
+        update(PastJobRequest)
+        .where(PastJobRequest.requester_id == source.id)
+        .values(**pjr_values)
+    )
+
+    if target.email is None and source.email:
+        recovered_email = source.email
+        source.email = None
+        await db.flush()
+        target.email = recovered_email
+        if target_emp and target_emp.email is None:
+            target_emp.email = recovered_email
+
+    source.is_active = False
+    await invalidate_queue_version()
+    await db.commit()
+    await db.refresh(target)
+
+    return MergeRequestersOut(
+        target=RequesterOut.model_validate(target),
+        merged_tickets=len(transferred_tickets),
+        merged_assets=asset_res.rowcount or 0,
+        merged_delegations=(del_req_res.rowcount or 0) + (del_target_res.rowcount or 0),
+        merged_past_jobs=pjr_res.rowcount or 0,
+    )

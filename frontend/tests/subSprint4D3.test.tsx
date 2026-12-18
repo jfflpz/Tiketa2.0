@@ -240,8 +240,13 @@ describe('Sub-sprint 4 F-D3: Shared Calendar & Approved Rescheduling', () => {
     render(<SharedCalendarView />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy());
 
-    // Supervisor does not own tech-1 or tech-2's tickets -> no Move Schedule button
-    expect(screen.queryByRole('button', { name: 'Move Schedule' })).toBeNull();
+    // Supervisor can directly reschedule active tickets in detail modal -> Reschedule button shown
+    const natBtn = await screen.findByRole('button', {
+      name: /Nathaniel D\. Esguerra — Pasay Terminal/i,
+    });
+    fireEvent.click(natBtn);
+    expect(await screen.findByRole('button', { name: 'Reschedule' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close detail modal' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
 

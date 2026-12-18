@@ -25,11 +25,33 @@ import { getManilaDateIso } from '../../../utils/manilaDate';
 
 const VISIT_TYPE_PRESETS = ['Branch Visit', 'PMS', 'Hardware Setup', 'Network Audit'] as const;
 
+export interface UnscheduledTicketOption {
+  ticketId: string;
+  ticketCode: string;
+  locationName: string;
+  requestorName: string;
+  taskLabel: string;
+  description?: string;
+  assignedTechId?: string | null;
+  assignedTechName?: string | null;
+  scheduledDate?: string | null;
+  status: string;
+  mode?: string | null;
+}
+
 export interface ScheduleVisitModalProps {
   isOpen: boolean;
   editingSchedule: BranchScheduleItem | null;
   initialDate: string;
   staffList: CalendarStaffItem[];
+  isLead?: boolean;
+  unscheduledTickets?: UnscheduledTicketOption[];
+  onScheduleExistingTicket?: (payload: {
+    ticketId: string;
+    scheduledDate: string;
+    technicianId?: string;
+    reason?: string | null;
+  }) => Promise<boolean>;
   onClose: () => void;
   onCreate: (payload: BranchScheduleCreateInput) => Promise<boolean>;
   onUpdate: (
@@ -49,12 +71,21 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
   editingSchedule,
   initialDate,
   staffList,
+  isLead = true,
+  unscheduledTickets = [],
+  onScheduleExistingTicket,
   onClose,
   onCreate,
   onUpdate,
 }) => {
   const serverDictionaries = useAppStore((state) => state.serverDictionaries);
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
+
+  const [createMode, setCreateMode] = useState<'EXISTING' | 'NEW'>('NEW');
+  const [existingFilter, setExistingFilter] = useState<'ALL' | 'NEEDS_DATE' | 'SCHEDULED'>('ALL');
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [selectedExistingId, setSelectedExistingId] = useState('');
+  const [existingReason, setExistingReason] = useState('');
 
   const [techId, setTechId] = useState('');
   const [scheduledDate, setScheduledDate] = useState(initialDate);
@@ -88,12 +119,44 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
 
   const isEditing = Boolean(editingSchedule);
 
-  const assignableStaff = useMemo(() => {
-    const filtered = staffList.filter(
-      (m) => m.role === 'it' || m.role === 'intern' || m.role === 'supervisor' || m.role === 'admin'
-    );
-    return filtered.length > 0 ? filtered : staffList;
-  }, [staffList]);
+  const needsDateCount = useMemo(
+    () => unscheduledTickets.filter((t) => !t.scheduledDate).length,
+    [unscheduledTickets]
+  );
+  const scheduledTicketCount = useMemo(
+    () => unscheduledTickets.filter((t) => Boolean(t.scheduledDate)).length,
+    [unscheduledTickets]
+  );
+
+  const filteredUnscheduledTickets = useMemo(() => {
+    const q = ticketSearch.trim().toLowerCase();
+    return unscheduledTickets.filter((t) => {
+      if (existingFilter === 'NEEDS_DATE' && t.scheduledDate) return false;
+      if (existingFilter === 'SCHEDULED' && !t.scheduledDate) return false;
+      if (!q) return true;
+      return (
+        t.ticketCode.toLowerCase().includes(q) ||
+        t.locationName.toLowerCase().includes(q) ||
+        t.requestorName.toLowerCase().includes(q) ||
+        t.taskLabel.toLowerCase().includes(q) ||
+        (t.description || '').toLowerCase().includes(q) ||
+        (t.assignedTechName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [unscheduledTickets, ticketSearch, existingFilter]);
+
+  const selectedExistingTicket = useMemo(
+    () => unscheduledTickets.find((t) => t.ticketId === selectedExistingId) || null,
+    [unscheduledTickets, selectedExistingId]
+  );
+
+  const assignableStaff = useMemo(
+    () =>
+      staffList.filter(
+        (m) => m.role === 'it' || m.role === 'intern' || m.role === 'admin'
+      ),
+    [staffList]
+  );
 
   const tasks = serverDictionaries?.tasks ?? TASK_CATEGORIES;
   const companies = serverDictionaries?.companies ?? [];
@@ -124,6 +187,7 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
     if (!isOpen) return;
     setFormError('');
     if (editingSchedule) {
+      setCreateMode('NEW');
       setTechId(editingSchedule.technician_id);
       setLocationId(editingSchedule.location_id);
       setScheduledDate(editingSchedule.scheduled_date);
@@ -131,6 +195,15 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
       setDescription(editingSchedule.notes || '');
       setRequesterMode('branch');
     } else {
+      const canUseExisting = Boolean(onScheduleExistingTicket);
+      const hasNeedsDate = unscheduledTickets.some((t) => !t.scheduledDate);
+      setCreateMode(
+        canUseExisting && (!isLead || hasNeedsDate) ? 'EXISTING' : 'NEW'
+      );
+      setExistingFilter('ALL');
+      setTicketSearch('');
+      setSelectedExistingId('');
+      setExistingReason('');
       setTechId(assignableStaff[0]?.id || '');
       setScheduledDate(initialDate);
       setVisitType('Branch Visit');
@@ -243,15 +316,47 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
     e.preventDefault();
     setFormError('');
 
-    if (!techId || !locationId || !scheduledDate) {
-      setFormError('Technician, target branch, and scheduled date are required.');
+    const todayManila = getManilaDateIso(0);
+    if (!scheduledDate) {
+      setFormError('Scheduled date is required.');
       return;
     }
-
-    const todayManila = getManilaDateIso(0);
     const isDateChanged = !editingSchedule || editingSchedule.scheduled_date !== scheduledDate;
     if (isDateChanged && scheduledDate < todayManila) {
       setFormError('Scheduled date cannot be in the past.');
+      return;
+    }
+
+    if (!editingSchedule && createMode === 'EXISTING' && onScheduleExistingTicket) {
+      if (!selectedExistingTicket) {
+        setFormError('Select a ticket to schedule or reschedule on the calendar.');
+        return;
+      }
+      if (!selectedExistingTicket.assignedTechId && !techId) {
+        setFormError('Select a technician to assign this ticket to.');
+        return;
+      }
+      if (selectedExistingTicket.scheduledDate && selectedExistingTicket.scheduledDate === scheduledDate) {
+        setFormError('Proposed date matches the ticket’s current scheduled date.');
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        const ok = await onScheduleExistingTicket({
+          ticketId: selectedExistingTicket.ticketId,
+          scheduledDate,
+          technicianId: selectedExistingTicket.assignedTechId ? undefined : techId,
+          reason: selectedExistingTicket.scheduledDate ? existingReason.trim() || null : undefined,
+        });
+        if (ok) onClose();
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    if (!techId || !locationId || !scheduledDate) {
+      setFormError('Technician, target branch, and scheduled date are required.');
       return;
     }
 
@@ -344,12 +449,18 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
             </div>
             <div>
               <h3 id="sched-visit-modal-title" className="text-sm font-extrabold text-ink">
-                {isEditing ? 'Edit Scheduled Visit' : 'Schedule Technician Visit & Dispatch Ticket'}
+                {isEditing
+                  ? 'Edit Scheduled Visit'
+                  : createMode === 'EXISTING'
+                    ? 'Schedule Existing Ticket'
+                    : 'Schedule Technician Visit & Dispatch Ticket'}
               </h3>
               <p className="text-[11px] text-ink-subtle">
                 {isEditing
                   ? 'Adjust technician assignment, date, branch, or notes.'
-                  : 'Creates both a calendar entry and an assigned ticket in the technician’s workbench.'}
+                  : createMode === 'EXISTING'
+                    ? 'Pick an unscheduled ticket and set its planned visit date on the calendar.'
+                    : 'Creates both a calendar entry and an assigned ticket in the technician’s workbench.'}
               </p>
             </div>
           </div>
@@ -366,6 +477,217 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="p-6 overflow-y-auto min-h-0 flex-1 space-y-4 text-xs">
+          {!isEditing && onScheduleExistingTicket && (
+            <div className="flex items-center gap-1 p-1 rounded-2xl bg-canvas border border-line">
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError('');
+                  setCreateMode('EXISTING');
+                }}
+                className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold transition-colors ${
+                  createMode === 'EXISTING'
+                    ? 'bg-orange-500 text-white shadow-xs'
+                    : 'text-ink-subtle hover:text-ink'
+                }`}
+              >
+                Schedule Existing Ticket ({unscheduledTickets.length})
+              </button>
+              {isLead && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormError('');
+                    setCreateMode('NEW');
+                  }}
+                  className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-bold transition-colors ${
+                    createMode === 'NEW'
+                      ? 'bg-orange-500 text-white shadow-xs'
+                      : 'text-ink-subtle hover:text-ink'
+                  }`}
+                >
+                  Create New Visit
+                </button>
+              )}
+            </div>
+          )}
+
+          {!isEditing && createMode === 'EXISTING' && onScheduleExistingTicket ? (
+            <div className="space-y-4">
+              <div>
+                <label htmlFor="sched-existing-date-input" className="block font-bold text-ink mb-1">
+                  Planned Visit Date *
+                </label>
+                <input
+                  id="sched-existing-date-input"
+                  type="date"
+                  required
+                  min={getManilaDateIso(0)}
+                  value={scheduledDate}
+                  onChange={(e) => setScheduledDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-canvas border border-line text-ink font-semibold focus:outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="font-bold text-ink">
+                    Tickets ({filteredUnscheduledTickets.length})
+                  </label>
+                  <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-canvas border border-line text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setExistingFilter('ALL')}
+                      className={`px-2 py-0.5 rounded-md font-bold transition-colors ${
+                        existingFilter === 'ALL'
+                          ? 'bg-orange-500 text-white'
+                          : 'text-ink-subtle hover:text-ink'
+                      }`}
+                    >
+                      All ({unscheduledTickets.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExistingFilter('NEEDS_DATE')}
+                      className={`px-2 py-0.5 rounded-md font-bold transition-colors ${
+                        existingFilter === 'NEEDS_DATE'
+                          ? 'bg-orange-500 text-white'
+                          : 'text-ink-subtle hover:text-ink'
+                      }`}
+                    >
+                      Needs Date ({needsDateCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExistingFilter('SCHEDULED')}
+                      className={`px-2 py-0.5 rounded-md font-bold transition-colors ${
+                        existingFilter === 'SCHEDULED'
+                          ? 'bg-orange-500 text-white'
+                          : 'text-ink-subtle hover:text-ink'
+                      }`}
+                    >
+                      Scheduled ({scheduledTicketCount})
+                    </button>
+                  </div>
+                </div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-ink-faint absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={ticketSearch}
+                    onChange={(e) => setTicketSearch(e.target.value)}
+                    placeholder="Search ticket code, branch, requestor, or issue..."
+                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-canvas border border-line text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500"
+                  />
+                </div>
+
+                {filteredUnscheduledTickets.length === 0 ? (
+                  <div className="py-8 px-4 rounded-2xl border border-dashed border-line bg-canvas/50 text-center text-ink-subtle">
+                    No unscheduled tickets available.
+                    {isLead ? ' Switch to "Create New Visit" to dispatch a new visit.' : ''}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-1">
+                    {filteredUnscheduledTickets.map((opt) => {
+                      const isChosen = opt.ticketId === selectedExistingId;
+                      return (
+                        <button
+                          key={opt.ticketId}
+                          type="button"
+                          onClick={() => setSelectedExistingId(opt.ticketId)}
+                          className={`w-full text-left p-3 rounded-2xl border transition-all flex items-start justify-between gap-3 ${
+                            isChosen
+                              ? 'bg-orange-50 dark:bg-orange-950/35 border-orange-500 ring-1 ring-orange-500'
+                              : 'bg-canvas border-line hover:border-orange-300'
+                          }`}
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-extrabold text-ink">
+                                {opt.ticketCode}
+                              </span>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-surface border border-line text-ink-muted">
+                                {opt.locationName || 'Branch'}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  opt.assignedTechId
+                                    ? 'bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-200'
+                                    : 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200'
+                                }`}
+                              >
+                                {opt.assignedTechId
+                                  ? `Assigned: ${opt.assignedTechName || 'Tech'}`
+                                  : 'Unassigned'}
+                              </span>
+                              {opt.scheduledDate && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200">
+                                  Current: {opt.scheduledDate}
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-semibold text-ink truncate">
+                              {opt.taskLabel} • {opt.requestorName}
+                            </div>
+                            {opt.description && (
+                              <div className="text-[11px] text-ink-subtle truncate">
+                                {opt.description}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {selectedExistingTicket && !selectedExistingTicket.assignedTechId && isLead && (
+                <div>
+                  <label htmlFor="sched-existing-tech-select" className="block font-bold text-ink mb-1">
+                    Assign Technician &amp; Schedule *
+                  </label>
+                  <select
+                    id="sched-existing-tech-select"
+                    required
+                    value={techId}
+                    onChange={(e) => setTechId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-canvas border border-line text-ink font-semibold focus:outline-none focus:border-orange-500"
+                  >
+                    {assignableStaff.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.full_name} ({s.role.toUpperCase()})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {selectedExistingTicket?.scheduledDate && (
+                <div>
+                  <label htmlFor="sched-existing-reason" className="block font-bold text-ink mb-1">
+                    Reschedule Reason (optional)
+                  </label>
+                  <input
+                    id="sched-existing-reason"
+                    type="text"
+                    maxLength={250}
+                    value={existingReason}
+                    onChange={(e) => setExistingReason(e.target.value)}
+                    placeholder="e.g., Delayed parts or branch schedule shift..."
+                    className="w-full px-3 py-2 rounded-xl bg-canvas border border-line text-ink placeholder:text-ink-faint focus:outline-none focus:border-orange-500"
+                  />
+                </div>
+              )}
+
+              {formError && (
+                <p role="alert" className="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 font-medium">
+                  {formError}
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
           {/* 1. Technician + Scheduled Date + Mode */}
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-5 space-y-1.5">
@@ -725,6 +1047,8 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
               {formError}
             </p>
           )}
+            </>
+          )}
         </div>
 
         {/* Footer */}
@@ -739,11 +1063,25 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
           </button>
           <button
             type="submit"
-            disabled={isSubmitting || !techId || !locationId || !scheduledDate}
+            disabled={
+              isSubmitting ||
+              !scheduledDate ||
+              (!isEditing && createMode === 'EXISTING'
+                ? !selectedExistingTicket || (!selectedExistingTicket.assignedTechId && !techId)
+                : !techId || !locationId)
+            }
             className="px-5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors press-fx"
           >
             {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{isEditing ? 'Save Changes' : 'Schedule & Create Ticket'}</span>
+            <span>
+              {isEditing
+                ? 'Save Changes'
+                : createMode === 'EXISTING'
+                  ? selectedExistingTicket?.scheduledDate
+                    ? `Reschedule Ticket (${scheduledDate})`
+                    : `Schedule Ticket (${scheduledDate})`
+                  : 'Schedule & Create Ticket'}
+            </span>
           </button>
         </div>
       </form>
