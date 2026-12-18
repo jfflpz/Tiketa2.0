@@ -14,10 +14,11 @@ import {
   Plus,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { ticketsApi, extractApiErrorMessage } from '../../api/client';
 import { getAvailabilityMeta } from '../../utils/availability';
 import { StaffAvatar } from '../../components/common/StaffAvatar';
 import { getManilaDateIso, getManilaNow, toIsoDate } from '../../utils/manilaDate';
-import { ScheduleVisitModal } from './components/ScheduleVisitModal';
+import { ScheduleVisitModal, type UnscheduledTicketOption } from './components/ScheduleVisitModal';
 import {
   CalendarDetailModal,
   type UnifiedCalendarEntry,
@@ -139,6 +140,8 @@ function getStatusBorderStyle(status: string, isMissed = false): string {
 export const SharedCalendarView: React.FC = () => {
   const currentUser = useAppStore((state) => state.currentUser);
   const calendarData = useAppStore((state) => state.calendarData);
+  const tickets = useAppStore((state) => state.tickets);
+  const fetchQueueApi = useAppStore((state) => state.fetchQueueApi);
   const rescheduleRequests = useAppStore((state) => state.rescheduleRequests);
   const isLoadingCalendar = useAppStore((state) => state.isLoadingCalendar);
   const calendarError = useAppStore((state) => state.calendarError);
@@ -207,13 +210,15 @@ export const SharedCalendarView: React.FC = () => {
   }, [viewMode, monthGrid.dateFrom, monthGrid.dateTo, weekGrid.dateFrom, weekGrid.dateTo]);
 
   useEffect(() => {
-    fetchCalendarApi(activeRange.dateFrom, activeRange.dateTo, false);
+    fetchCalendarApi(activeRange.dateFrom, activeRange.dateTo, true);
     fetchRescheduleRequestsApi();
+    if (fetchQueueApi) void fetchQueueApi();
   }, [
     activeRange.dateFrom,
     activeRange.dateTo,
     fetchCalendarApi,
     fetchRescheduleRequestsApi,
+    fetchQueueApi,
   ]);
 
   // Escape & click-outside dismissal for Date Picker and Reschedule Modal
@@ -344,6 +349,55 @@ export const SharedCalendarView: React.FC = () => {
     return rescheduleRequests.filter((r) => r.status === reqFilter);
   }, [rescheduleRequests, reqFilter]);
 
+  const unscheduledAssignments = useMemo(
+    () =>
+      filteredAssignments.filter(
+        (item) => !item.scheduled_date && item.status !== 'CLSD' && item.status !== 'RESL'
+      ),
+    [filteredAssignments]
+  );
+
+  const unscheduledTicketOptions = useMemo<UnscheduledTicketOption[]>(() => {
+    const byId = new Map<string, UnscheduledTicketOption>();
+    for (const item of calendarData?.assignments || []) {
+      if (item.status === 'CLSD' || item.status === 'RESL') continue;
+      byId.set(item.ticket_id, {
+        ticketId: item.ticket_id,
+        ticketCode: item.ticket_code,
+        locationName: item.location_name || 'Branch',
+        requestorName: item.requestor_name || 'Requestor',
+        taskLabel: item.task_name || item.task_code || 'IT Support',
+        assignedTechId: item.assignee_id,
+        assignedTechName: item.assignee_name,
+        scheduledDate: item.scheduled_date,
+        status: item.status,
+        mode: item.mode,
+      });
+    }
+    for (const t of tickets || []) {
+      if (t.status === 'CLSD' || t.status === 'RESL') continue;
+      const techId = t.assigned_tech_id || t.workedById || null;
+      if (!byId.has(t.id)) {
+        byId.set(t.id, {
+          ticketId: t.id,
+          ticketCode: t.ticketCode,
+          locationName: t.location || 'Branch',
+          requestorName: t.requestor || 'Requestor',
+          taskLabel: t.task || 'IT Support',
+          description: t.description,
+          assignedTechId: techId,
+          assignedTechName: t.workedBy || null,
+          scheduledDate: t.scheduledDate || null,
+          status: t.status,
+          mode: t.mode,
+        });
+      }
+    }
+    const allOpts = Array.from(byId.values());
+    if (isLead) return allOpts;
+    return allOpts.filter((opt) => opt.assignedTechId === currentUser?.id);
+  }, [calendarData?.assignments, tickets, isLead, currentUser?.id]);
+
   const handleNavigatePrev = () => {
     setDatePickerOpen(false);
     if (viewMode === 'week') {
@@ -435,7 +489,7 @@ export const SharedCalendarView: React.FC = () => {
         {
           dateFrom: activeRange.dateFrom,
           dateTo: activeRange.dateTo,
-          includeUndated: false,
+          includeUndated: true,
         }
       );
       if (ok) setSelectedAssignment(null);
@@ -454,7 +508,7 @@ export const SharedCalendarView: React.FC = () => {
         {
           dateFrom: activeRange.dateFrom,
           dateTo: activeRange.dateTo,
-          includeUndated: false,
+          includeUndated: true,
         }
       );
     } finally {
@@ -468,7 +522,7 @@ export const SharedCalendarView: React.FC = () => {
       const ok = await deleteBranchScheduleApi(sched.id, {
         dateFrom: activeRange.dateFrom,
         dateTo: activeRange.dateTo,
-        includeUndated: false,
+        includeUndated: true,
       });
       if (ok) setSelectedEntry(null);
     } finally {
@@ -632,7 +686,7 @@ export const SharedCalendarView: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              fetchCalendarApi(activeRange.dateFrom, activeRange.dateTo, false);
+              fetchCalendarApi(activeRange.dateFrom, activeRange.dateTo, true);
               fetchRescheduleRequestsApi();
             }}
             className="p-2 rounded-xl bg-surface hover:bg-canvas border border-line text-ink-muted press-fx transition-colors shadow-2xs"
@@ -644,7 +698,7 @@ export const SharedCalendarView: React.FC = () => {
             />
           </button>
 
-          {isLead && (
+          {(isLead || unscheduledTicketOptions.length > 0) && (
             <button
               type="button"
               onClick={() => openCreateScheduleModal(todayIso)}
@@ -723,7 +777,7 @@ export const SharedCalendarView: React.FC = () => {
                                   {dayEntries.length}
                                 </span>
                               )}
-                              {isLead && cell.iso >= todayIso && (
+                              {(isLead || unscheduledTicketOptions.length > 0) && cell.iso >= todayIso && (
                                 <button
                                   type="button"
                                   onClick={() => openCreateScheduleModal(cell.iso)}
@@ -836,38 +890,59 @@ export const SharedCalendarView: React.FC = () => {
                         ) : (
                           dayEntries.map((entry) => {
                             const { isMissed } = getEntryVisualState(entry, todayIso);
+                            const canQuickResched = Boolean(
+                              entry.assignment &&
+                                (isLead || entry.technicianId === currentUser?.id) &&
+                                entry.assignment.status !== 'RESL' &&
+                                entry.assignment.status !== 'CLSD'
+                            );
                             return (
-                              <button
+                              <div
                                 key={entry.key}
-                                type="button"
-                                onClick={() => setSelectedEntry(entry)}
-                                className={`w-full text-left p-2 rounded-xl border text-[11px] flex items-center gap-2 transition-all press-fx ${getStatusBorderStyle(
+                                className={`w-full p-2 rounded-xl border text-[11px] flex items-center gap-1.5 transition-all ${getStatusBorderStyle(
                                   entry.status,
                                   isMissed
                                 )}`}
                               >
-                                <div className="relative shrink-0">
-                                  <StaffAvatar
-                                    name={entry.technicianName}
-                                    avatarUrl={entry.technicianAvatar}
-                                    size="xs"
-                                    className={getAvatarRingClass(entry.status, isMissed)}
-                                  />
-                                  <span
-                                    className={`w-2 h-2 rounded-full border border-surface absolute -bottom-0.5 -right-0.5 ${getAvatarStatusDot(
-                                      entry.status,
-                                      isMissed
-                                    )}`}
-                                  />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="font-bold truncate">{entry.technicianName}</div>
-                                  <div className="text-[10px] opacity-85 truncate">
-                                    {entry.locationName || entry.visitType || 'Branch'}
-                                    {isMissed ? ' • Missed' : ''}
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedEntry(entry)}
+                                  className="min-w-0 flex-1 text-left flex items-center gap-2 press-fx"
+                                >
+                                  <div className="relative shrink-0">
+                                    <StaffAvatar
+                                      name={entry.technicianName}
+                                      avatarUrl={entry.technicianAvatar}
+                                      size="xs"
+                                      className={getAvatarRingClass(entry.status, isMissed)}
+                                    />
+                                    <span
+                                      className={`w-2 h-2 rounded-full border border-surface absolute -bottom-0.5 -right-0.5 ${getAvatarStatusDot(
+                                        entry.status,
+                                        isMissed
+                                      )}`}
+                                    />
                                   </div>
-                                </div>
-                              </button>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-bold truncate">{entry.technicianName}</div>
+                                    <div className="text-[10px] opacity-85 truncate">
+                                      {entry.locationName || entry.visitType || 'Branch'}
+                                      {isMissed ? ' • Missed' : ''}
+                                    </div>
+                                  </div>
+                                </button>
+                                {canQuickResched && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenReschedule(entry.assignment!)}
+                                    title="Reschedule visit"
+                                    aria-label={`Reschedule ${entry.ticketCode || entry.technicianName}`}
+                                    className="px-1.5 py-1 rounded-lg bg-surface hover:bg-orange-500 text-orange-600 hover:text-white border border-line text-[10px] font-bold shrink-0 transition-colors"
+                                  >
+                                    Reschedule
+                                  </button>
+                                )}
+                              </div>
                             );
                           })
                         )}
@@ -903,17 +978,25 @@ export const SharedCalendarView: React.FC = () => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {entries.map((entry) => {
                         const { isDone, isMissed } = getEntryVisualState(entry, todayIso);
+                        const canQuickResched = Boolean(
+                          entry.assignment &&
+                            (isLead || entry.technicianId === currentUser?.id) &&
+                            entry.assignment.status !== 'RESL' &&
+                            entry.assignment.status !== 'CLSD'
+                        );
                         return (
-                          <button
+                          <div
                             key={entry.key}
-                            type="button"
-                            onClick={() => setSelectedEntry(entry)}
-                            className={`text-left p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-all press-fx ${getStatusBorderStyle(
+                            className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-all ${getStatusBorderStyle(
                               entry.status,
                               isMissed
                             )}`}
                           >
-                            <div className="flex items-center gap-3 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedEntry(entry)}
+                              className="flex items-center gap-3 min-w-0 flex-1 text-left press-fx"
+                            >
                               <div className="relative shrink-0">
                                 <StaffAvatar
                                   name={entry.technicianName}
@@ -937,19 +1020,30 @@ export const SharedCalendarView: React.FC = () => {
                                   {entry.visitType ? ` • ${entry.visitType}` : ''}
                                 </div>
                               </div>
+                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {canQuickResched && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenReschedule(entry.assignment!)}
+                                  className="px-2 py-1 rounded-lg bg-surface hover:bg-orange-500 text-orange-600 hover:text-white border border-line text-[10px] font-bold transition-colors press-fx"
+                                >
+                                  Reschedule
+                                </button>
+                              )}
+                              <span
+                                className={`px-2 py-0.5 rounded-full border text-[10px] font-bold capitalize shrink-0 ${
+                                  isMissed
+                                    ? 'bg-yellow-400/25 border-yellow-400 text-yellow-900 dark:text-yellow-200'
+                                    : isDone
+                                      ? 'bg-zinc-200/70 border-zinc-300 text-zinc-700 dark:bg-zinc-800 dark:border-zinc-600 dark:text-zinc-300'
+                                      : 'bg-surface border-line text-ink-muted'
+                                }`}
+                              >
+                                {isMissed ? 'Missed' : entry.status}
+                              </span>
                             </div>
-                            <span
-                              className={`px-2 py-0.5 rounded-full border text-[10px] font-bold capitalize shrink-0 ${
-                                isMissed
-                                  ? 'bg-yellow-400/25 border-yellow-400 text-yellow-900 dark:text-yellow-200'
-                                  : isDone
-                                    ? 'bg-zinc-200/70 border-zinc-300 text-zinc-700 dark:bg-zinc-800 dark:border-zinc-600 dark:text-zinc-300'
-                                    : 'bg-surface border-line text-ink-muted'
-                              }`}
-                            >
-                              {isMissed ? 'Missed' : entry.status}
-                            </span>
-                          </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -962,6 +1056,53 @@ export const SharedCalendarView: React.FC = () => {
 
         {/* RIGHT RAIL (4 Columns) */}
         <div className="xl:col-span-4 space-y-4">
+          {unscheduledAssignments.length > 0 && (
+            <div className="bg-surface border border-amber-300/80 dark:border-amber-800/70 rounded-2xl p-5 shadow-card space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-line-subtle">
+                <h3 className="text-sm font-bold text-ink">
+                  Needs Visit Date ({unscheduledAssignments.length})
+                </h3>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200">
+                  Unscheduled
+                </span>
+              </div>
+              <div className="space-y-2 max-h-[240px] overflow-y-auto pr-0.5">
+                {unscheduledAssignments.map((item) => {
+                  const canSchedule = item.assignee_id === currentUser?.id;
+                  return (
+                    <div
+                      key={item.ticket_id}
+                      className="p-2.5 rounded-xl bg-canvas border border-line flex items-center justify-between gap-2 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTicketId(item.ticket_id)}
+                        className="text-left min-w-0 flex-1 hover:underline"
+                      >
+                        <div className="font-mono font-bold text-ink truncate">
+                          {item.ticket_code} • {item.location_name || 'Branch'}
+                        </div>
+                        <div className="text-[11px] text-ink-subtle truncate">
+                          {item.assignee_name}
+                          {item.requestor_name ? ` • ${item.requestor_name}` : ''}
+                        </div>
+                      </button>
+                      {canSchedule && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReschedule(item)}
+                          className="px-2.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-bold shrink-0 press-fx"
+                        >
+                          Set Date
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* 1. Upcoming & Reschedules */}
           <div className="bg-surface border border-line rounded-2xl p-5 shadow-card space-y-3.5">
             <div className="flex items-center justify-between gap-2">
@@ -1171,8 +1312,12 @@ export const SharedCalendarView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <CalendarClock className="w-4 h-4 text-orange-500" />
                   <h3 className="text-sm font-bold text-ink">
-                    {isLead ? 'Move Schedule' : 'Request Reschedule'} —{' '}
-                    {selectedAssignment.ticket_code}
+                    {!selectedAssignment.scheduled_date
+                      ? 'Set Planned Visit Date'
+                      : isLead
+                        ? 'Move Schedule'
+                        : 'Request Reschedule'}{' '}
+                    — {selectedAssignment.ticket_code}
                   </h3>
                 </div>
                 <button
@@ -1233,7 +1378,13 @@ export const SharedCalendarView: React.FC = () => {
                     className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition-colors press-fx"
                   >
                     {isSubmittingReschedule && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{isLead ? 'Confirm Move' : 'Submit Request'}</span>
+                    <span>
+                      {!selectedAssignment.scheduled_date
+                        ? 'Set Visit Date'
+                        : isLead
+                          ? 'Confirm Move'
+                          : 'Submit Request'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -1266,6 +1417,50 @@ export const SharedCalendarView: React.FC = () => {
         editingSchedule={editingSchedule}
         initialDate={presetScheduleDate}
         staffList={staffList}
+        isLead={isLead}
+        unscheduledTickets={unscheduledTicketOptions}
+        onScheduleExistingTicket={async ({ ticketId, scheduledDate, technicianId, reason }) => {
+          const opt = unscheduledTicketOptions.find((t) => t.ticketId === ticketId);
+          if (opt && !opt.assignedTechId) {
+            if (!technicianId) {
+              addToast('Technician Required', 'Select a technician to assign.', 'warning');
+              return false;
+            }
+            try {
+              await ticketsApi.assignTicket(ticketId, technicianId, scheduledDate);
+              addToast(
+                'Ticket Scheduled',
+                `${opt.ticketCode} assigned and scheduled for ${scheduledDate}.`,
+                'success'
+              );
+              await Promise.all([
+                fetchCalendarApi(activeRange.dateFrom, activeRange.dateTo, true),
+                fetchQueueApi ? fetchQueueApi() : Promise.resolve(),
+              ]);
+              return true;
+            } catch (err: unknown) {
+              addToast(
+                'Schedule Failed',
+                extractApiErrorMessage(err, 'Failed to assign and schedule ticket'),
+                'warning'
+              );
+              return false;
+            }
+          }
+          const ok = await rescheduleAssignmentApi(
+            ticketId,
+            { proposed_date: scheduledDate, reason: reason ?? null },
+            {
+              dateFrom: activeRange.dateFrom,
+              dateTo: activeRange.dateTo,
+              includeUndated: true,
+            }
+          );
+          if (ok && fetchQueueApi) {
+            await fetchQueueApi();
+          }
+          return ok;
+        }}
         onClose={() => {
           setScheduleModalOpen(false);
           setEditingSchedule(null);
@@ -1274,14 +1469,14 @@ export const SharedCalendarView: React.FC = () => {
           createBranchScheduleApi(payload, {
             dateFrom: activeRange.dateFrom,
             dateTo: activeRange.dateTo,
-            includeUndated: false,
+            includeUndated: true,
           })
         }
         onUpdate={(id, payload) =>
           updateBranchScheduleApi(id, payload, {
             dateFrom: activeRange.dateFrom,
             dateTo: activeRange.dateTo,
-            includeUndated: false,
+            includeUndated: true,
           })
         }
       />

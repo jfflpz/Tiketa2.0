@@ -198,7 +198,7 @@ export const TicketQueueTable: React.FC<TicketQueueTableProps> = ({
                       >
                         <option value="" disabled>Assign Tech...</option>
                         {itTeamMembers
-                          .filter((m) => (m.systemRole === 'it' || m.systemRole === 'intern') && m.is_active !== false)
+                          .filter((m) => (m.systemRole === 'it' || m.systemRole === 'intern' || m.systemRole === 'admin') && m.is_active !== false)
                           .map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.name}

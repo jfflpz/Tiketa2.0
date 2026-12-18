@@ -167,7 +167,7 @@ export const TicketQueueKanbanBoard: React.FC<TicketQueueKanbanBoardProps> = ({
                       >
                         <option value="" disabled>Dispatch Tech...</option>
                         {itTeamMembers
-                          .filter((m) => (m.systemRole === 'it' || m.systemRole === 'intern') && m.is_active !== false)
+                          .filter((m) => (m.systemRole === 'it' || m.systemRole === 'intern' || m.systemRole === 'admin') && m.is_active !== false)
                           .map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.name}

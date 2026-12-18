@@ -406,10 +406,10 @@ async def create_branch_schedule(
     tech = await db.get(User, body.technician_id)
     if not tech or not tech.is_active:
         raise HTTPException(404, "Assigned technician not found or inactive")
-    if tech.role not in ("it", "intern", "admin", "supervisor"):
+    if tech.role not in ("it", "intern", "admin"):
         raise HTTPException(
             422,
-            "Assigned technician must have an active IT, intern, supervisor, or admin role",
+            "Assigned technician must have an active IT, intern, or admin role",
         )
     loc = await db.get(Location, body.location_id)
     if not loc:
@@ -651,10 +651,10 @@ async def update_branch_schedule(
         tech = await db.get(User, body.technician_id)
         if not tech or not tech.is_active:
             raise HTTPException(404, "Assigned technician not found or inactive")
-        if tech.role not in ("it", "intern", "supervisor", "admin"):
+        if tech.role not in ("it", "intern", "admin"):
             raise HTTPException(
                 422,
-                "Assigned technician must have an active IT, intern, supervisor, or admin role",
+                "Assigned technician must have an active IT, intern, or admin role",
             )
         prev_tech_id = sched.technician_id
         sched.technician_id = body.technician_id
@@ -774,7 +774,9 @@ async def reschedule_assignment(
         raise HTTPException(409, "Cannot reschedule resolved or closed tickets")
     if not ticket.assigned_tech_id:
         raise HTTPException(409, "Unassigned tickets cannot be rescheduled")
-    if ticket.assigned_tech_id != user.id:
+    is_initial_schedule = ticket.scheduled_date is None
+    is_lead = user.role in ("admin", "supervisor")
+    if ticket.assigned_tech_id != user.id and not is_lead:
         raise HTTPException(403, "You can only reschedule your own assigned work")
     if ticket.scheduled_date == body.proposed_date:
         raise HTTPException(409, "Proposed date matches the current scheduled date")
@@ -783,23 +785,26 @@ async def reschedule_assignment(
     reason = body.reason.strip() if body.reason else None
     action_time = now()
 
-    if user.role in ("admin", "supervisor"):
+    if is_initial_schedule or is_lead:
         prev_date = ticket.scheduled_date
         ticket.scheduled_date = body.proposed_date
         ticket.updated_at = action_time
+        changes_payload: dict = {
+            "scheduled_date": {
+                "from": str(prev_date) if prev_date else None,
+                "to": str(body.proposed_date),
+            }
+        }
+        if reason:
+            changes_payload["reason"] = reason
         record_ticket_event(
             db,
             ticket_id=ticket.id,
-            event_type="rescheduled",
+            event_type="visit_scheduled" if is_initial_schedule else "rescheduled",
             actor_id=user.id,
             actor_name=user.full_name,
             actor_role=user.role,
-            changes={
-                "scheduled_date": {
-                    "from": str(prev_date) if prev_date else None,
-                    "to": str(body.proposed_date),
-                }
-            },
+            changes=changes_payload,
             at=action_time,
         )
         await db.commit()

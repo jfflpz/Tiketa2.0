@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Fingerprint, X, AlertCircle, Loader2, Building2, Briefcase } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
-import type { EmployeeCreateInput } from '../../../api/client';
+import type { EmployeeProfileRequestCreateInput } from '../../../api/client';
 import { formatPersonNameLastFirst } from '../../../utils/nameFormat';
+import { DuplicateNameWarning } from '../../../components/common/DuplicateNameWarning';
 
 export interface AddEmployeeModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: EmployeeCreateInput) => Promise<boolean>;
+  onSubmit: (data: EmployeeProfileRequestCreateInput) => Promise<boolean>;
   subtitle?: string;
   submitLabel?: string;
 }
@@ -24,6 +25,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
 
   const [empId, setEmpId] = useState('');
+  const [isIdPending, setIsIdPending] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [companyId, setCompanyId] = useState('');
@@ -85,14 +87,15 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
     const cleanName = formatPersonNameLastFirst(name);
     const cleanEmail = email.trim().toLowerCase();
 
-    if (!cleanEmpId) {
-      setFormError('Employee ID is required.');
-      return;
-    }
-
-    if (!/^[0-9]{1,50}$/.test(cleanEmpId)) {
-      setFormError('Employee ID must consist only of 1-50 numbers (no letters or FS- prefix).');
-      return;
+    if (!isIdPending) {
+      if (!cleanEmpId) {
+        setFormError('Employee ID is required unless marked pending HR ID.');
+        return;
+      }
+      if (!/^[0-9]{1,50}$/.test(cleanEmpId)) {
+        setFormError('Employee ID must consist only of 1-50 numbers (no letters or FS- prefix).');
+        return;
+      }
     }
 
     if (!cleanName) {
@@ -113,7 +116,8 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
     setIsSubmitting(true);
     try {
       const success = await onSubmit({
-        employee_id: cleanEmpId,
+        employee_id: isIdPending ? null : cleanEmpId,
+        is_id_pending: isIdPending,
         full_name: cleanName,
         email: cleanEmail || null,
         company_id: companyId,
@@ -123,6 +127,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
 
       if (success) {
         setEmpId('');
+        setIsIdPending(false);
         setName('');
         setEmail('');
         setFormError(null);
@@ -173,20 +178,40 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
           <div>
-            <label className="font-semibold text-zinc-700 block mb-1">
-              Employee ID <span className="text-rose-500">*</span>
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="font-semibold text-zinc-700">
+                Employee ID {!isIdPending && <span className="text-rose-500">*</span>}
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isIdPending}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setIsIdPending(checked);
+                    if (checked) setEmpId('');
+                  }}
+                  className="rounded border-line text-orange-500 focus:ring-orange-500"
+                />
+                <span>ID not declared yet</span>
+              </label>
+            </div>
             <input
               type="text"
-              required
+              required={!isIdPending}
+              disabled={isIdPending}
               inputMode="numeric"
               pattern="^[0-9]{1,50}$"
-              placeholder="e.g. 1042"
+              placeholder={isIdPending ? 'Will auto-assign provisional NE-xxxx ID' : 'e.g. 1042'}
               value={empId}
               onChange={(e) => setEmpId(e.target.value)}
-              className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-mono font-bold text-ink focus:outline-none focus:border-orange-500"
+              className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-mono font-bold text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
             />
-            <span className="text-[10px] text-zinc-400 block mt-0.5">Numeric only (no letters)</span>
+            <span className="text-[10px] text-zinc-400 block mt-0.5">
+              {isIdPending
+                ? 'Creates a provisional NE-ID until Admin or Supervisor promotes it with an official HR Employee ID.'
+                : 'Numeric only (no letters)'}
+            </span>
           </div>
 
           {/* Full Name */}
@@ -204,6 +229,8 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
               className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
             />
           </div>
+
+          <DuplicateNameWarning fullName={name} locationId={locationId} departmentId={deptId} />
 
           {/* Email Address (Optional for imported / unverified staff) */}
           <div>

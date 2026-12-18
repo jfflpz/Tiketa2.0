@@ -203,7 +203,7 @@ export const EmployeeDirectoryView: React.FC = () => {
                     <div>
                       <div className="font-bold text-ink">{p.full_name}</div>
                       <div className="font-mono text-[11px] text-ink-subtle">
-                        ID #{p.employee_id}{p.email ? ` • ${p.email}` : ''}
+                        {p.is_id_pending ? 'Pending HR ID (NE)' : `ID #${p.employee_id}`}{p.email ? ` • ${p.email}` : ''}
                       </div>
                     </div>
                     <span

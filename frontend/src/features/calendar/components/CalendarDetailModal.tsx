@@ -187,7 +187,7 @@ export const CalendarDetailModal: React.FC<CalendarDetailModalProps> = ({
   const isMissed = Boolean(!isDone && entry.scheduledDate && entry.scheduledDate < todayManilaIso);
   const isOwner = Boolean(currentUserId && currentUserId === entry.technicianId);
   const canRescheduleTicket = Boolean(
-    assign && isOwner && assign.status !== 'RESL' && assign.status !== 'CLSD'
+    assign && (isOwner || isLead) && assign.status !== 'RESL' && assign.status !== 'CLSD'
   );
 
   const reasonText =
@@ -550,7 +550,7 @@ export const CalendarDetailModal: React.FC<CalendarDetailModalProps> = ({
                 className="px-2.5 py-1.5 rounded-lg bg-surface hover:bg-orange-50 border border-line hover:border-orange-300 text-ink font-semibold inline-flex items-center gap-1 transition-colors"
               >
                 <CalendarClock className="w-3 h-3 text-orange-500" />
-                <span>{isLead ? 'Move Schedule' : 'Request Reschedule'}</span>
+                <span>{isLead ? 'Reschedule' : 'Request Reschedule'}</span>
               </button>
             )}
           </div>

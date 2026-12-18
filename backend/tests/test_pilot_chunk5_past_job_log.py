@@ -93,14 +93,32 @@ async def test_past_job_log_creates_closed_ticket_with_computed_duration(
     assert approved["status"] == "approved"
     assert approved["approved_ticket_id"] is not None
 
-    # Supervisor direct past-job creation creates CLSD immediately
+    # Supervisors cannot be assigned as past-job worker (422)
+    assert (
+        await client.post(
+            "/api/v1/tickets/past-job",
+            json={
+                "employee_id": "1042",
+                "task_code": "PRN-TS",
+                "mode": "SITE",
+                "assigned_tech_id": str(sup.id),
+                "date_started": "2026-12-15",
+                "time_started": "09:00:00",
+                "date_finished": "2026-12-15",
+                "time_finished": "09:15:30",
+            },
+            headers=accounts["supervisor"],
+        )
+    ).status_code == 422
+
+    # Supervisor direct past-job creation for an eligible IT worker creates CLSD immediately
     res = await client.post(
         "/api/v1/tickets/past-job",
         json={
             "employee_id": "1042",
             "task_code": "PRN-TS",
             "mode": "SITE",
-            "assigned_tech_id": str(sup.id),
+            "assigned_tech_id": str(tech.id),
             "date_started": "2026-12-15",
             "time_started": "09:00:00",
             "date_finished": "2026-12-15",

@@ -1526,6 +1526,18 @@
       "AssignInput": {
         "additionalProperties": false,
         "properties": {
+          "scheduled_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled Date"
+          },
           "technician_id": {
             "format": "uuid",
             "title": "Technician Id",
@@ -1536,6 +1548,44 @@
           "technician_id"
         ],
         "title": "AssignInput",
+        "type": "object"
+      },
+      "AutoCreateUnlinkedOut": {
+        "properties": {
+          "created_requesters": {
+            "title": "Created Requesters",
+            "type": "integer"
+          },
+          "duplicate_candidates_found": {
+            "title": "Duplicate Candidates Found",
+            "type": "integer"
+          },
+          "linked_tickets": {
+            "title": "Linked Tickets",
+            "type": "integer"
+          },
+          "linked_to_existing": {
+            "title": "Linked To Existing",
+            "type": "integer"
+          },
+          "skipped_ambiguous": {
+            "title": "Skipped Ambiguous",
+            "type": "integer"
+          },
+          "skipped_placeholders": {
+            "title": "Skipped Placeholders",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created_requesters",
+          "linked_to_existing",
+          "linked_tickets",
+          "skipped_placeholders",
+          "skipped_ambiguous",
+          "duplicate_candidates_found"
+        ],
+        "title": "AutoCreateUnlinkedOut",
         "type": "object"
       },
       "AvailabilityUpdate": {
@@ -3984,6 +4034,211 @@
         "title": "DepartmentUpdate",
         "type": "object"
       },
+      "DuplicateCandidateParty": {
+        "properties": {
+          "company_id": {
+            "format": "uuid",
+            "title": "Company Id",
+            "type": "string"
+          },
+          "company_name": {
+            "default": "",
+            "title": "Company Name",
+            "type": "string"
+          },
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "department_name": {
+            "default": "",
+            "title": "Department Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "identifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifier"
+          },
+          "is_id_pending": {
+            "default": false,
+            "title": "Is Id Pending",
+            "type": "boolean"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "location_name": {
+            "default": "",
+            "title": "Location Name",
+            "type": "string"
+          },
+          "requester_id": {
+            "format": "uuid",
+            "title": "Requester Id",
+            "type": "string"
+          },
+          "requester_type": {
+            "enum": [
+              "employee",
+              "nonemployee"
+            ],
+            "title": "Requester Type",
+            "type": "string"
+          },
+          "ticket_count": {
+            "default": 0,
+            "title": "Ticket Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requester_id",
+          "requester_type",
+          "full_name",
+          "company_id",
+          "location_id",
+          "department_id"
+        ],
+        "title": "DuplicateCandidateParty",
+        "type": "object"
+      },
+      "DuplicateMatchItem": {
+        "properties": {
+          "company_name": {
+            "default": "",
+            "title": "Company Name",
+            "type": "string"
+          },
+          "department_name": {
+            "default": "",
+            "title": "Department Name",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "identifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifier"
+          },
+          "is_id_pending": {
+            "default": false,
+            "title": "Is Id Pending",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "employee",
+              "nonemployee"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "location_name": {
+            "default": "",
+            "title": "Location Name",
+            "type": "string"
+          },
+          "match_reason": {
+            "title": "Match Reason",
+            "type": "string"
+          },
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          },
+          "requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requester Id"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "record_id",
+          "full_name",
+          "match_reason",
+          "score"
+        ],
+        "title": "DuplicateMatchItem",
+        "type": "object"
+      },
+      "DuplicatePairOut": {
+        "properties": {
+          "can_swap": {
+            "title": "Can Swap",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DuplicateCandidateParty"
+          },
+          "target": {
+            "$ref": "#/components/schemas/DuplicateCandidateParty"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "reason",
+          "score",
+          "can_swap"
+        ],
+        "title": "DuplicatePairOut",
+        "type": "object"
+      },
       "EmailChangeConfirm": {
         "additionalProperties": false,
         "properties": {
@@ -4157,17 +4412,27 @@
             "title": "Email"
           },
           "employee_id": {
-            "maxLength": 50,
-            "minLength": 1,
-            "pattern": "^[0-9]{1,50}$",
-            "title": "Employee Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Id"
           },
           "full_name": {
             "maxLength": 150,
             "minLength": 2,
             "title": "Full Name",
             "type": "string"
+          },
+          "is_id_pending": {
+            "default": false,
+            "title": "Is Id Pending",
+            "type": "boolean"
           },
           "location_id": {
             "format": "uuid",
@@ -4176,7 +4441,6 @@
           }
         },
         "required": [
-          "employee_id",
           "full_name",
           "company_id",
           "location_id",
@@ -4198,6 +4462,18 @@
               }
             ],
             "title": "Approved Employee Id"
+          },
+          "approved_requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Requester Id"
           },
           "company_id": {
             "format": "uuid",
@@ -4236,8 +4512,15 @@
             "title": "Email"
           },
           "employee_id": {
-            "title": "Employee Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Id"
           },
           "full_name": {
             "title": "Full Name",
@@ -4247,6 +4530,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_id_pending": {
+            "default": false,
+            "title": "Is Id Pending",
+            "type": "boolean"
           },
           "location_id": {
             "format": "uuid",
@@ -4332,7 +4620,6 @@
         },
         "required": [
           "id",
-          "employee_id",
           "full_name",
           "company_id",
           "location_id",
@@ -4968,6 +5255,59 @@
         "title": "Login",
         "type": "object"
       },
+      "MergeRequestersInput": {
+        "additionalProperties": false,
+        "properties": {
+          "source_requester_id": {
+            "format": "uuid",
+            "title": "Source Requester Id",
+            "type": "string"
+          },
+          "target_requester_id": {
+            "format": "uuid",
+            "title": "Target Requester Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_requester_id",
+          "target_requester_id"
+        ],
+        "title": "MergeRequestersInput",
+        "type": "object"
+      },
+      "MergeRequestersOut": {
+        "properties": {
+          "merged_assets": {
+            "title": "Merged Assets",
+            "type": "integer"
+          },
+          "merged_delegations": {
+            "title": "Merged Delegations",
+            "type": "integer"
+          },
+          "merged_past_jobs": {
+            "title": "Merged Past Jobs",
+            "type": "integer"
+          },
+          "merged_tickets": {
+            "title": "Merged Tickets",
+            "type": "integer"
+          },
+          "target": {
+            "$ref": "#/components/schemas/RequesterOut"
+          }
+        },
+        "required": [
+          "target",
+          "merged_tickets",
+          "merged_assets",
+          "merged_delegations",
+          "merged_past_jobs"
+        ],
+        "title": "MergeRequestersOut",
+        "type": "object"
+      },
       "NonEmployeeRequesterCreate": {
         "additionalProperties": false,
         "properties": {
@@ -5011,6 +5351,11 @@
             "minLength": 2,
             "title": "Full Name",
             "type": "string"
+          },
+          "is_id_pending": {
+            "default": false,
+            "title": "Is Id Pending",
+            "type": "boolean"
           },
           "location_id": {
             "format": "uuid",
@@ -6360,6 +6705,11 @@
           },
           "is_active": {
             "title": "Is Active",
+            "type": "boolean"
+          },
+          "is_id_pending": {
+            "default": false,
+            "title": "Is Id Pending",
             "type": "boolean"
           },
           "location_id": {
@@ -11879,6 +12229,32 @@
         ]
       }
     },
+    "/api/v1/directory/auto-create-unlinked": {
+      "post": {
+        "operationId": "auto_create_from_unlinked_logs_api_v1_directory_auto_create_unlinked_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoCreateUnlinkedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Auto Create From Unlinked Logs",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
     "/api/v1/directory/complete-email": {
       "patch": {
         "operationId": "complete_missing_email_api_v1_directory_complete_email_patch",
@@ -11920,6 +12296,147 @@
           }
         ],
         "summary": "Complete Missing Email",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
+    "/api/v1/directory/duplicate-candidates": {
+      "get": {
+        "operationId": "list_duplicate_candidates_api_v1_directory_duplicate_candidates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DuplicatePairOut"
+                  },
+                  "title": "Response List Duplicate Candidates Api V1 Directory Duplicate Candidates Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Duplicate Candidates",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
+    "/api/v1/directory/duplicate-check": {
+      "get": {
+        "operationId": "check_duplicate_names_api_v1_directory_duplicate_check_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "full_name",
+            "required": true,
+            "schema": {
+              "maxLength": 150,
+              "minLength": 2,
+              "title": "Full Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "location_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Location Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "department_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DuplicateMatchItem"
+                  },
+                  "title": "Response Check Duplicate Names Api V1 Directory Duplicate Check Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check Duplicate Names",
         "tags": [
           "Directory"
         ]
@@ -12042,6 +12559,52 @@
           }
         ],
         "summary": "Incomplete Summary",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
+    "/api/v1/directory/merge-requesters": {
+      "post": {
+        "operationId": "merge_requesters_api_v1_directory_merge_requesters_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeRequestersInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeRequestersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Merge Requesters",
         "tags": [
           "Directory"
         ]

@@ -1729,7 +1729,7 @@ async def update_service_record(
         if (
             not target_tech
             or not target_tech.is_active
-            or target_tech.role not in ("intern", "it", "supervisor", "admin")
+            or target_tech.role not in ("intern", "it", "admin")
         ):
             raise HTTPException(422, "Assigned technician not found or inactive")
         if row.assigned_tech_id != target_tech.id:
@@ -1764,14 +1764,14 @@ async def update_service_record(
                     select(User).where(
                         User.id.in_(desired_ids),
                         User.is_active.is_(True),
-                        User.role.in_(("intern", "it", "supervisor", "admin")),
+                        User.role.in_(("intern", "it", "admin")),
                     )
                 )
             ).all()
             if len(valid_users) != len(desired_ids):
                 raise HTTPException(
                     422,
-                    "All co-workers must be active IT, intern, supervisor, or admin staff",
+                    "All co-workers must be active IT, intern, or admin staff",
                 )
         primary_id = row.assigned_tech_id
         desired_secondary = [uid for uid in desired_ids if uid != primary_id]
@@ -2022,17 +2022,46 @@ async def assign_ticket(
 
     if (
         not target_tech
-        or target_tech.role not in ("it", "intern", "supervisor", "admin")
+        or target_tech.role not in ("it", "intern", "admin")
         or not target_tech.is_active
     ):
         raise HTTPException(
             422,
-            "Target technician must be an active technician with IT, intern, supervisor, or admin role",
+            "Target technician must be an active technician with IT, intern, or admin role",
         )
 
-    # Idempotent no-op if already assigned to this technician
+    if body.scheduled_date is not None:
+        if body.scheduled_date < local(now()).date():
+            raise HTTPException(422, "Scheduled visit date cannot be in the past")
+
+    # Idempotent no-op if already assigned to this technician (unless also setting scheduled_date)
 
     if row.assigned_tech_id == target_tech.id:
+        if (
+            body.scheduled_date is not None
+            and row.scheduled_date != body.scheduled_date
+        ):
+            prev_sched = row.scheduled_date
+            row.scheduled_date = body.scheduled_date
+            row.updated_at = now()
+            record_ticket_event(
+                db,
+                ticket_id=row.id,
+                event_type="visit_scheduled" if prev_sched is None else "rescheduled",
+                actor_id=user.id,
+                actor_name=user.full_name,
+                actor_role=user.role,
+                changes={
+                    "scheduled_date": {
+                        "from": str(prev_sched) if prev_sched else None,
+                        "to": str(body.scheduled_date),
+                    }
+                },
+                at=row.updated_at,
+            )
+            await db.commit()
+            await invalidate_queue_version()
+
         res = ticket_view(row)
 
         res["technician_name"] = target_tech.full_name
@@ -2074,12 +2103,14 @@ async def assign_ticket(
 
     prev_status = row.status
     prev_tech = row.assigned_tech_id
+    prev_sched = row.scheduled_date
     if row.status == "OPEN":
-        if row.scheduled_date is None:
-            row.scheduled_date = local(current_time).date()
         row.status = "PROG"
 
         row.started_at = current_time
+
+    if body.scheduled_date is not None:
+        row.scheduled_date = body.scheduled_date
 
     row.assigned_tech_id = target_tech.id
     if prev_status == "OPEN":
@@ -2098,6 +2129,11 @@ async def assign_ticket(
     }
     if prev_status != row.status:
         assign_changes["status"] = {"from": prev_status, "to": row.status}
+    if body.scheduled_date is not None and prev_sched != body.scheduled_date:
+        assign_changes["scheduled_date"] = {
+            "from": str(prev_sched) if prev_sched else None,
+            "to": str(body.scheduled_date),
+        }
 
     record_ticket_event(
         db,

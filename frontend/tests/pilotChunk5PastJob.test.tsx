@@ -89,13 +89,13 @@ describe('Pilot Chunk 5 Frontend: Past IT Job Logs Modal', () => {
     });
     useAppStore.setState({
       currentUser: {
-        id: 'u-sup-1',
-        name: 'Supervisor One',
-        username: 'sup1',
-        email: 'sup1@fivestar.com',
-        role: 'supervisor',
-        title: 'IT Supervisor',
-        avatar: 'SO',
+        id: 'u-admin-1',
+        name: 'Admin One',
+        username: 'admin1',
+        email: 'admin1@fivestar.com',
+        role: 'admin',
+        title: 'IT Admin',
+        avatar: 'AO',
       },
       tickets: [],
       serverDictionaries: dicts,
@@ -160,15 +160,44 @@ describe('Pilot Chunk 5 Frontend: Past IT Job Logs Modal', () => {
     });
   });
 
-  it('allows saving with all fields left blank as an optional placeholder', async () => {
+  it('allows saving with all fields left blank as an optional placeholder and excludes supervisors from worker dropdown', async () => {
     render(<JobLogSheetView />);
     fireEvent.click(screen.getByRole('button', { name: /Log Past Job/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Save Past Job Log' }));
     await waitFor(() => {
       expect(ticketsApi.createPastJobLog).toHaveBeenCalledWith({
-        assigned_tech_id: 'u-sup-1',
+        assigned_tech_id: 'u-admin-1',
       });
     });
+
+    // Switch to supervisor actor with mixed team members -> supervisors excluded from Worked By dropdown
+    cleanup();
+    useAppStore.setState({
+      currentUser: {
+        id: 'u-sup-1',
+        name: 'Supervisor One',
+        username: 'sup1',
+        email: 'sup1@fivestar.com',
+        role: 'supervisor',
+        title: 'IT Supervisor',
+        avatar: 'SO',
+      },
+      itTeamMembers: [
+        { id: 'u-sup-2', name: 'Other Supervisor', systemRole: 'supervisor', role: 'Field Technician', department: 'IT', primaryLocation: 'Pasay', email: 's2@fs.com', avatar: 'OS', is_active: true },
+        { id: 'u-it-1', name: 'Carlos Tech', systemRole: 'it', role: 'Field Technician', department: 'IT', primaryLocation: 'Pasay', email: 'it@fs.com', avatar: 'CT', is_active: true },
+        { id: 'u-int-1', name: 'Pat Intern', systemRole: 'intern', role: 'Intern', department: 'IT', primaryLocation: 'Pasay', email: 'in@fs.com', avatar: 'PI', is_active: true },
+        { id: 'u-admin-1', name: 'Admin One', systemRole: 'admin', role: 'System Administrator', department: 'IT', primaryLocation: 'Pasay', email: 'ad@fs.com', avatar: 'AO', is_active: true },
+      ] as any,
+    });
+    render(<JobLogSheetView />);
+    fireEvent.click(screen.getByRole('button', { name: /Log Past Job/i }));
+    const workerSelect = screen.getByLabelText('Past Job Worked By') as HTMLSelectElement;
+    const labels = Array.from(workerSelect.options).map((o) => o.text);
+    expect(labels.some((t) => t.includes('Supervisor One'))).toBe(false);
+    expect(labels.some((t) => t.includes('Other Supervisor'))).toBe(false);
+    expect(labels.some((t) => t.includes('Carlos Tech'))).toBe(true);
+    expect(labels.some((t) => t.includes('Pat Intern'))).toBe(true);
+    expect(labels.some((t) => t.includes('Admin One'))).toBe(true);
   });
 
   it('routes IT Support Log Past Job submissions into validation queue and lets Supervisor approve', async () => {

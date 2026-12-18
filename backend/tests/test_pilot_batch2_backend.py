@@ -129,14 +129,13 @@ async def test_past_job_log_accepts_all_optional_fields_and_service_record_edits
     client, accounts
 ):
     async with AsyncSessionLocal() as db:
-        sup = await db.scalar(select(User).where(User.username == "supervisor"))
         tech = await db.scalar(select(User).where(User.username == "tech"))
         tech2 = await db.scalar(select(User).where(User.username == "tech2"))
 
-    # Supervisor creates valid CLSD placeholder past job log directly
+    # Supervisor creates valid CLSD placeholder past job log directly for an eligible worker
     res = await client.post(
         "/api/v1/tickets/past-job",
-        json={},
+        json={"assigned_tech_id": str(tech.id)},
         headers=accounts["supervisor"],
     )
     assert res.status_code == 201, res.text
@@ -144,7 +143,7 @@ async def test_past_job_log_accepts_all_optional_fields_and_service_record_edits
     assert created["status"] == "CLSD"
     assert created["requester_name"] == "Unspecified"
     assert created["mode"] == "SITE"
-    assert created["assigned_tech_id"] == str(sup.id)
+    assert created["assigned_tech_id"] == str(tech.id)
     assert float(created["duration"]) == 0.0
 
     # Non-lead technician cannot edit closed (CLSD) job logs
@@ -163,7 +162,7 @@ async def test_past_job_log_accepts_all_optional_fields_and_service_record_edits
             "mode": "REM",
             "description": "Completed remote printer driver install",
             "resolution_notes": "Verified test print",
-            "assigned_tech_id": str(sup.id),
+            "assigned_tech_id": str(tech.id),
             "date_started": "2026-12-10",
             "time_started": "10:00:00",
             "date_finished": "2026-12-10",
@@ -176,7 +175,7 @@ async def test_past_job_log_accepts_all_optional_fields_and_service_record_edits
     assert updated["mode"] == "REM"
     assert updated["description"] == "Completed remote printer driver install"
     assert updated["resolution_notes"] == "Verified test print"
-    assert updated["assigned_tech_id"] == str(sup.id)
+    assert updated["assigned_tech_id"] == str(tech.id)
     assert updated["date_started"] == "2026-12-10"
     assert updated["date_finished"] == "2026-12-10"
     assert updated["active_labor_seconds"] == 2730

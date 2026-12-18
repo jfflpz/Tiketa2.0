@@ -51,9 +51,33 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   const confirmClosure = useAppStore((state) => state.confirmClosure);
   const fetchQueueApi = useAppStore((state) => state.fetchQueueApi);
   const fetchInspectedTicketApi = useAppStore((state) => state.fetchInspectedTicketApi);
+  const rescheduleAssignmentApi = useAppStore((state) => state.rescheduleAssignmentApi);
+  const rescheduleRequests = useAppStore((state) => state.rescheduleRequests);
 
   const [isTogglingPause, setIsTogglingPause] = useState(false);
   const [pauseError, setPauseError] = useState<string | null>(null);
+  const [isSettingVisitDate, setIsSettingVisitDate] = useState(false);
+  const [visitDateDraft, setVisitDateDraft] = useState(
+    ticket.scheduledDate || getManilaDateIso(0)
+  );
+  const [visitReasonDraft, setVisitReasonDraft] = useState('');
+  const [isSavingVisitDate, setIsSavingVisitDate] = useState(false);
+
+  const isPrimaryOwner = Boolean(
+    currentUser &&
+      (ticket.assigned_tech_id === currentUser.id ||
+        ticket.workedById === currentUser.id ||
+        (ticket.workedBy && ticket.workedBy.toLowerCase() === currentUser.name.toLowerCase()))
+  );
+  const canRescheduleVisit = Boolean(
+    (isPrimaryOwner || isSupervisorOrAdmin) &&
+      (ticket.assigned_tech_id || ticket.workedById) &&
+      ticket.status !== 'RESL' &&
+      ticket.status !== 'CLSD'
+  );
+  const pendingReschedule = rescheduleRequests.find(
+    (r) => r.ticket_id === ticket.id && r.status === 'pending'
+  );
 
   const formatMinutes = (mins?: number) => formatMinutesHMS(mins);
 
@@ -1012,10 +1036,10 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                 >
                   <option value="" disabled>Reassign / Assign Tech...</option>
                   {itTeamMembers
-                    .filter((m) => (m.systemRole === 'it' || m.systemRole === 'intern' || m.systemRole === 'supervisor' || m.systemRole === 'admin') && m.is_active !== false)
+                    .filter((m) => (m.systemRole === 'it' || m.systemRole === 'intern' || m.systemRole === 'admin') && m.is_active !== false)
                     .map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name} ({m.systemRole === 'admin' ? 'Admin' : m.systemRole === 'supervisor' ? 'Supervisor' : m.primaryLocation.split(' ')[0]})
+                        {m.name} ({m.systemRole === 'admin' ? 'Admin' : m.primaryLocation.split(' ')[0]})
                       </option>
                     ))}
                 </select>
@@ -1203,7 +1227,6 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                         !secondaryCollaboratorIds.includes(m.id) &&
                         (m.systemRole === 'it' ||
                           m.systemRole === 'intern' ||
-                          m.systemRole === 'supervisor' ||
                           m.systemRole === 'admin')
                     )
                     .map((m) => (
@@ -1214,6 +1237,98 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                 </select>
               )}
             </div>
+          </div>
+
+          <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+            <span className="text-ink-subtle font-medium shrink-0">Planned Visit Date</span>
+            {isSettingVisitDate ? (
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <input
+                  type="date"
+                  aria-label="Planned visit date"
+                  min={getManilaDateIso(0)}
+                  value={visitDateDraft}
+                  onChange={(e) => setVisitDateDraft(e.target.value)}
+                  className="px-2 py-1 bg-surface border border-line rounded-lg text-[11px] font-semibold text-ink focus:border-orange-500 focus:outline-none"
+                />
+                {ticket.scheduledDate && (
+                  <input
+                    type="text"
+                    aria-label="Reschedule reason"
+                    maxLength={250}
+                    placeholder="Reason (optional)"
+                    value={visitReasonDraft}
+                    onChange={(e) => setVisitReasonDraft(e.target.value)}
+                    className="px-2 py-1 bg-surface border border-line rounded-lg text-[11px] text-ink placeholder:text-ink-faint focus:border-orange-500 focus:outline-none w-36"
+                  />
+                )}
+                <button
+                  type="button"
+                  disabled={
+                    isSavingVisitDate ||
+                    !visitDateDraft ||
+                    (Boolean(ticket.scheduledDate) && visitDateDraft === ticket.scheduledDate)
+                  }
+                  onClick={async () => {
+                    setIsSavingVisitDate(true);
+                    try {
+                      const ok = await rescheduleAssignmentApi(ticket.id, {
+                        proposed_date: visitDateDraft,
+                        reason: ticket.scheduledDate ? visitReasonDraft.trim() || null : null,
+                      });
+                      if (ok) {
+                        setIsSettingVisitDate(false);
+                        setVisitReasonDraft('');
+                        await Promise.all([
+                          fetchInspectedTicketApi(ticket.id),
+                          fetchQueueApi(),
+                        ]);
+                      }
+                    } finally {
+                      setIsSavingVisitDate(false);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-bold disabled:opacity-50"
+                >
+                  {isSavingVisitDate ? 'Saving...' : ticket.scheduledDate ? 'Save' : 'Save'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingVisitDate}
+                  onClick={() => {
+                    setIsSettingVisitDate(false);
+                    setVisitReasonDraft('');
+                  }}
+                  className="px-2 py-1 rounded-lg bg-surface border border-line text-[11px] text-ink-subtle hover:text-ink"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                <span className="font-mono font-bold text-ink">
+                  {ticket.scheduledDate || 'Not scheduled yet'}
+                </span>
+                {pendingReschedule && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                    Pending → {pendingReschedule.proposed_date}
+                  </span>
+                )}
+                {canRescheduleVisit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVisitDateDraft(ticket.scheduledDate || getManilaDateIso(0));
+                      setVisitReasonDraft('');
+                      setIsSettingVisitDate(true);
+                    }}
+                    className="text-xs font-bold text-orange-600 hover:text-orange-700 hover:underline"
+                  >
+                    {ticket.scheduledDate ? 'Reschedule' : 'Set Visit Date'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
         {/* Group 3: Timestamps & Duration */}
