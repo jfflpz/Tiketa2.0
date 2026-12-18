@@ -120,6 +120,25 @@ vi.mock('../src/api/client', async () => {
         merged_delegations: 0,
         merged_past_jobs: 0,
       }),
+      listMergeLogs: vi.fn().mockResolvedValue([
+        {
+          id: 'log-1',
+          source_requester_id: 'req-9',
+          source_identifier: 'NE-0005',
+          source_full_name: 'Legacy Dup, Maria',
+          target_requester_id: 'req-1',
+          target_identifier: '1042',
+          target_full_name: 'Santos, Maria',
+          merged_tickets: 4,
+          merged_assets: 1,
+          merged_delegations: 0,
+          merged_past_jobs: 0,
+          email_recovered: true,
+          merged_by_id: 'sup-1',
+          merged_by_name: 'Maria Supervisor',
+          created_at: '2026-12-17T08:30:00Z',
+        },
+      ]),
     },
     accountRequestsApi: {
       ...actual.accountRequestsApi,
@@ -245,6 +264,16 @@ describe('Provisional Employees, Legacy Scan & Duplicate Merge', () => {
     fireEvent.click(reviewBtn);
 
     expect(await screen.findByText(/Review & Merge Possible Duplicates/i)).toBeTruthy();
+
+    // Check Merge History tab shows past merges (including backfilled historical merges)
+    fireEvent.click(screen.getByRole('button', { name: /Merge History \(1\)/i }));
+    expect(await screen.findByText('Legacy Dup, Maria')).toBeTruthy();
+    expect(screen.getByText('Santos, Maria')).toBeTruthy();
+    expect(screen.getByText('4 ticket(s)')).toBeTruthy();
+    expect(screen.getByText('Email recovered')).toBeTruthy();
+
+    // Switch back to Pending Review and perform 1-Click Merge
+    fireEvent.click(screen.getByRole('button', { name: /Pending Review \(1\)/i }));
     const mergeBtn = await screen.findByRole('button', { name: /1-Click Merge/i });
     fireEvent.click(mergeBtn);
 

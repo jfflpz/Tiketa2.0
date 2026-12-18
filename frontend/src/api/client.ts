@@ -644,6 +644,14 @@ export const directoryApi = {
     const res = await apiClient.post<MergeRequestersOut>('/directory/merge-requesters', payload);
     return res.data;
     },
+    listMergeLogs: async (params?: {
+    q?: string;
+    offset?: number;
+    limit?: number;
+    }): Promise<RequesterMergeLogItem[]> => {
+    const res = await apiClient.get<RequesterMergeLogItem[]>('/directory/merge-logs', { params });
+    return res.data;
+    },
 };
 
 export interface DuplicateMatchItem {
@@ -704,6 +712,24 @@ export interface MergeRequestersOut {
     merged_assets: number;
     merged_delegations: number;
     merged_past_jobs: number;
+}
+
+export interface RequesterMergeLogItem {
+    id: string;
+    source_requester_id?: string | null;
+    source_identifier?: string | null;
+    source_full_name: string;
+    target_requester_id?: string | null;
+    target_identifier?: string | null;
+    target_full_name: string;
+    merged_tickets: number;
+    merged_assets: number;
+    merged_delegations: number;
+    merged_past_jobs: number;
+    email_recovered: boolean;
+    merged_by_id?: string | null;
+    merged_by_name: string;
+    created_at: string;
 }
 
 export interface IncompleteSummaryOut {

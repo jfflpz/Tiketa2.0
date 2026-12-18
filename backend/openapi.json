@@ -6648,6 +6648,124 @@
         "title": "RepairNoteUpdate",
         "type": "object"
       },
+      "RequesterMergeLogOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email_recovered": {
+            "title": "Email Recovered",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "merged_assets": {
+            "title": "Merged Assets",
+            "type": "integer"
+          },
+          "merged_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged By Id"
+          },
+          "merged_by_name": {
+            "title": "Merged By Name",
+            "type": "string"
+          },
+          "merged_delegations": {
+            "title": "Merged Delegations",
+            "type": "integer"
+          },
+          "merged_past_jobs": {
+            "title": "Merged Past Jobs",
+            "type": "integer"
+          },
+          "merged_tickets": {
+            "title": "Merged Tickets",
+            "type": "integer"
+          },
+          "source_full_name": {
+            "title": "Source Full Name",
+            "type": "string"
+          },
+          "source_identifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Identifier"
+          },
+          "source_requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Requester Id"
+          },
+          "target_full_name": {
+            "title": "Target Full Name",
+            "type": "string"
+          },
+          "target_identifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Identifier"
+          },
+          "target_requester_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Requester Id"
+          }
+        },
+        "required": [
+          "id",
+          "source_full_name",
+          "target_full_name",
+          "merged_tickets",
+          "merged_assets",
+          "merged_delegations",
+          "merged_past_jobs",
+          "email_recovered",
+          "merged_by_name",
+          "created_at"
+        ],
+        "title": "RequesterMergeLogOut",
+        "type": "object"
+      },
       "RequesterOut": {
         "properties": {
           "company_id": {
@@ -12559,6 +12677,87 @@
           }
         ],
         "summary": "Incomplete Summary",
+        "tags": [
+          "Directory"
+        ]
+      }
+    },
+    "/api/v1/directory/merge-logs": {
+      "get": {
+        "operationId": "list_requester_merge_logs_api_v1_directory_merge_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RequesterMergeLogOut"
+                  },
+                  "title": "Response List Requester Merge Logs Api V1 Directory Merge Logs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Requester Merge Logs",
         "tags": [
           "Directory"
         ]

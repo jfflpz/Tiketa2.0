@@ -50,6 +50,7 @@ from app.models import (
     MaintenancePlan,
     PastJobRequest,
     Requester,
+    RequesterMergeLog,
     TaskCategory,
     Ticket,
     TicketCounter,
@@ -92,6 +93,7 @@ from app.schemas import (
     PlanInput,
     PromoteRequesterInput,
     PromoteRequesterOut,
+    RequesterMergeLogOut,
     RequesterOut,
     ScopeInput,
     StaffAvailabilityOut,
@@ -2468,6 +2470,7 @@ async def merge_requesters(
         .values(**pjr_values)
     )
 
+    email_recovered = False
     if target.email is None and source.email:
         recovered_email = source.email
         source.email = None
@@ -2475,6 +2478,32 @@ async def merge_requesters(
         target.email = recovered_email
         if target_emp and target_emp.email is None:
             target_emp.email = recovered_email
+        email_recovered = True
+
+    merged_tickets_cnt = len(transferred_tickets)
+    merged_assets_cnt = asset_res.rowcount or 0
+    merged_delegations_cnt = (del_req_res.rowcount or 0) + (
+        del_target_res.rowcount or 0
+    )
+    merged_past_jobs_cnt = pjr_res.rowcount or 0
+
+    merge_log = RequesterMergeLog(
+        source_requester_id=source.id,
+        source_identifier=source.external_ref,
+        source_full_name=source.full_name,
+        target_requester_id=target.id,
+        target_identifier=target_emp_num or target.external_ref,
+        target_full_name=target.full_name,
+        merged_tickets=merged_tickets_cnt,
+        merged_assets=merged_assets_cnt,
+        merged_delegations=merged_delegations_cnt,
+        merged_past_jobs=merged_past_jobs_cnt,
+        email_recovered=email_recovered,
+        merged_by_id=user.id,
+        merged_by_name=user.full_name,
+        created_at=event_time,
+    )
+    db.add(merge_log)
 
     source.is_active = False
     await invalidate_queue_version()
@@ -2483,8 +2512,46 @@ async def merge_requesters(
 
     return MergeRequestersOut(
         target=RequesterOut.model_validate(target),
-        merged_tickets=len(transferred_tickets),
-        merged_assets=asset_res.rowcount or 0,
-        merged_delegations=(del_req_res.rowcount or 0) + (del_target_res.rowcount or 0),
-        merged_past_jobs=pjr_res.rowcount or 0,
+        merged_tickets=merged_tickets_cnt,
+        merged_assets=merged_assets_cnt,
+        merged_delegations=merged_delegations_cnt,
+        merged_past_jobs=merged_past_jobs_cnt,
     )
+
+
+@router.get("/directory/merge-logs", response_model=list[RequesterMergeLogOut])
+async def list_requester_merge_logs(
+    db: DB,
+    user: SupervisorOrAdmin,
+    q: str | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    stmt = select(RequesterMergeLog)
+    if q and q.strip():
+        clean_q = f"%{q.strip().lower()}%"
+        stmt = stmt.where(
+            or_(
+                func.lower(RequesterMergeLog.source_full_name).like(clean_q),
+                func.lower(RequesterMergeLog.target_full_name).like(clean_q),
+                func.lower(func.coalesce(RequesterMergeLog.source_identifier, "")).like(
+                    clean_q
+                ),
+                func.lower(func.coalesce(RequesterMergeLog.target_identifier, "")).like(
+                    clean_q
+                ),
+                func.lower(RequesterMergeLog.merged_by_name).like(clean_q),
+            )
+        )
+    rows = list(
+        (
+            await db.scalars(
+                stmt.order_by(
+                    RequesterMergeLog.created_at.desc(), RequesterMergeLog.id.desc()
+                )
+                .offset(offset)
+                .limit(limit)
+            )
+        ).all()
+    )
+    return rows
