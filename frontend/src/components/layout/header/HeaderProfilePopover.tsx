@@ -72,7 +72,7 @@ export const HeaderProfilePopover: React.FC<HeaderProfilePopoverProps> = ({
         <button
           type="button"
           onClick={() => setProfileOpen(!profileOpen)}
-          className="flex items-center gap-2.5 p-1 rounded-lg hover:bg-zinc-100 active:scale-95 transition-all text-left"
+          className="flex items-center gap-2.5 p-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800/80 active:scale-95 transition-all text-left"
           title="User Profile & Availability"
           aria-label="User Profile"
         >
@@ -81,13 +81,13 @@ export const HeaderProfilePopover: React.FC<HeaderProfilePopoverProps> = ({
             username={username}
             avatarUrl={currentUser?.avatarUrl}
             size="sm"
-            className="border-orange-200"
+            className="border-orange-200 dark:border-orange-500/40"
           />
           <div className="hidden sm:block leading-tight">
             <p className="text-xs font-bold text-ink">
               {currentUser?.name || 'Staff User'}
             </p>
-            <p className="text-[11px] text-zinc-500 flex items-center gap-1.5">
+            <p className="text-[11px] text-ink-subtle flex items-center gap-1.5">
               <span>{getCleanRoleTitle(currentUser?.role)}</span>
               <span className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-bold border ${availMeta.badgeClass}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${availMeta.dotClass}`} />

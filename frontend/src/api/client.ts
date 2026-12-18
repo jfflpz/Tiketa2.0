@@ -4,7 +4,7 @@ export type { StaffRole };
 import { readableError } from '../utils/errorMessages';
 import type { SupportMode, TicketStatus } from '../types/ticket';
 import { getOrCreateKioskSessionId } from '../utils/session';
-import { AccountRequest, AvailabilityStatus, StaffAvailabilityItem } from '../types/team';
+import { AccountRequest, AvailabilityStatus, EmployeeProfileRequest, StaffAvailabilityItem } from '../types/team';
 import type {
     BranchScheduleCreateInput,
     BranchScheduleItem,
@@ -249,6 +249,7 @@ export interface PublicSubmitTicketResponse extends PublicTicketResponse {
     company_name?: string | null;
     location_name?: string | null;
     department_name?: string | null;
+    site_location?: string | null;
     task_name?: string | null;
 }
 
@@ -257,6 +258,7 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     company_id: string;
     location_id: string;
     department_id: string;
+    site_location?: string | null;
     requester_name: string;
     employee_id_number?: string | null;
     task_code: string;
@@ -322,6 +324,25 @@ export interface RequesterItem {
     is_active: boolean;
 }
 
+export interface PastJobLogInput {
+    employee_id?: string | null;
+    requester_id?: string | null;
+    requester_name?: string | null;
+    location_id?: string | null;
+    department_id?: string | null;
+    site_location?: string | null;
+    task_code?: string | null;
+    subcategory_code?: string | null;
+    mode?: SupportMode | null;
+    assigned_tech_id?: string | null;
+    date_started?: string | null;
+    time_started?: string | null;
+    date_finished?: string | null;
+    time_finished?: string | null;
+    description?: string;
+    resolution_notes?: string | null;
+}
+
 export interface NonEmployeeRequesterCreateInput {
     full_name: string;
     email?: string | null;
@@ -354,6 +375,8 @@ export interface TicketVerifyAccessOut {
 export interface TicketDelegationCreate {
     delegate_employee_id?: string;
     delegate_employee_number?: string;
+    delegate_requester_id?: string;
+    delegate_external_ref?: string;
     can_track?: boolean;
     can_confirm?: boolean;
     expires_at?: string | null;
@@ -363,8 +386,11 @@ export interface TicketDelegationOut {
     id: string;
     ticket_id: string;
     requester_id?: string | null;
-    delegate_employee_id: string;
+    delegate_employee_id: string | null;
     delegate_employee_number?: string | null;
+    delegate_requester_id?: string | null;
+    delegate_external_ref?: string | null;
+    delegate_type?: 'employee' | 'nonemployee';
     delegate_name?: string | null;
     can_track: boolean;
     can_confirm: boolean;
@@ -585,6 +611,15 @@ export const directoryApi = {
     const res = await apiClient.patch<IncompleteEmailRecordOut>('/directory/complete-email', payload);
     return res.data;
     },
+    getStaffEmployees: async (params?: {
+    offset?: number;
+    limit?: number;
+    missing_email?: boolean;
+    q?: string;
+    }): Promise<EmployeeLookupResult[]> => {
+    const res = await apiClient.get<EmployeeLookupResult[]>('/employees', { params });
+    return res.data;
+    },
 };
 
 export interface IncompleteSummaryOut {
@@ -670,6 +705,7 @@ export const ticketsApi = {
     task_code: string;
     reported_issue_code?: string;
     description: string;
+    site_location?: string | null;
     match_token: string;
     observation_id?: string | null;
     }, sessionId?: string): Promise<PublicSubmitTicketResponse> => {
@@ -738,15 +774,25 @@ export const ticketsApi = {
     const res = await apiClient.patch(`/tickets/${ticketId}/status`, payload);
     return res.data;
     },
-    updateServiceRecord: async (
+        updateServiceRecord: async (
         ticketId: string,
         payload: {
         task_code?: string;
         diagnosis?: string;
         resolution_notes?: string;
+        description?: string;
+        mode?: SupportMode;
+        assigned_tech_id?: string;
+        collaborator_ids?: string[];
+        date_started?: string;
+        time_started?: string;
+        date_finished?: string;
+        time_finished?: string;
+        active_labor_seconds?: number;
         company_id?: string;
         location_id?: string;
         department_id?: string;
+        site_location?: string | null;
         requester_name?: string;
         asset_id?: string | null;
         service_cost?: number | string | null;
@@ -760,11 +806,18 @@ export const ticketsApi = {
     employee_id?: string | null;
     requester_id?: string | null;
     reporter_employee_id?: string | null;
+    location_id?: string | null;
+    department_id?: string | null;
+    site_location?: string | null;
     task_code: string;
     description: string;
     mode: SupportMode;
     }): Promise<StaffTicketResponse> => {
     const res = await apiClient.post<StaffTicketResponse>('/tickets/quick-intake', payload);
+    return res.data;
+    },
+    createPastJobLog: async (payload: PastJobLogInput): Promise<StaffTicketResponse> => {
+    const res = await apiClient.post<StaffTicketResponse>('/tickets/past-job', payload);
     return res.data;
     },
     getComments: async (ticketId: string) => {
@@ -883,8 +936,15 @@ export const ticketsApi = {
     );
     return res.data;
     },
-    downloadJobLogsXLSX: async (signal?: AbortSignal) => {
+    downloadJobLogsXLSX: async (
+    paramsOrSignal?: { date_from?: string; date_to?: string } | AbortSignal,
+    maybeSignal?: AbortSignal
+    ) => {
+    const isSignal = paramsOrSignal instanceof AbortSignal;
+    const params = isSignal ? undefined : paramsOrSignal;
+    const signal = isSignal ? paramsOrSignal : maybeSignal;
     const res = await apiClient.get('/tickets/job-logs/export', {
+        params,
         responseType: 'blob',
         signal,
     });
@@ -892,7 +952,7 @@ export const ticketsApi = {
     },
 };
 
-export type AssetStatus = 'active' | 'maintenance' | 'retired' | 'disposed';
+export type AssetStatus = 'active' | 'maintenance' | 'retired';
 
 export interface AssetOut {
     id: string;
@@ -1704,6 +1764,86 @@ export const accountRequestsApi = {
     },
     reject: async (id: string, reason: string): Promise<AccountRequest> => {
     const res = await apiClient.post<AccountRequest>(`/account-requests/${id}/reject`, {
+        rejection_reason: reason,
+    });
+    return res.data;
+    },
+};
+
+export interface PastJobRequestItem {
+    id: string;
+    employee_id?: string | null;
+    requester_id?: string | null;
+    requester_name?: string | null;
+    location_id?: string | null;
+    location_name: string;
+    department_id?: string | null;
+    department_name: string;
+    site_location?: string | null;
+    task_code?: string | null;
+    task_name: string;
+    subcategory_code?: string | null;
+    mode?: SupportMode | null;
+    assigned_tech_id?: string | null;
+    technician_name?: string | null;
+    date_started?: string | null;
+    time_started?: string | null;
+    date_finished?: string | null;
+    time_finished?: string | null;
+    description: string;
+    resolution_notes?: string | null;
+    status: 'pending' | 'approved' | 'rejected';
+    rejection_reason?: string | null;
+    submitted_by_id: string;
+    submitter_name?: string | null;
+    reviewed_by_id?: string | null;
+    reviewer_name?: string | null;
+    reviewed_at?: string | null;
+    approved_ticket_id?: string | null;
+    approved_ticket_code?: string | null;
+    created_at: string;
+}
+
+export const pastJobRequestsApi = {
+    list: async (status?: 'pending' | 'approved' | 'rejected'): Promise<PastJobRequestItem[]> => {
+    const res = await apiClient.get<PastJobRequestItem[]>('/tickets/past-job-requests', {
+        params: status ? { status } : undefined,
+    });
+    return res.data;
+    },
+    create: async (payload: PastJobLogInput): Promise<PastJobRequestItem> => {
+    const res = await apiClient.post<PastJobRequestItem>('/tickets/past-job-requests', payload);
+    return res.data;
+    },
+    approve: async (id: string): Promise<PastJobRequestItem> => {
+    const res = await apiClient.post<PastJobRequestItem>(`/tickets/past-job-requests/${id}/approve`);
+    return res.data;
+    },
+    reject: async (id: string, reason: string): Promise<PastJobRequestItem> => {
+    const res = await apiClient.post<PastJobRequestItem>(`/tickets/past-job-requests/${id}/reject`, {
+        rejection_reason: reason,
+    });
+    return res.data;
+    },
+};
+
+export const employeeRequestsApi = {
+    list: async (status?: 'pending' | 'approved' | 'rejected'): Promise<EmployeeProfileRequest[]> => {
+    const res = await apiClient.get<EmployeeProfileRequest[]>('/employee-requests', {
+        params: status ? { status } : undefined,
+    });
+    return res.data;
+    },
+    create: async (payload: EmployeeCreateInput): Promise<EmployeeProfileRequest> => {
+    const res = await apiClient.post<EmployeeProfileRequest>('/employee-requests', payload);
+    return res.data;
+    },
+    approve: async (id: string): Promise<EmployeeProfileRequest> => {
+    const res = await apiClient.post<EmployeeProfileRequest>(`/employee-requests/${id}/approve`);
+    return res.data;
+    },
+    reject: async (id: string, reason: string): Promise<EmployeeProfileRequest> => {
+    const res = await apiClient.post<EmployeeProfileRequest>(`/employee-requests/${id}/reject`, {
         rejection_reason: reason,
     });
     return res.data;

@@ -27,6 +27,7 @@ import {
   type AssetStatus,
 } from '../../api/client';
 import { useAppStore } from '../../store/useAppStore';
+import { formatDurationHMS } from '../../utils/timeFormat';
 
 const STATUS_BADGE: Record<AssetStatus, string> = {
   active:
@@ -35,15 +36,12 @@ const STATUS_BADGE: Record<AssetStatus, string> = {
     'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
   retired:
     'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-500/15 dark:text-slate-300 dark:border-slate-500/30',
-  disposed:
-    'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30',
 };
 
 const STATUS_DOT: Record<AssetStatus, string> = {
   active: 'bg-emerald-500',
   maintenance: 'bg-amber-500',
   retired: 'bg-slate-400',
-  disposed: 'bg-rose-500',
 };
 
 const STATUS_OPTIONS: Array<{ value: AssetStatus | 'all'; label: string }> = [
@@ -51,7 +49,6 @@ const STATUS_OPTIONS: Array<{ value: AssetStatus | 'all'; label: string }> = [
   { value: 'active', label: 'Active' },
   { value: 'maintenance', label: 'Maintenance' },
   { value: 'retired', label: 'Retired' },
-  { value: 'disposed', label: 'Disposed' },
 ];
 
 function getWarrantyBadge(warrantyExpiresAt?: string | null): {
@@ -631,11 +628,11 @@ export const AssetRegistryView: React.FC = () => {
                   </div>
                   <div className="p-2.5 rounded-xl bg-canvas border border-line">
                     <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                      <span>Labor Hrs</span>
+                      <span>Repair Time</span>
                       <Clock className="w-3 h-3 text-sky-500" />
                     </div>
                     <div className="mt-1 text-base font-extrabold text-ink tabular-nums">
-                      {history.total_labor_hours ?? '0'} hrs
+                      {formatDurationHMS(Number(history.total_labor_hours ?? 0))}
                     </div>
                     <div className="text-[10px] text-ink-subtle">Recorded time</div>
                   </div>
@@ -904,7 +901,6 @@ export const AssetRegistryView: React.FC = () => {
                       <option value="active">Active</option>
                       <option value="maintenance">Maintenance</option>
                       <option value="retired">Retired</option>
-                      <option value="disposed">Disposed</option>
                     </select>
                   </div>
                   <div>

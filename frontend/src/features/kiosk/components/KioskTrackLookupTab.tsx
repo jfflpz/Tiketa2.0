@@ -5,12 +5,9 @@ import {
   ArrowLeft,
   Copy,
   Check,
-  Clock,
-  MapPin,
-  Tag,
   CheckCircle2,
   AlertCircle,
-  RefreshCw,
+  Lock,
 } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
 import { StatusBadge } from '../../../components/common/StatusBadge';
@@ -27,7 +24,7 @@ const STEPPER_STAGES: {
   label: string;
   sublabel: string;
 }[] = [
-  { status: 'OPEN', step: 1, label: '1. Registered', sublabel: 'Queued in IT triage' },
+  { status: 'OPEN', step: 1, label: '1. Registered', sublabel: 'Waiting in IT queue' },
   { status: 'PROG', step: 2, label: '2. In Progress', sublabel: 'Technician assigned' },
   { status: 'RESL', step: 3, label: '3. Resolved', sublabel: 'Pending verification' },
   { status: 'CLSD', step: 4, label: '4. Closed', sublabel: 'Verified & archived' },
@@ -186,67 +183,16 @@ export const KioskTrackLookupTab: React.FC<KioskTrackLookupTabProps> = ({ initia
           </div>
         </div>
 
-        {/* Ticket Details Summary Card */}
-        <div className="bg-canvas/70 border border-line rounded-2xl p-4 sm:p-5 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="flex items-start gap-2.5">
-              <Tag className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                  Issue Category
-                </span>
-                <strong className="text-ink text-sm font-semibold">{activeTicket.task}</strong>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <MapPin className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                  Terminal &amp; Department
-                </span>
-                <strong className="text-ink text-sm font-semibold">
-                  {activeTicket.location} • {activeTicket.department}
-                </strong>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <Clock className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                  Logged Date
-                </span>
-                <span className="text-ink font-medium">
-                  {activeTicket.dateStarted} {activeTicket.timeStarted || ''}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <RefreshCw className="w-4 h-4 text-brand shrink-0 mt-0.5" />
-              <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
-                  Assigned Technician
-                </span>
-                <span className="text-ink font-medium">
-                  {activeTicket.workedBy || 'Awaiting Triage Claim'}
-                </span>
-              </div>
-            </div>
+        {/* Limited Public Privacy Notice */}
+        <div className="bg-canvas/70 border border-line rounded-2xl p-4 sm:p-5 flex items-start gap-3 text-xs text-ink-subtle">
+          <Lock className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <strong className="text-ink block">Ticket details are private</strong>
+            <p className="leading-relaxed">
+              For privacy on shared kiosks, only the tracking code and status stage are shown here.
+              Verify your Employee ID and registered email in the <strong>Create Ticket</strong> tab to view full ticket details and your ticket list.
+            </p>
           </div>
-
-          {/* Description */}
-          {activeTicket.description && (
-            <div className="pt-2 border-t border-line/60">
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-ink-subtle mb-1">
-                Reported Description
-              </span>
-              <p className="text-xs text-ink leading-relaxed bg-surface p-3 rounded-xl border border-line">
-                {activeTicket.description}
-              </p>
-            </div>
-          )}
         </div>
 
         {/* Action Buttons */}

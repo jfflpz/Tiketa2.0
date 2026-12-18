@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -16,6 +16,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    Time,
     UniqueConstraint,
     text,
 )
@@ -128,18 +129,21 @@ class Ticket(Base, TimestampMixin):
     )
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     ticket_code: Mapped[str] = mapped_column(String(30), unique=True)
-    employee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("employees.id"))
+    employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
+    )
     requester_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("requesters.id"), nullable=True
     )
     reporter_employee_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("employees.id"), nullable=True
+        ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
     )
     reporter_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     creator_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id"))
     location_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("locations.id"))
     department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("departments.id"))
+    site_location: Mapped[str | None] = mapped_column(String(150), nullable=True)
     requester_name: Mapped[str] = mapped_column(String(150))
     requester_contact_enc: Mapped[str | None] = mapped_column(Text)
     reported_issue_code: Mapped[str | None] = mapped_column(
@@ -387,6 +391,10 @@ class TicketDelegation(Base):
             "can_track = true OR can_confirm = true",
             name="ck_ticket_delegations_permission",
         ),
+        CheckConstraint(
+            "delegate_employee_id IS NOT NULL OR delegate_requester_id IS NOT NULL",
+            name="ck_ticket_delegations_target",
+        ),
         Index(
             "ix_ticket_delegations_ticket_delegate",
             "ticket_id",
@@ -395,6 +403,11 @@ class TicketDelegation(Base):
         Index(
             "ix_ticket_delegations_delegate",
             "delegate_employee_id",
+            "revoked_at",
+        ),
+        Index(
+            "ix_ticket_delegations_delegate_requester",
+            "delegate_requester_id",
             "revoked_at",
         ),
     )
@@ -406,8 +419,11 @@ class TicketDelegation(Base):
     requester_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("requesters.id", ondelete="SET NULL"), nullable=True
     )
-    delegate_employee_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("employees.id", ondelete="CASCADE"), nullable=False
+    delegate_employee_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("employees.id", ondelete="CASCADE"), nullable=True
+    )
+    delegate_requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requesters.id", ondelete="CASCADE"), nullable=True
     )
     can_track: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
@@ -499,4 +515,58 @@ class TechnicianSchedule(Base, TimestampMixin):
     )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class PastJobRequest(Base, TimestampMixin):
+    __tablename__ = "past_job_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="ck_past_job_requests_status",
+        ),
+        Index("ix_past_job_requests_status", "status"),
+        Index("ix_past_job_requests_submitted_by", "submitted_by_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    employee_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    requester_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("requesters.id", ondelete="SET NULL"), nullable=True
+    )
+    requester_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("locations.id", ondelete="SET NULL"), nullable=True
+    )
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("departments.id", ondelete="SET NULL"), nullable=True
+    )
+    site_location: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    task_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    subcategory_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    assigned_tech_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    date_started: Mapped[date | None] = mapped_column(Date, nullable=True)
+    time_started: Mapped[time | None] = mapped_column(Time, nullable=True)
+    date_finished: Mapped[date | None] = mapped_column(Date, nullable=True)
+    time_finished: Mapped[time | None] = mapped_column(Time, nullable=True)
+    description_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    resolution_notes_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending"
+    )
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    submitted_by_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    reviewed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    approved_ticket_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tickets.id", ondelete="SET NULL"), nullable=True
     )

@@ -5,6 +5,7 @@ import { CheckCircle2, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { TASK_CATEGORIES } from '../../constants/domain';
 import type { TaskCategoryCode } from '../../types/ticket';
+import { formatPersonNameLastFirst } from '../../utils/nameFormat';
 import { useQuickIntake } from './useQuickIntake';
 
 const fieldClass = 'w-full px-3 py-2 bg-canvas border border-line rounded-xl text-sm text-ink';
@@ -73,7 +74,7 @@ export const QuickIntakeModal = () => {
           </div>
         ) : (
           <form onSubmit={form.handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-            <div className={`flex-1 overflow-y-auto p-6 space-y-4 min-h-0 ${form.isSubmitting ? 'opacity-70 pointer-events-none' : ''}`}>
+            <div className={`flex-1 overflow-y-auto overflow-x-hidden p-6 space-y-4 min-h-0 ${form.isSubmitting ? 'opacity-70 pointer-events-none' : ''}`}>
               <div className="grid grid-cols-2 gap-1.5 bg-canvas p-1 rounded-xl border border-line">
                 <button
                   type="button"
@@ -152,9 +153,10 @@ export const QuickIntakeModal = () => {
                     <div className="space-y-2.5 pt-1">
                       <input
                         type="text"
-                        placeholder="Full name (e.g. Alex Reyes)"
+                        placeholder="Full name (e.g. Reyes, Alex)"
                         value={form.newNonEmpName}
                         onChange={(e) => form.setNewNonEmpName(e.target.value)}
+                        onBlur={() => form.setNewNonEmpName((prev) => formatPersonNameLastFirst(prev))}
                         className={fieldClass}
                       />
                       <div className="grid grid-cols-2 gap-2">
@@ -241,12 +243,67 @@ export const QuickIntakeModal = () => {
                           </option>
                         ))}
                       </select>
-                      {form.selectedNonEmployee?.external_ref && (
-                        <p className="text-[11px] text-ink-subtle">
-                          Assigned Non-Employee Ref:{' '}
-                          <strong className="font-mono text-ink">{form.selectedNonEmployee.external_ref}</strong>
-                          {form.selectedNonEmployee.email ? ' (usable on /report)' : ' (add email to enable /report)'}
-                        </p>
+                      {form.selectedNonEmployee && (
+                        <div className="space-y-2 pt-1">
+                          {form.selectedNonEmployee.external_ref && (
+                            <p className="text-[11px] text-ink-subtle">
+                              Assigned Non-Employee Ref:{' '}
+                              <strong className="font-mono text-ink">{form.selectedNonEmployee.external_ref}</strong>
+                              {form.selectedNonEmployee.email ? ' (usable on /report)' : ' (add email to enable /report)'}
+                            </p>
+                          )}
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="text-[11px] font-semibold text-ink">
+                              Ticket Terminal Hub
+                              <select
+                                aria-label="Ticket Terminal Hub"
+                                value={form.nonEmpTicketLocationId}
+                                onChange={(e) => {
+                                  const nextLocId = e.target.value;
+                                  form.setNonEmpTicketLocationId(nextLocId);
+                                  if (!dictionaries) return;
+                                  const mappings = (dictionaries.location_departments || []).filter(
+                                    (ld) => ld.location_id === nextLocId
+                                  );
+                                  const valid =
+                                    mappings.length > 0
+                                      ? dictionaries.departments.filter(
+                                          (d) =>
+                                            mappings.some((m) => m.department_id === d.id) ||
+                                            d.code.toUpperCase() === 'NA' ||
+                                            d.name.trim().toUpperCase() === 'N/A'
+                                        )
+                                      : dictionaries.departments;
+                                  if (valid.length > 0 && !valid.some((d) => d.id === form.nonEmpTicketDeptId)) {
+                                    form.setNonEmpTicketDeptId(valid[0].id);
+                                  }
+                                }}
+                                className={fieldClass + ' mt-1'}
+                              >
+                                {(dictionaries?.locations ?? []).map((loc) => (
+                                  <option key={loc.id} value={loc.id}>
+                                    {loc.name} ({loc.code})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="text-[11px] font-semibold text-ink">
+                              Ticket Department
+                              <select
+                                aria-label="Ticket Department"
+                                value={form.nonEmpTicketDeptId}
+                                onChange={(e) => form.setNonEmpTicketDeptId(e.target.value)}
+                                className={fieldClass + ' mt-1'}
+                              >
+                                {form.nonEmpTicketScopedDepartments.map((dept) => (
+                                  <option key={dept.id} value={dept.id}>
+                                    {dept.name} ({dept.code})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                        </div>
                       )}
                     </div>
                   )}
@@ -265,8 +322,8 @@ export const QuickIntakeModal = () => {
                   className={fieldClass + ' mt-1'}
                 />
               </label>
-              <label className="block text-xs font-semibold text-ink">Issue / Task Category
-                <select value={form.taskCode} onChange={(event) => form.setTaskCode(event.target.value as TaskCategoryCode)} className={fieldClass + ' mt-1'}>
+              <label className="block min-w-0 text-xs font-semibold text-ink">Issue / Task Category
+                <select value={form.taskCode} onChange={(event) => form.setTaskCode(event.target.value as TaskCategoryCode)} className={fieldClass + ' mt-1 min-w-0 max-w-full truncate'}>
                   {tasks.map((task) => <option key={task.code} value={task.code}>{task.name}</option>)}
                 </select>
               </label>
@@ -275,12 +332,24 @@ export const QuickIntakeModal = () => {
                   <option value="REM">Remote</option><option value="SITE">On-Site</option>
                 </select>
               </label>
-              <label className="block text-xs font-semibold text-ink">Technical Symptoms &amp; Details
-                <textarea required minLength={10} maxLength={20000} rows={3} value={form.description}
-                  onChange={(event) => form.setDescription(event.target.value)} aria-describedby="quick-intake-details-help"
-                  placeholder="Describe the issue, booth number, or error message…" className={fieldClass + ' mt-1'} />
+              <label className="block text-xs font-semibold text-ink">
+                Specific Site / Booth / Area (optional)
+                <input
+                  type="text"
+                  maxLength={150}
+                  value={form.siteLocation}
+                  onChange={(e) => form.setSiteLocation(e.target.value)}
+                  placeholder="e.g. Dispatch Window 2, Accounting Room, Booth 4"
+                  className={fieldClass + ' mt-1'}
+                />
               </label>
-              <p id="quick-intake-details-help" className="text-xs text-ink-subtle">10–20,000 characters. Saved in the ticket description.</p>
+
+              <label className="block text-xs font-semibold text-ink">Technical Symptoms &amp; Details
+                <textarea maxLength={20000} rows={3} value={form.description}
+                  onChange={(event) => form.setDescription(event.target.value)} aria-describedby="quick-intake-details-help"
+                  placeholder="Optional: describe the issue, booth number, or error message…" className={fieldClass + ' mt-1'} />
+              </label>
+              <p id="quick-intake-details-help" className="text-xs text-ink-subtle">Optional (up to 20,000 characters). Leave blank if not needed.</p>
               {form.error && <p role="alert" className="text-sm text-red-600">{form.error}</p>}
             </div>
 

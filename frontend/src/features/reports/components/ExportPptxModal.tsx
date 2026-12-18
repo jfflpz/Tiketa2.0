@@ -432,14 +432,14 @@ export const ExportPptxModal: React.FC<ExportPptxModalProps> = ({
     });
   };
 
-  const renderSlidePreview = (text: string) => {
+  const renderSlidePreview = (text: string, onWhiteSlide = false) => {
     if (!text || text.trim().length === 0) {
       return <span className="italic text-zinc-400">No commentary entered.</span>;
     }
     const parts = text.split(/(\*\*.*?\*\*)/g);
     return parts.map((part, i) =>
       part.startsWith('**') && part.endsWith('**') ? (
-        <strong key={i} className="font-bold text-ink">
+        <strong key={i} className={`font-bold ${onWhiteSlide ? 'text-[#111827]' : 'text-ink'}`}>
           {part.slice(2, -2)}
         </strong>
       ) : (
@@ -911,9 +911,11 @@ export const ExportPptxModal: React.FC<ExportPptxModalProps> = ({
           </button>
         )}
 
-            {/* 16:9 Slide Canvas */}
-            <div className="w-full aspect-[16/9] bg-white rounded-sm shadow-2xl px-[6.9%] pt-[4.3%] pb-[4.3%] flex flex-col justify-between border
-            border-zinc-300 select-none overflow-hidden relative">
+            {/* 16:9 Slide Canvas (always crisp white to match exported PowerPoint slide) */}
+            <div
+              className="w-full aspect-[16/9] rounded-sm shadow-2xl px-[6.9%] pt-[4.3%] pb-[4.3%] flex flex-col justify-between border border-zinc-300 select-none overflow-hidden relative"
+              style={{ backgroundColor: '#FFFFFF' }}
+            >
               {/* Slide Title & Period */}
               <div>
                 <h2 className="text-lg md:text-2xl font-bold text-[#333333] tracking-tight leading-tight">
@@ -947,7 +949,7 @@ export const ExportPptxModal: React.FC<ExportPptxModalProps> = ({
 
               {/* Slide Bottom Commentary */}
               <div className="text-xs md:text-[13px] text-[#333333] leading-relaxed pt-1">
-                {renderSlidePreview(currentLightboxCommentary)}
+                {renderSlidePreview(currentLightboxCommentary, true)}
               </div>
             </div>
 

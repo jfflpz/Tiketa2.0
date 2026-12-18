@@ -7,6 +7,7 @@ import {
   type RequesterItem,
 } from '../../api/client';
 import { useAppStore } from '../../store/useAppStore';
+import { formatPersonNameLastFirst } from '../../utils/nameFormat';
 import type { SupportMode, TaskCategoryCode, Ticket } from '../../types/ticket';
 
 export const useQuickIntake = () => {
@@ -36,10 +37,13 @@ export const useQuickIntake = () => {
   const [newNonEmpCompanyId, setNewNonEmpCompanyId] = useState('');
   const [newNonEmpLocationId, setNewNonEmpLocationId] = useState('');
   const [newNonEmpDeptId, setNewNonEmpDeptId] = useState('');
+  const [nonEmpTicketLocationId, setNonEmpTicketLocationId] = useState('');
+  const [nonEmpTicketDeptId, setNonEmpTicketDeptId] = useState('');
   const [isRegisteringNonEmp, setIsRegisteringNonEmp] = useState(false);
 
-  // Optional focal-person reporter Employee ID
+  // Optional focal-person reporter Employee ID & site location
   const [reporterEmployeeId, setReporterEmployeeId] = useState('');
+  const [siteLocation, setSiteLocation] = useState('');
 
   const [taskCode, setTaskCode] = useState<TaskCategoryCode>('PRN-TS');
   const [mode, setMode] = useState<SupportMode>('REM');
@@ -56,17 +60,35 @@ export const useQuickIntake = () => {
     return () => { sessionSequence.current += 1; };
   }, [isOpen, fetchDictionaries]);
 
-  // Filter departments to those assigned at the selected location (fall back to all if no mapping seeded)
-  const scopedDepartments = (() => {
+  const filterDepartmentsForLocation = (locId: string) => {
     if (!dictionaries) return [];
     const activeMappings = (dictionaries.location_departments || []).filter(
-      (ld) => ld.location_id === newNonEmpLocationId
+      (ld) => ld.location_id === locId
     );
     if (activeMappings.length === 0) return dictionaries.departments;
     const allowedIds = new Set(activeMappings.map((m) => m.department_id));
-    const filtered = dictionaries.departments.filter((d) => allowedIds.has(d.id));
+    const filtered = dictionaries.departments.filter(
+      (d) =>
+        allowedIds.has(d.id) ||
+        d.code.toUpperCase() === 'NA' ||
+        d.name.trim().toUpperCase() === 'N/A'
+    );
     return filtered.length > 0 ? filtered : dictionaries.departments;
-  })();
+  };
+
+  // Filter departments to those assigned at the selected location (plus N/A; fall back to all if no mapping seeded)
+  const scopedDepartments = filterDepartmentsForLocation(newNonEmpLocationId);
+  const nonEmpTicketScopedDepartments = filterDepartmentsForLocation(nonEmpTicketLocationId);
+
+  useEffect(() => {
+    if (!selectedNonEmployee) {
+      setNonEmpTicketLocationId('');
+      setNonEmpTicketDeptId('');
+      return;
+    }
+    setNonEmpTicketLocationId(selectedNonEmployee.location_id || '');
+    setNonEmpTicketDeptId(selectedNonEmployee.department_id || '');
+  }, [selectedNonEmployee]);
 
   // Seed default scope IDs for non-employee registration when dictionaries or location change
   useEffect(() => {
@@ -211,12 +233,15 @@ export const useQuickIntake = () => {
     changeEmployeeId('');
     setLookupNotFound(false);
     setSelectedNonEmployee(null);
+    setNonEmpTicketLocationId('');
+    setNonEmpTicketDeptId('');
     setNonEmployeeQuery('');
     setShowRegisterNonEmp(false);
     setNewNonEmpName('');
     setNewNonEmpEmail('');
     setNewNonEmpRef('');
     setReporterEmployeeId('');
+    setSiteLocation('');
     setDescription('');
     setCreatedTicket(null);
     setTaskCode('PRN-TS');
@@ -238,7 +263,7 @@ export const useQuickIntake = () => {
     setError('');
     try {
       const created = await directoryApi.registerNonEmployeeRequester({
-        full_name: newNonEmpName.trim(),
+        full_name: formatPersonNameLastFirst(newNonEmpName),
         email: newNonEmpEmail.trim() || null,
         external_ref: newNonEmpRef.trim() || null,
         company_id: newNonEmpCompanyId,
@@ -267,8 +292,8 @@ export const useQuickIntake = () => {
     event.preventDefault();
     if (submitting.current || !canSubmit) return;
     const details = description.trim();
-    if (details.length < 10 || details.length > 20000) {
-      setError('Enter between 10 and 20,000 characters in Technical Symptoms & Details.');
+    if (details.length > 20000) {
+      setError('Technical Symptoms & Details must be 20,000 characters or fewer.');
       return;
     }
     const cleanReporterId = reporterEmployeeId.trim();
@@ -286,6 +311,19 @@ export const useQuickIntake = () => {
         employeeId: requesterType === 'employee' ? employee!.employee_id : undefined,
         requesterId: requesterType === 'nonemployee' ? selectedNonEmployee!.id : undefined,
         reporterEmployeeId: cleanReporterId || undefined,
+        locationId:
+          requesterType === 'nonemployee' &&
+          nonEmpTicketLocationId &&
+          nonEmpTicketLocationId !== selectedNonEmployee?.location_id
+            ? nonEmpTicketLocationId
+            : undefined,
+        departmentId:
+          requesterType === 'nonemployee' &&
+          nonEmpTicketDeptId &&
+          nonEmpTicketDeptId !== selectedNonEmployee?.department_id
+            ? nonEmpTicketDeptId
+            : undefined,
+        siteLocation: siteLocation.trim() || undefined,
         taskCode,
         mode,
         description: details,
@@ -341,10 +379,17 @@ export const useQuickIntake = () => {
     newNonEmpDeptId,
     setNewNonEmpDeptId,
     scopedDepartments,
+    nonEmpTicketLocationId,
+    setNonEmpTicketLocationId,
+    nonEmpTicketDeptId,
+    setNonEmpTicketDeptId,
+    nonEmpTicketScopedDepartments,
     isRegisteringNonEmp,
     handleRegisterNonEmployee,
     reporterEmployeeId,
     setReporterEmployeeId,
+    siteLocation,
+    setSiteLocation,
     taskCode,
     setTaskCode,
     mode,

@@ -126,6 +126,7 @@ export const mapStaffTicket = (
     location: resolveLocationName(row.location_id, dictionaries, rawLocation),
     locationCode: resolveLocationCode(row.location_id, dictionaries),
     locationId: row.location_id,
+    siteLocation: row.site_location ?? null,
     departmentId: row.department_id,
     department: resolveDepartmentName(row.department_id, dictionaries, rawDepartment),
     departmentCode: resolveDepartmentCode(row.department_id, dictionaries),

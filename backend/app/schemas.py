@@ -236,15 +236,38 @@ class TicketInput(Input):
     subcategory_code: str | None = Field(default=None, max_length=50)
     reported_issue_code: str | None = Field(default=None, max_length=50)
     description: str = Field(min_length=10, max_length=20000)
+    site_location: str | None = Field(default=None, max_length=150)
     observation_id: UUID | None = Field(default=None)
     asset_id: UUID | None = Field(default=None)
 
 
 class QuickIntakeInput(TicketInput):
+    description: str = Field(default="", max_length=20000)
     mode: Literal["REM", "SITE"] | None = None
+    location_id: UUID | None = None
+    department_id: UUID | None = None
     reporter_employee_id: str | None = Field(
         default=None, max_length=50, pattern=r"^[0-9]{1,50}$"
     )
+
+
+class PastJobLogInput(Input):
+    employee_id: str | None = Field(default=None, max_length=50)
+    requester_id: UUID | None = None
+    requester_name: str | None = Field(default=None, max_length=150)
+    location_id: UUID | None = None
+    department_id: UUID | None = None
+    site_location: str | None = Field(default=None, max_length=150)
+    task_code: str | None = Field(default=None, max_length=50)
+    subcategory_code: str | None = Field(default=None, max_length=50)
+    mode: Literal["REM", "SITE"] | None = None
+    assigned_tech_id: UUID | None = None
+    date_started: date | None = None
+    time_started: time | None = None
+    date_finished: date | None = None
+    time_finished: time | None = None
+    description: str = Field(default="", max_length=20000)
+    resolution_notes: str | None = Field(default=None, max_length=20000)
 
 
 class ServiceRecordUpdate(BaseModel):
@@ -252,13 +275,23 @@ class ServiceRecordUpdate(BaseModel):
     task_code: str | None = Field(default=None, max_length=50)
     subcategory_code: str | None = Field(default=None, max_length=50)
     resolved_risk: Literal["Low", "Medium", "High", "Critical"] | None = None
+    mode: Literal["REM", "SITE"] | None = None
+    description: str | None = Field(default=None, max_length=20000)
     diagnosis: str | None = Field(default=None, max_length=20000)
     resolution_notes: str | None = Field(default=None, max_length=20000)
     company_id: UUID | None = Field(default=None)
     location_id: UUID | None = Field(default=None)
     department_id: UUID | None = Field(default=None)
     requester_name: str | None = Field(default=None, max_length=150)
+    site_location: str | None = Field(default=None, max_length=150)
     asset_id: UUID | None = Field(default=None)
+    assigned_tech_id: UUID | None = Field(default=None)
+    collaborator_ids: list[UUID] | None = Field(default=None)
+    date_started: date | None = Field(default=None)
+    time_started: time | None = Field(default=None)
+    date_finished: date | None = Field(default=None)
+    time_finished: time | None = Field(default=None)
+    active_labor_seconds: int | None = Field(default=None, ge=0)
     service_cost: Decimal | None = Field(
         default=None, ge=0, max_digits=12, decimal_places=2
     )
@@ -297,6 +330,21 @@ class ServiceRecordUpdate(BaseModel):
         ):
             cleaned_req = self.requester_name.strip()
             self.requester_name = cleaned_req if cleaned_req else "Unspecified"
+        for required_non_null in (
+            "mode",
+            "assigned_tech_id",
+            "collaborator_ids",
+            "date_started",
+            "time_started",
+            "date_finished",
+            "time_finished",
+            "active_labor_seconds",
+        ):
+            if (
+                required_non_null in self.model_fields_set
+                and getattr(self, required_non_null) is None
+            ):
+                raise ValueError(f"{required_non_null} cannot be null")
         return self
 
 
@@ -362,6 +410,7 @@ class TicketOut(PublicTicket):
     company_id: UUID
     location_id: UUID
     department_id: UUID
+    site_location: str | None = None
     requester_name: str
     reported_issue_code: str | None = None
     task_code: str
@@ -920,15 +969,22 @@ class LinkTicketRequesterOut(BaseModel):
 class DelegationCreate(Input):
     delegate_employee_id: UUID | None = None
     delegate_employee_number: str | None = Field(default=None, max_length=50)
+    delegate_requester_id: UUID | None = None
+    delegate_external_ref: str | None = Field(default=None, max_length=50)
     can_track: bool = True
     can_confirm: bool = False
     expires_at: datetime | None = None
 
     @model_validator(mode="after")
     def validate_delegation(self):
-        if not self.delegate_employee_id and not self.delegate_employee_number:
+        if (
+            not self.delegate_employee_id
+            and not self.delegate_employee_number
+            and not self.delegate_requester_id
+            and not self.delegate_external_ref
+        ):
             raise ValueError(
-                "delegate_employee_id or delegate_employee_number is required"
+                "delegate_employee_id, delegate_employee_number, delegate_requester_id, or delegate_external_ref is required"
             )
         if not self.can_track and not self.can_confirm:
             raise ValueError("At least one of can_track or can_confirm must be true")
@@ -939,8 +995,11 @@ class DelegationOut(BaseModel):
     id: UUID
     ticket_id: UUID
     requester_id: UUID | None = None
-    delegate_employee_id: UUID
+    delegate_employee_id: UUID | None = None
     delegate_employee_number: str | None = None
+    delegate_requester_id: UUID | None = None
+    delegate_external_ref: str | None = None
+    delegate_type: Literal["employee", "nonemployee"] = "employee"
     delegate_name: str | None = None
     can_track: bool
     can_confirm: bool
@@ -1223,6 +1282,7 @@ class AssetServiceAgeReportResponse(BaseModel):
 
 
 RiskLevel = Literal["Low", "Medium", "High", "Critical"]
+CategorySeverity = Literal["Low", "Medium", "High"]
 RiskSource = Literal["explicit", "inherited", "missing"]
 
 
@@ -1232,7 +1292,7 @@ class CategoryCreate(Input):
     parent_code: str | None = Field(
         default=None, min_length=2, max_length=50, pattern=r"^[A-Za-z0-9-]+$"
     )
-    default_risk: RiskLevel | None = None
+    default_risk: CategorySeverity | None = None
 
     @model_validator(mode="after")
     def normalize_codes(self):
@@ -1248,7 +1308,7 @@ class CategoryUpdate(BaseModel):
     parent_code: str | None = Field(
         default=None, min_length=2, max_length=50, pattern=r"^[A-Za-z0-9-]+$"
     )
-    default_risk: RiskLevel | None = None
+    default_risk: CategorySeverity | None = None
     is_active: bool | None = None
 
     @model_validator(mode="after")
@@ -1316,3 +1376,76 @@ class ClassificationRiskReportResponse(BaseModel):
     overridden_tickets: int
     risk_totals: dict[str, int]
     categories: list[ClassificationCategoryRow]
+
+
+class EmployeeProfileRequestCreate(Input):
+    employee_id: str = Field(min_length=1, max_length=50, pattern=r"^[0-9]{1,50}$")
+    full_name: str = Field(min_length=2, max_length=150)
+    email: EmailStr | None = Field(default=None, max_length=150)
+    company_id: UUID
+    location_id: UUID
+    department_id: UUID
+
+
+class EmployeeProfileRequestRejectInput(Input):
+    rejection_reason: str = Field(min_length=3, max_length=500)
+
+
+class EmployeeProfileRequestOut(BaseModel):
+    id: UUID
+    employee_id: str
+    full_name: str
+    email: str | None = None
+    company_id: UUID
+    company_name: str = ""
+    location_id: UUID
+    location_name: str = ""
+    department_id: UUID
+    department_name: str = ""
+    status: Literal["pending", "approved", "rejected"]
+    rejection_reason: str | None = None
+    requested_by_id: UUID
+    requester_name: str | None = None
+    reviewed_by_id: UUID | None = None
+    reviewer_name: str | None = None
+    reviewed_at: datetime | None = None
+    approved_employee_id: UUID | None = None
+    created_at: datetime
+
+
+class PastJobRequestRejectInput(Input):
+    rejection_reason: str = Field(min_length=3, max_length=500)
+
+
+class PastJobRequestOut(BaseModel):
+    id: UUID
+    employee_id: str | None = None
+    requester_id: UUID | None = None
+    requester_name: str | None = None
+    location_id: UUID | None = None
+    location_name: str = ""
+    department_id: UUID | None = None
+    department_name: str = ""
+    site_location: str | None = None
+    task_code: str | None = None
+    task_name: str = ""
+    subcategory_code: str | None = None
+    mode: Literal["REM", "SITE"] | None = None
+    assigned_tech_id: UUID | None = None
+    technician_name: str | None = None
+    date_started: date | None = None
+    time_started: time | None = None
+    date_finished: date | None = None
+    time_finished: time | None = None
+    description: str = ""
+    resolution_notes: str | None = None
+    status: Literal["pending", "approved", "rejected"]
+    rejection_reason: str | None = None
+    submitted_by_id: UUID
+    submitter_name: str | None = None
+    reviewed_by_id: UUID | None = None
+    reviewer_name: str | None = None
+    reviewed_at: datetime | None = None
+    approved_ticket_id: UUID | None = None
+    approved_ticket_code: str | None = None
+    created_at: datetime

@@ -84,12 +84,27 @@ describe('staff quick intake', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
-  it('validates trimmed description length before calling the API', async () => {
+  it('allows blank Technical Symptoms & Details and still rejects over 20,000 characters', async () => {
     openModal();
     await enterEmployee();
-    enterDetails('     short     ');
+    enterDetails('   ');
     submitForm();
-    await screen.findByText(/Enter between 10 and 20,000/);
+    await waitFor(() => {
+      expect(ticketsApi.quickIntake).toHaveBeenCalledWith({
+        employee_id: profile.employee_id,
+        task_code: 'PRN-TS',
+        description: '',
+        mode: 'REM',
+      });
+    });
+
+    vi.mocked(ticketsApi.quickIntake).mockClear();
+    useAppStore.setState({ isQuickIntakeOpen: true });
+    openModal();
+    await enterEmployee();
+    enterDetails('x'.repeat(20001));
+    submitForm();
+    await screen.findByText(/20,000 characters or fewer/);
     expect(ticketsApi.quickIntake).not.toHaveBeenCalled();
   });
 
@@ -161,12 +176,12 @@ describe('staff quick intake', () => {
     const registerShortcut = await screen.findByRole('button', { name: /Register as Non-Employee/i });
     fireEvent.click(registerShortcut);
 
-    fireEvent.change(screen.getByPlaceholderText(/Alex Reyes/i), { target: { value: 'Walk-in Contractor' } });
+    fireEvent.change(screen.getByPlaceholderText(/Reyes, Alex/i), { target: { value: 'Walk-in Contractor' } });
     fireEvent.click(screen.getByRole('button', { name: /Save Non-Employee Profile/i }));
 
     await waitFor(() => {
       expect(regSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ full_name: 'Walk-in Contractor', external_ref: null })
+        expect.objectContaining({ full_name: 'Contractor, Walk-in', external_ref: null })
       );
     });
     await screen.findByText('NE-0001');

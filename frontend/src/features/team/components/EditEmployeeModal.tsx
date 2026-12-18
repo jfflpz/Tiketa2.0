@@ -5,6 +5,7 @@ import { Fingerprint, X, AlertCircle, Loader2, Building2, Briefcase, CheckCircle
 import type { EmployeeProfile } from '../../../types';
 import type { AdminEmployeeItem } from '../../../api/client';
 import { useAppStore } from '../../../store/useAppStore';
+import { formatPersonNameLastFirst } from '../../../utils/nameFormat';
 
 export interface EditEmployeeModalProps {
   isOpen: boolean;
@@ -96,7 +97,7 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
     setFormError(null);
 
     const cleanEmpId = empId.trim();
-    const cleanName = name.trim();
+    const cleanName = formatPersonNameLastFirst(name);
     const cleanEmail = email.trim().toLowerCase();
 
     if (!cleanEmpId) {
@@ -124,10 +125,6 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
       return;
     }
 
-    const selectedComp = serverDictionaries?.companies.find((c) => c.id === companyId);
-    const selectedLoc = serverDictionaries?.locations.find((l) => l.id === locationId);
-    const selectedDept = serverDictionaries?.departments.find((d) => d.id === deptId);
-
     setIsSubmitting(true);
     try {
       const payload: Partial<AdminEmployeeItem> = {
@@ -135,11 +132,8 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
         full_name: cleanName,
         email: cleanEmail || null,
         company_id: companyId,
-        company_name: selectedComp?.name || employee.company_name,
         location_id: locationId,
-        location_name: selectedLoc?.name || employee.location_name,
         department_id: deptId,
-        department_name: selectedDept?.name || employee.department_name,
         is_active: isActive,
       };
 
@@ -258,9 +252,10 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
               <input
                 type="text"
                 required
-                placeholder="e.g. Elena R. Bautista"
+                placeholder="e.g. Bautista, Elena R."
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                onBlur={() => setName((prev) => formatPersonNameLastFirst(prev))}
                 disabled={isSubmitting}
                 className="w-full px-3 py-2 bg-[#F8F9FA] border border-[#ECEEF2] rounded-xl text-xs font-medium text-ink focus:outline-none focus:border-orange-500 disabled:opacity-60"
               />

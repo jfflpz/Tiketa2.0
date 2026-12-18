@@ -64,10 +64,11 @@ describe('Employee Intake & Public Tracking Experience', () => {
       expect(screen.getByText('3. Resolved')).toBeTruthy();
       expect(screen.getByText('4. Closed')).toBeTruthy();
 
-      // Verify Details
-      expect(screen.getByText('Printer Troubleshoot')).toBeTruthy();
-      expect(screen.getByText(/Pasay Terminal • Cash Management/i)).toBeTruthy();
-      expect(screen.getByText('Booth 2 thermal printer ribbon jammed.')).toBeTruthy();
+      // Pilot #19: Private details (Issue Category, Location, Department, Description) stay hidden on public Track Code search
+      expect(screen.queryByText('Printer Troubleshoot')).toBeNull();
+      expect(screen.queryByText(/Pasay Terminal • Cash Management/i)).toBeNull();
+      expect(screen.queryByText('Booth 2 thermal printer ribbon jammed.')).toBeNull();
+      expect(screen.getByText(/Ticket details are private/i)).toBeTruthy();
     });
 
     it('does NOT navigate to the empty staff My Tickets queue on track lookup', async () => {

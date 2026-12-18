@@ -180,7 +180,7 @@ describe('Sub-sprint 4 F-E1: Requester & Reporter Identities', () => {
 
     await waitFor(() => {
       expect(directoryApi.registerNonEmployeeRequester).toHaveBeenCalledWith({
-        full_name: 'Alex Reyes',
+        full_name: 'Reyes, Alex',
         email: null,
         external_ref: 'VND-01',
         company_id: 'comp-1',

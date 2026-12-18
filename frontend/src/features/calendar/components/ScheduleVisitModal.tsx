@@ -21,6 +21,7 @@ import { useAppStore } from '../../../store/useAppStore';
 import { TASK_CATEGORIES } from '../../../constants/domain';
 import type { BranchScheduleCreateInput, BranchScheduleItem, CalendarStaffItem } from '../../../types/calendar';
 import type { SupportMode } from '../../../types/ticket';
+import { getManilaDateIso } from '../../../utils/manilaDate';
 
 const VISIT_TYPE_PRESETS = ['Branch Visit', 'PMS', 'Hardware Setup', 'Network Audit'] as const;
 
@@ -247,6 +248,13 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
       return;
     }
 
+    const todayManila = getManilaDateIso(0);
+    const isDateChanged = !editingSchedule || editingSchedule.scheduled_date !== scheduledDate;
+    if (isDateChanged && scheduledDate < todayManila) {
+      setFormError('Scheduled date cannot be in the past.');
+      return;
+    }
+
     if (editingSchedule) {
       setIsSubmitting(true);
       try {
@@ -324,6 +332,7 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
       />
       <form
         onSubmit={handleSubmit}
+        noValidate
         onClick={(e) => e.stopPropagation()}
         className="relative z-10 w-full max-w-xl max-h-[90vh] flex flex-col bg-surface border border-line rounded-3xl shadow-2xl overflow-hidden my-auto animate-scale-up"
       >
@@ -387,6 +396,7 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
                 id="sched-date-input"
                 type="date"
                 required
+                min={editingSchedule && editingSchedule.scheduled_date < getManilaDateIso(0) ? undefined : getManilaDateIso(0)}
                 value={scheduledDate}
                 onChange={(e) => setScheduledDate(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl bg-canvas border border-line text-ink font-mono focus:outline-none focus:border-orange-500"

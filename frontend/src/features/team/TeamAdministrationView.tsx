@@ -16,6 +16,7 @@ import { EditITStaffModal } from './components/EditITStaffModal';
 import { AddEmployeeModal } from './components/AddEmployeeModal';
 import { EditEmployeeModal } from './components/EditEmployeeModal';
 import { PromoteRequesterModal } from './components/PromoteRequesterModal';
+import { RegisterNonEmployeeModal } from './components/RegisterNonEmployeeModal';
 import { PendingApprovalsQueue } from './components/PendingApprovalsQueue';
 import { accountRequestsApi, directoryApi, type IncompleteSummaryOut, type RequesterItem } from '../../api/client';
 import { hasPermission } from '../../utils/permissions';
@@ -63,6 +64,7 @@ export const TeamAdministrationView: React.FC = () => {
   const [selectedITMemberForEdit, setSelectedITMemberForEdit] = useState<TeamMember | null>(null);
 
   const [isAddEmployeeModalOpen, setAddEmployeeModalOpen] = useState(false);
+  const [isRegisterNEModalOpen, setRegisterNEModalOpen] = useState(false);
   const [isEditEmployeeModalOpen, setEditEmployeeModalOpen] = useState(false);
   const [selectedEmployeeForEdit, setSelectedEmployeeForEdit] = useState<EmployeeProfile | null>(null);
   const [isPromoteModalOpen, setPromoteModalOpen] = useState(false);
@@ -357,24 +359,46 @@ export const TeamAdministrationView: React.FC = () => {
 
       
 
-          <button
-            type="button"
-            onClick={() => setAddITModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Create IT Account</span>
-          </button>
+          {activeTab === 'EMPLOYEES' ? (
+            <button
+              type="button"
+              onClick={() => setAddEmployeeModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Employee</span>
+            </button>
+          ) : activeTab === 'NON_EMPLOYEES' ? (
+            <button
+              type="button"
+              onClick={() => setRegisterNEModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Register Non-Employee</span>
+            </button>
+          ) : activeTab === 'IT_STAFF' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setAddITModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition-colors press-fx"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Create IT Account</span>
+              </button>
 
-          <button
-            type="button"
-            aria-label="Add Employee Profile"
-            title="Add Employee Profile"
-            onClick={() => setAddEmployeeModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-surface dark:border dark:border-line dark:hover:bg-canvas text-white dark:text-ink text-xs font-bold shadow-sm transition-colors press-fx"
-          >
-            <Plus className="w-3.5 h-3.5" /> 
-          </button>
+              <button
+                type="button"
+                aria-label="Add Employee Profile"
+                title="Add Employee Profile"
+                onClick={() => setAddEmployeeModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-surface dark:border dark:border-line dark:hover:bg-canvas text-white dark:text-ink text-xs font-bold shadow-sm transition-colors press-fx"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -676,6 +700,20 @@ export const TeamAdministrationView: React.FC = () => {
             loadIncompleteSummary();
           }
           return res;
+        }}
+      />
+
+      <RegisterNonEmployeeModal
+        isOpen={isRegisterNEModalOpen}
+        onClose={() => setRegisterNEModalOpen(false)}
+        onRegistered={(name, ref) => {
+          addToast(
+            'Non-Employee Registered',
+            `${name}${ref ? ` (${ref})` : ''} added to Non-Employee directory.`,
+            'success'
+          );
+          void fetchNonEmployees();
+          void loadIncompleteSummary();
         }}
       />
 

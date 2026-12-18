@@ -17,3 +17,14 @@ export function canEditTicket(
     );
     return matchId || matchName;
 }
+
+export function canMutateTicket(
+    currentUser: { id?: string; role?: string; name?: string } | null,
+    ticket: Ticket | null | undefined
+): boolean {
+    if (!currentUser || !ticket) return false;
+    if (currentUser.role === 'admin' || currentUser.role === 'supervisor') {
+        return true;
+    }
+    return canEditTicket(currentUser, ticket);
+}

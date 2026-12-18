@@ -160,6 +160,7 @@ export const Sidebar: React.FC = () => {
             )}
             {renderNavButton('notes', 'Saved Repair Notes', BookOpen, 'text-amber-400', isDrawer)}
             {renderNavButton('joblogs', 'My Job Logs', FileSpreadsheet, 'text-emerald-400', isDrawer)}
+            {renderNavButton('directory', 'Employee Directory', Users, 'text-emerald-400', isDrawer)}
           </div>
         </>
       )}
@@ -188,6 +189,7 @@ export const Sidebar: React.FC = () => {
             {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-400', isDrawer)}
             {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-400', isDrawer)}
             {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
+            {renderNavButton('directory', 'Employee Directory', Users, 'text-emerald-400', isDrawer)}
           </div>
 
           <div className="space-y-1.5">

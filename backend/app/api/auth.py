@@ -11,7 +11,7 @@ from fastapi import APIRouter, Cookie, HTTPException, Request, Response
 from sqlalchemy import func, or_, select
 from starlette.concurrency import run_in_threadpool
 
-from app.api.deps import DB, CurrentUser, validated_user
+from app.api.deps import DB, CurrentUser, client_ip, validated_user
 from app.core.cache import INCREMENT, cache, rate_limit
 from app.core.config import settings
 from app.core.security import (
@@ -144,9 +144,9 @@ def check_origin(request: Request):
 @router.post("/login", response_model=TokenOut)
 async def login(body: Login, request: Request, response: Response, db: DB):
     check_origin(request)
-    client_ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     keys = [
-        f"login:ip:{digest(client_ip)}:{digest(body.username.lower())}",
+        f"login:ip:{digest(ip)}:{digest(body.username.lower())}",
     ]
     if any(int(value or 0) >= 5 for value in await cache.mget(keys)):
         raise HTTPException(
@@ -372,8 +372,8 @@ async def request_password_recovery(
     db: DB,
 ):
     ident = body.identifier.strip().lower()
-    client_ip = request.client.host if request.client else "unknown"
-    await rate_limit("pwrec_ip:" + digest(client_ip), 10, 900)
+    ip = client_ip(request)
+    await rate_limit("pwrec_ip:" + digest(ip), 10, 900)
     await rate_limit("pwrec_id:" + digest(ident), 5, 900)
 
     user = await db.scalar(

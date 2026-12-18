@@ -12,6 +12,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
+from app.core.names import format_person_name_last_first
 from app.db.session import AsyncSessionLocal
 from app.models import Company, Department, Employee, Location, LocationDepartment
 from app.services.tickets import ensure_employee_requester
@@ -191,7 +192,7 @@ async def import_directory(
 
         for row_num, row in enumerate(frame.to_dict("records"), 2):
             emp_id = _clean_id(row.get("employee_id"))
-            full_name = _clean_text(row.get("full_name"))
+            full_name = format_person_name_last_first(_clean_text(row.get("full_name")))
             email = _clean_email(row.get("email"))
             if not emp_id and not full_name:
                 continue

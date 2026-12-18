@@ -15,6 +15,7 @@ import { useAppStore } from '../../../store/useAppStore';
 import { canEditTicket } from '../../../store/slices/ticketOperationsSlice';
 import { sortTicketsSprint5 } from '../../../store/slices/ticketQueueSlice';
 import { formatManilaTimestamp } from './TicketQueueTable';
+import { formatDurationHMS } from '../../../utils/timeFormat';
 
 export interface TicketQueueKanbanBoardProps {
   openTickets: Ticket[];
@@ -349,7 +350,7 @@ export const TicketQueueKanbanBoard: React.FC<TicketQueueKanbanBoardProps> = ({
                       {t.ticketCode}
                     </span>
                     <span className="text-[10px] font-mono font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md">
-                      {t.duration != null ? `${t.duration} hrs logged` : 'Resolved'}
+                      {t.duration != null ? `${formatDurationHMS(Number(t.duration))} logged` : 'Resolved'}
                     </span>
                   </div>
 

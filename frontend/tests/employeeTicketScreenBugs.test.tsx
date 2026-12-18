@@ -1,13 +1,12 @@
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import App from '../src/App';
 import { EmployeeTicketScreen } from '../src/features/kiosk/EmployeeTicketScreen';
 import { useAppStore } from '../src/store/useAppStore';
-import { authApi, ticketsApi } from '../src/api/client';
+import { authApi, directoryApi, ticketsApi } from '../src/api/client';
 import {
   RECENT_EMPLOYEE_TICKETS_KEY,
   EMPLOYEE_MATCH_TOKEN_KEY,
-  getPersistedEmployeeTickets,
 } from '../src/utils/session';
 import type { Ticket } from '../src/types/ticket';
 
@@ -205,18 +204,58 @@ describe('Employee Tickets Screen Bug Remediations', () => {
         messages: [],
       };
 
+      vi.spyOn(directoryApi, 'matchEmployee').mockResolvedValue({
+        matched: true,
+        match_token: 'tok-verified-1',
+        employee: {
+          employee_id: '1042',
+          full_name: 'Juan Dela Cruz',
+          company_id: 'comp-1',
+          company_name: 'Pangasinan Five Star Bus Co.',
+          location_id: 'loc-1',
+          location_name: 'Pasay Terminal',
+          department_id: 'dept-1',
+          department_name: 'Operations',
+        },
+      });
+      vi.spyOn(ticketsApi, 'getMyTickets').mockResolvedValue([
+        {
+          id: 't-created-123',
+          ticket_code: 'T-2610-7777',
+          status: 'OPEN',
+          task_code: 'PRN-TS',
+          task_name: 'Printer Troubleshoot',
+          description: 'New counter monitor and keyboard installation',
+          company_name: 'Pangasinan Five Star Bus Co.',
+          location_name: 'Pasay Terminal',
+          department_name: 'Operations',
+          requester_name: 'Juan Dela Cruz',
+          created_at: '2026-10-28T09:00:00Z',
+          date_started: '2026-10-28',
+          time_started: '09:00:00',
+        } as any,
+      ]);
+
       useAppStore.setState({
         employeeTickets: [mockTicket],
       });
 
       render(<EmployeeTicketScreen />);
 
-      // Switch to My Tickets
-      const myTicketsBtn = screen.getByRole('button', { name: /My Tickets/i });
+      // Pilot #19: My Tickets hidden until ID & email are verified in Create Ticket tab
+      expect(screen.queryByRole('button', { name: /My Tickets/i })).toBeNull();
+
+      fireEvent.change(screen.getByPlaceholderText(/e\.g\. 1042/i), { target: { value: '1042' } });
+      fireEvent.change(screen.getByPlaceholderText(/employee@fivestarbus\.com/i), {
+        target: { value: 'juan@fivestar.com' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
+
+      const myTicketsBtn = await screen.findByRole('button', { name: /My Tickets/i });
       fireEvent.click(myTicketsBtn);
 
       // Verify the single ticket is listed
-      expect(screen.getByText('T-2610-7777')).toBeTruthy();
+      await waitFor(() => expect(screen.getByText('T-2610-7777')).toBeTruthy());
       expect(screen.getByText('Printer Troubleshoot')).toBeTruthy();
 
       // Click the ticket card to open inline details
@@ -233,84 +272,51 @@ describe('Employee Tickets Screen Bug Remediations', () => {
     });
   });
 
-  describe('Bug 3: Browser restart wipes created ticket and resets "My Tickets" to 0', () => {
-    it('persists submitted employee ticket into localStorage under tiketa_recent_employee_tickets', async () => {
-      vi.spyOn(ticketsApi, 'submitPublicTicket').mockResolvedValue({
-        ticket_code: 'T-2610-5555',
-        status: 'OPEN',
-        created_at: '2026-10-28T10:15:00Z',
-      } as any);
-
-      await useAppStore.getState().submitTicketApi({
-        employeeId: 'EMP-005',
-        taskCode: 'NET-CFG',
-        description: 'Router reboot needed for dispatcher station 3',
-        matchToken: 'tok-xyz',
-      });
-
-      const stored = getPersistedEmployeeTickets();
-      expect(stored.length).toBe(1);
-      expect(stored[0].ticketCode).toBe('T-2610-5555');
-    });
-
-    it('hydrateKioskEmployeeTickets restores recent tickets from localStorage and refreshes live statuses via trackTicket', async () => {
-      const persistedTicket: Ticket = {
-        id: 'persisted-1',
-        ticketCode: 'T-2610-5555',
-        company: 'Pangasinan Five Star Bus Co.',
-        companyCode: 'FS',
-        mode: 'SITE',
-        department: 'Operations',
-        departmentCode: 'OPS',
-        requestor: 'Juan Dela Cruz',
-        task: 'Network Config',
-        taskCode: 'NET-CFG',
-        description: 'Router reboot needed for dispatcher station 3',
-        month: 'October 2026',
-        dateStarted: '2026-10-28',
-        timeStarted: '10:15:00',
-        status: 'OPEN',
-        location: 'Pasay Terminal',
-        locationCode: 'PSY',
-        priority: 'Medium',
-        intakeSource: 'PC Kiosk',
-        createdAt: '2026-10-28T10:15:00Z',
-        messages: [],
-      };
-
-      // Simulate tickets saved before browser restart
+  describe('Bug 3 (Pilot #19 Privacy): Shared kiosk isolation', () => {
+    it('does NOT expose unverified localStorage tickets when hydrateKioskEmployeeTickets runs without a session match token', async () => {
       localStorage.setItem(
         RECENT_EMPLOYEE_TICKETS_KEY,
-        JSON.stringify([persistedTicket])
+        JSON.stringify([{ id: 'old-1', ticketCode: 'T-2610-5555', status: 'OPEN' }])
       );
-      sessionStorage.setItem(EMPLOYEE_MATCH_TOKEN_KEY, 'match-token-persisted');
-
-      // Server now has updated status: PROG (Technician claimed it)
-      vi.spyOn(ticketsApi, 'trackTicket').mockResolvedValue({
-        ticket_code: 'T-2610-5555',
-        status: 'PROG',
-        created_at: '2026-10-28T10:15:00Z',
-      } as any);
-
-      // Reset in-memory store as if browser just restarted
       useAppStore.setState({
-        employeeTickets: [],
+        employeeTickets: [{ id: 'old-1', ticketCode: 'T-2610-5555' } as Ticket],
         employeeMatchToken: null,
       });
 
-      // Hydrate kiosk state
       await useAppStore.getState().hydrateKioskEmployeeTickets();
 
-      // Tickets must be restored with live refreshed status
+      const state = useAppStore.getState();
+      expect(state.employeeTickets).toEqual([]);
+      expect(state.employeeMatchToken).toBeNull();
+    });
+
+    it('hydrateKioskEmployeeTickets fetches authoritative server tickets when match token exists in sessionStorage', async () => {
+      sessionStorage.setItem(EMPLOYEE_MATCH_TOKEN_KEY, 'match-token-persisted');
+      vi.spyOn(ticketsApi, 'getMyTickets').mockResolvedValue([
+        {
+          id: 'srv-1',
+          ticket_code: 'T-2610-5555',
+          status: 'PROG',
+          task_code: 'NET-CFG',
+          description: 'Router reboot',
+          requester_name: 'Juan Dela Cruz',
+          created_at: '2026-10-28T10:15:00Z',
+          date_started: '2026-10-28',
+        } as any,
+      ]);
+
+      useAppStore.setState({
+        employeeTickets: [{ id: 'stale-other-user', ticketCode: 'T-2610-0001' } as Ticket],
+        employeeMatchToken: null,
+      });
+
+      await useAppStore.getState().hydrateKioskEmployeeTickets();
+
       const state = useAppStore.getState();
       expect(state.employeeTickets.length).toBe(1);
       expect(state.employeeTickets[0].ticketCode).toBe('T-2610-5555');
       expect(state.employeeTickets[0].status).toBe('PROG');
       expect(state.employeeMatchToken).toBe('match-token-persisted');
-
-      // Local storage must also reflect updated status
-      const updatedStorage = getPersistedEmployeeTickets();
-      expect(updatedStorage[0].status).toBe('PROG');
     });
   });
 });

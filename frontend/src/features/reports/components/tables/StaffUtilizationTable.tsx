@@ -1,5 +1,6 @@
 import React from 'react';
 import type { StaffUtilizationRow } from '../../types/reportSchemas';
+import { formatDurationHMS } from '../../../../utils/timeFormat';
 
 export interface StaffUtilizationTableProps {
   data: StaffUtilizationRow[];
@@ -15,10 +16,10 @@ export const StaffUtilizationTable: React.FC<StaffUtilizationTableProps> = ({ da
             <th className="py-2.5 px-3 text-right">Total Assigned</th>
             <th className="py-2.5 px-3 text-right">Completed</th>
             <th className="py-2.5 px-3 text-right">Pending</th>
-            <th className="py-2.5 px-3 text-right">Total Hours Logged</th>
+            <th className="py-2.5 px-3 text-right">Total Time Logged</th>
             <th className="py-2.5 px-3 text-right">Avg Time / Task</th>
             <th className="py-2.5 px-3 text-left">Primary Hub</th>
-            <th className="py-2.5 px-3 text-left">Dominant Specialization</th>
+            <th className="py-2.5 px-3 text-left">Most Common Task</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line/60">
@@ -28,8 +29,8 @@ export const StaffUtilizationTable: React.FC<StaffUtilizationTableProps> = ({ da
               <td className="py-3 px-3 font-mono align-middle text-right">{r.totalAssigned}</td>
               <td className="py-3 px-3 font-mono text-emerald-700 font-semibold align-middle text-right">{r.completed}</td>
               <td className="py-3 px-3 font-mono align-middle text-right">{r.pending}</td>
-              <td className="py-3 px-3 font-mono font-semibold align-middle text-right">{r.totalHoursLogged.toFixed(1)} hrs</td>
-              <td className="py-3 px-3 font-mono align-middle text-right">{r.avgTimePerTask != null ? `${r.avgTimePerTask} hrs` : '—'}</td>
+              <td className="py-3 px-3 font-mono font-semibold align-middle text-right">{formatDurationHMS(r.totalHoursLogged)}</td>
+              <td className="py-3 px-3 font-mono align-middle text-right">{formatDurationHMS(r.avgTimePerTask)}</td>
               <td className="py-3 px-3 align-middle text-left">{r.primaryLocation}</td>
               <td className="py-3 px-3 font-medium text-ink-subtle align-middle text-left">{r.mostFrequentTask}</td>
             </tr>

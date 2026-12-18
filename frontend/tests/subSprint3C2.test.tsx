@@ -107,8 +107,8 @@ describe('Sub-sprint 3 F-C2: Pause/Resume active labor', () => {
     );
 
     expect(screen.getByTestId('labor-state-badge').textContent).toContain('Paused');
-    expect(screen.getByTestId('active-labor-time').textContent).toBe('20 min');
-    expect(screen.getByTestId('elapsed-labor-time').textContent).toBe('30 min');
+    expect(screen.getByTestId('active-labor-time').textContent).toBe('20m');
+    expect(screen.getByTestId('elapsed-labor-time').textContent).toBe('30m');
 
     const resumeBtn = screen.getByRole('button', { name: /Resume Work/i });
     fireEvent.click(resumeBtn);

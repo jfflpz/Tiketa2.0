@@ -106,7 +106,7 @@ async def test_g2_classification_fallback_risk_override_filters_and_reporting(
         )
     ).json()
     assert t_child_crit["task_code"] == "NET-CFG-OUT"
-    assert t_child_crit["resolved_risk"] == "Critical"
+    assert t_child_crit["resolved_risk"] == "High"
     assert t_child_crit["risk_source"] == "explicit"
 
     # Public kiosk intake using active subcategory under PRN-TS
@@ -130,7 +130,7 @@ async def test_g2_classification_fallback_risk_override_filters_and_reporting(
     assert pub_detail["task_code"] == "PRN-TS-POS"
     assert pub_detail["reported_issue_code"] == "PRN-TS-POS"
     assert pub_detail["parent_category_code"] == "PRN-TS"
-    assert pub_detail["resolved_risk"] == "Critical"
+    assert pub_detail["resolved_risk"] == "High"
 
     # 3. Editing catalog default_risk later does NOT retroactively rewrite historical tickets
     assert (
@@ -193,8 +193,15 @@ async def test_g2_classification_fallback_risk_override_filters_and_reporting(
     )
     assert filtered_q.status_code == 200
     q_ids = {t["id"] for t in filtered_q.json()}
-    assert t_parent["id"] in q_ids and t_child_crit["id"] in q_ids
-    assert t_inherited["id"] not in q_ids
+    assert t_parent["id"] in q_ids
+    assert t_child_crit["id"] not in q_ids and t_inherited["id"] not in q_ids
+
+    filtered_high = await client.get(
+        "/api/v1/tickets?task_code=NET-CFG&risk=High", headers=accounts["tech"]
+    )
+    assert filtered_high.status_code == 200
+    high_ids = {t["id"] for t in filtered_high.json()}
+    assert t_child_crit["id"] in high_ids and t_inherited["id"] in high_ids
 
     # 6. Report aggregation counts every ticket once and keeps legacy risk as unknown
     rep = await client.get(

@@ -1,5 +1,6 @@
 import React from 'react';
 import type { MonthlySlaRow } from '../../types/reportSchemas';
+import { formatDurationHMS } from '../../../../utils/timeFormat';
 
 export interface MonthlySlaTableProps {
   data: MonthlySlaRow[];
@@ -18,8 +19,8 @@ export const MonthlySlaTable: React.FC<MonthlySlaTableProps> = ({ data }) => {
             <th className="py-2.5 px-3 text-right">Completion Rate</th>
             <th className="py-2.5 px-3 text-right">Remote (REM)</th>
             <th className="py-2.5 px-3 text-right">On-Site (SITE)</th>
-            <th className="py-2.5 px-3 text-right">Avg Resolution</th>
-            <th className="py-2.5 px-3 text-right">Same-Day SLA %</th>
+            <th className="py-2.5 px-3 text-right">Avg Repair Time</th>
+            <th className="py-2.5 px-3 text-right">Same-Day Rate</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line/60">
@@ -32,7 +33,7 @@ export const MonthlySlaTable: React.FC<MonthlySlaTableProps> = ({ data }) => {
               <td className="py-3 px-3 font-mono font-bold text-emerald-600 align-middle text-right">{r.completionRate != null ? `${r.completionRate}%` : '—'}</td>
               <td className="py-3 px-3 font-mono align-middle text-right">{r.remoteMode}</td>
               <td className="py-3 px-3 font-mono align-middle text-right">{r.siteMode}</td>
-              <td className="py-3 px-3 font-mono align-middle text-right">{r.avgResolutionHours != null ? `${r.avgResolutionHours} hrs` : '—'}</td>
+              <td className="py-3 px-3 font-mono align-middle text-right">{formatDurationHMS(r.avgResolutionHours)}</td>
               <td className="py-3 px-3 font-mono font-semibold align-middle text-right">{r.sameDayResolutionRate != null ? `${r.sameDayResolutionRate}%` : '—'}</td>
             </tr>
           ))}

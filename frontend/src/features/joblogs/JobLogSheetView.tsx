@@ -10,14 +10,17 @@ import {
   RefreshCw,
   X,
   Link2,
+  History,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { COMPANIES } from '../../constants/domain';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { LinkTicketRequesterModal } from '../../components/tickets/LinkTicketRequesterModal';
-import { ticketsApi } from '../../api/client';
+import { PastJobLogModal } from '../../components/tickets/PastJobLogModal';
+import { pastJobRequestsApi, ticketsApi, type PastJobRequestItem } from '../../api/client';
+import { normalizeApiError } from '../../utils/errorUtils';
 import { mapStaffTicket } from '../../utils/mapStaffTicket';
-import { formatStandardTime } from '../../utils/timeFormat';
+import { formatDurationCompact, formatStandardTime } from '../../utils/timeFormat';
 import type { Ticket } from '../../types/ticket';
 
 const MODE_OPTIONS: Array<{ value: 'ALL' | 'SITE' | 'REM'; label: string }> = [
@@ -29,17 +32,25 @@ const MODE_OPTIONS: Array<{ value: 'ALL' | 'SITE' | 'REM'; label: string }> = [
 export const JobLogSheetView: React.FC = () => {
   const currentUser = useAppStore((state) => state.currentUser);
   const queueTickets = useAppStore((state) => state.tickets);
+  const itTeamMembers = useAppStore((state) => state.itTeamMembers);
   const setSelectedTicketId = useAppStore((state) => state.setSelectedTicketId);
   const addToast = useAppStore((state) => state.addToast);
 
   const [historyTickets, setHistoryTickets] = useState<Ticket[]>([]);
+  const [pastJobRequests, setPastJobRequests] = useState<PastJobRequestItem[]>([]);
+  const [isProcessingPastReqId, setIsProcessingPastReqId] = useState<string | null>(null);
+  const [rejectingPastReqId, setRejectingPastReqId] = useState<string | null>(null);
+  const [pastRejectReason, setPastRejectReason] = useState('');
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [companyFilter, setCompanyFilter] = useState('ALL');
   const [modeFilter, setModeFilter] = useState<'ALL' | 'SITE' | 'REM'>('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [sheetSearch, setSheetSearch] = useState('');
   const [unlinkedOnly, setUnlinkedOnly] = useState(false);
   const [ticketToLink, setTicketToLink] = useState<Ticket | null>(null);
+  const [isPastJobModalOpen, setIsPastJobModalOpen] = useState(false);
 
   const isSupervisorOrAdmin = currentUser?.role === 'admin' || currentUser?.role === 'supervisor';
   const canLinkRequester =
@@ -89,13 +100,65 @@ export const JobLogSheetView: React.FC = () => {
     }
   }, [isSupervisorOrAdmin, currentUser?.id, unlinkedOnly]);
 
+  const loadPastJobRequests = useCallback(async () => {
+    try {
+      const list = await pastJobRequestsApi?.list?.();
+      setPastJobRequests(Array.isArray(list) ? list : []);
+    } catch {
+      setPastJobRequests([]);
+    }
+  }, []);
+
   useEffect(() => {
     if (!isSupervisorOrAdmin && currentUser?.id) {
       loadAuthoritativeHistory();
+      loadPastJobRequests();
     } else if (isSupervisorOrAdmin) {
       loadAuthoritativeHistory();
+      loadPastJobRequests();
     }
-  }, [loadAuthoritativeHistory]);
+  }, [loadAuthoritativeHistory, loadPastJobRequests]);
+
+  const handleApprovePastJobRequest = async (reqId: string) => {
+    setIsProcessingPastReqId(reqId);
+    try {
+      const updated = await pastJobRequestsApi.approve(reqId);
+      addToast(
+        'Past Job Approved',
+        updated.approved_ticket_code
+          ? `Added ${updated.approved_ticket_code} to Job Logs.`
+          : 'Past job log approved and added to Job Logs.',
+        'success'
+      );
+      useAppStore.getState().invalidateHubSummaries?.();
+      await Promise.all([loadPastJobRequests(), loadAuthoritativeHistory()]);
+      useAppStore.getState().fetchQueueApi?.();
+    } catch (err) {
+      addToast('Approval Failed', normalizeApiError(err, 'Unable to approve past job request'), 'warning');
+    } finally {
+      setIsProcessingPastReqId(null);
+    }
+  };
+
+  const handleRejectPastJobRequest = async (reqId: string) => {
+    const clean = pastRejectReason.trim();
+    if (clean.length < 3) {
+      addToast('Reason Required', 'Please enter at least 3 characters for rejection reason.', 'warning');
+      return;
+    }
+    setIsProcessingPastReqId(reqId);
+    try {
+      await pastJobRequestsApi.reject(reqId, clean);
+      addToast('Past Job Rejected', 'The technician can review the rejection reason.', 'success');
+      setRejectingPastReqId(null);
+      setPastRejectReason('');
+      await loadPastJobRequests();
+    } catch (err) {
+      addToast('Rejection Failed', normalizeApiError(err, 'Unable to reject past job request'), 'warning');
+    } finally {
+      setIsProcessingPastReqId(null);
+    }
+  };
 
   const candidateTickets = useMemo(() => {
     const list = historyTickets.length > 0 ? historyTickets : queueTickets;
@@ -133,6 +196,9 @@ export const JobLogSheetView: React.FC = () => {
       if (unlinkedOnly && t.requesterId) return false;
       if (companyFilter !== 'ALL' && t.companyCode !== companyFilter) return false;
       if (modeFilter !== 'ALL' && t.mode !== modeFilter) return false;
+      const started = t.dateStarted ? t.dateStarted.slice(0, 10) : '';
+      if (dateFrom && (!started || started < dateFrom)) return false;
+      if (dateTo && (!started || started > dateTo)) return false;
       const q = sheetSearch.trim().toLowerCase();
       if (!q) return true;
       return (
@@ -144,7 +210,7 @@ export const JobLogSheetView: React.FC = () => {
         (t.workedBy && t.workedBy.toLowerCase().includes(q))
       );
     });
-  }, [candidateTickets, unlinkedOnly, companyFilter, modeFilter, sheetSearch]);
+  }, [candidateTickets, unlinkedOnly, companyFilter, modeFilter, dateFrom, dateTo, sheetSearch]);
 
   const ledgerSummary = useMemo(() => {
     let totalHours = 0;
@@ -160,7 +226,10 @@ export const JobLogSheetView: React.FC = () => {
 
   const exportJobLogsXlsx = async () => {
     try {
-      const blob = await ticketsApi.downloadJobLogsXLSX();
+      const blob = await ticketsApi.downloadJobLogsXLSX({
+        ...(dateFrom ? { date_from: dateFrom } : {}),
+        ...(dateTo ? { date_to: dateTo } : {}),
+      });
       const url = window.URL.createObjectURL(new Blob([blob]));
       const link = document.createElement('a');
       link.href = url;
@@ -210,13 +279,24 @@ export const JobLogSheetView: React.FC = () => {
               <span>REM {ledgerSummary.remCount}</span>
               <span>•</span>
               <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                {ledgerSummary.totalHours.toFixed(2)} hrs
+                {formatDurationCompact(ledgerSummary.totalHours)}
               </span>
             </span>
           )}
         </div>
 
         <div className="flex items-center gap-2">
+          {canLinkRequester && (
+            <button
+              type="button"
+              onClick={() => setIsPastJobModalOpen(true)}
+              className="py-1.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors press-fx shrink-0"
+              title="Temporary tool: record resolved IT work completed outside Tiketa"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>Log Past Job</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={loadAuthoritativeHistory}
@@ -240,6 +320,134 @@ export const JobLogSheetView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Past Job Validation Queue */}
+      {(() => {
+        const visibleRequests = isSupervisorOrAdmin
+          ? pastJobRequests.filter((r) => r.status === 'pending')
+          : pastJobRequests.filter((r) => r.status === 'pending' || r.status === 'rejected');
+        if (visibleRequests.length === 0) return null;
+        return (
+          <div className="bg-surface border border-amber-200 dark:border-amber-500/30 rounded-2xl p-4 shadow-card space-y-2.5 animate-card-in">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-amber-600" />
+                <span className="text-xs font-bold uppercase tracking-wider text-ink">
+                  {isSupervisorOrAdmin
+                    ? `Pending Past Job Validations (${visibleRequests.length})`
+                    : `My Past Job Submissions (${visibleRequests.length})`}
+                </span>
+              </div>
+              <span className="text-[11px] text-ink-subtle">
+                {isSupervisorOrAdmin
+                  ? 'Approve to record into Job Logs as Closed (CLSD)'
+                  : 'Awaiting Admin / Supervisor validation'}
+              </span>
+            </div>
+            <div className="divide-y divide-line border border-line rounded-xl overflow-hidden bg-canvas">
+              {visibleRequests.map((req) => (
+                <div key={req.id} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          req.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                            : 'bg-amber-100 text-amber-800 border border-amber-200'
+                        }`}
+                      >
+                        {req.status}
+                      </span>
+                      <span className="font-bold text-ink">
+                        {req.technician_name || req.submitter_name || 'IT Staff'}
+                      </span>
+                      <span className="text-ink-subtle">•</span>
+                      <span className="font-medium text-ink">
+                        {req.requester_name || (req.employee_id ? `Employee #${req.employee_id}` : 'Unspecified')}
+                      </span>
+                      {req.task_name && (
+                        <>
+                          <span className="text-ink-subtle">•</span>
+                          <span className="text-ink-muted">{req.task_name}</span>
+                        </>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-ink-subtle font-mono">
+                      {req.date_started || 'Today'} {req.time_started ? formatStandardTime(req.time_started) : ''}
+                      {req.date_finished ? ` → ${req.date_finished} ${req.time_finished ? formatStandardTime(req.time_finished) : ''}` : ''}
+                      {req.location_name ? ` • ${req.location_name}` : ''}
+                    </div>
+                    {req.description && (
+                      <p className="text-[11px] text-ink-muted truncate max-w-2xl">{req.description}</p>
+                    )}
+                    {req.status === 'rejected' && req.rejection_reason && (
+                      <p className="text-[11px] text-rose-600 font-semibold">
+                        Rejection reason: {req.rejection_reason}
+                      </p>
+                    )}
+                  </div>
+                  {isSupervisorOrAdmin && req.status === 'pending' && (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {rejectingPastReqId === req.id ? (
+                        <>
+                          <input
+                            type="text"
+                            aria-label="Rejection reason"
+                            value={pastRejectReason}
+                            onChange={(e) => setPastRejectReason(e.target.value)}
+                            placeholder="Reason for rejection..."
+                            className="px-2.5 py-1 bg-surface border border-line rounded-lg text-xs text-ink focus:outline-none focus:border-rose-500"
+                          />
+                          <button
+                            type="button"
+                            disabled={isProcessingPastReqId === req.id}
+                            onClick={() => void handleRejectPastJobRequest(req.id)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+                          >
+                            Confirm Reject
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingPastReqId(null);
+                              setPastRejectReason('');
+                            }}
+                            className="px-2 py-1 rounded-lg text-xs font-semibold text-ink-subtle hover:text-ink"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isProcessingPastReqId === req.id}
+                            onClick={() => void handleApprovePastJobRequest(req.id)}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+                          >
+                            {isProcessingPastReqId === req.id ? 'Approving...' : 'Approve'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isProcessingPastReqId === req.id}
+                            onClick={() => {
+                              setRejectingPastReqId(req.id);
+                              setPastRejectReason('');
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold disabled:opacity-50"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Main 15-Column Ledger Surface */}
       <div className="bg-surface border border-line rounded-2xl p-4 shadow-card space-y-3.5 animate-card-in stagger-2">
@@ -296,6 +504,37 @@ export const JobLogSheetView: React.FC = () => {
                   className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-ink-subtle hover:text-ink"
                 >
                   <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <input
+                type="date"
+                aria-label="Filter job logs from date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                className="px-2.5 py-1.5 bg-canvas border border-line rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
+              />
+              <span className="text-[11px] text-ink-subtle">to</span>
+              <input
+                type="date"
+                aria-label="Filter job logs to date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                className="px-2.5 py-1.5 bg-canvas border border-line rounded-xl text-xs text-ink focus:outline-none focus:border-orange-500"
+              />
+              {(dateFrom || dateTo) && (
+                <button
+                  type="button"
+                  aria-label="Clear date range"
+                  onClick={() => {
+                    setDateFrom('');
+                    setDateTo('');
+                  }}
+                  className="px-2 py-1.5 rounded-xl border border-line text-[11px] font-semibold text-ink-subtle hover:text-ink"
+                >
+                  Clear
                 </button>
               )}
             </div>
@@ -450,7 +689,7 @@ export const JobLogSheetView: React.FC = () => {
                       {formatStandardTime(t.timeFinished)}
                     </td>
                     <td className="py-2.5 px-3 font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                      {t.duration !== undefined ? `${t.duration.toFixed(2)} hrs` : '—'}
+                      {formatDurationCompact(t.duration)}
                     </td>
                     <td className="py-2.5 px-3 font-mono tabular-nums text-ink-subtle">
                       {t.dateFinished ?? '—'}
@@ -462,7 +701,19 @@ export const JobLogSheetView: React.FC = () => {
                       {t.location} ({t.locationCode})
                     </td>
                     <td className="py-2.5 px-3 font-semibold text-ink">
-                      {t.workedBy?.trim() ? t.workedBy : 'Unassigned'}
+                      {(() => {
+                        const primary = t.workedBy?.trim() || 'Unassigned';
+                        const extraIds = (t.collaborator_ids ?? []).filter(
+                          (cid) => cid && cid !== (t.assigned_tech_id || t.workedById)
+                        );
+                        if (extraIds.length === 0) return primary;
+                        const extraNames = extraIds
+                          .map((cid) => itTeamMembers.find((m) => m.id === cid)?.name)
+                          .filter((n): n is string => Boolean(n));
+                        return extraNames.length > 0
+                          ? `${primary} / ${extraNames.join(' / ')}`
+                          : `${primary} (+${extraIds.length})`;
+                      })()}
                     </td>
                     <td className="py-2.5 px-3 text-right">
                       <div className="inline-flex items-center justify-end gap-1.5">
@@ -488,7 +739,7 @@ export const JobLogSheetView: React.FC = () => {
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-canvas border border-line hover:bg-orange-500 hover:text-white hover:border-orange-500 text-ink text-xs font-semibold transition-colors press-fx"
                         >
-                          Edit
+                          {isSupervisorOrAdmin || t.status !== 'CLSD' ? 'Edit' : 'View'}
                         </button>
                       </div>
                     </td>
@@ -504,6 +755,16 @@ export const JobLogSheetView: React.FC = () => {
         ticket={ticketToLink}
         onClose={() => setTicketToLink(null)}
         onLinked={() => {
+          loadAuthoritativeHistory();
+          useAppStore.getState().fetchQueueApi?.();
+        }}
+      />
+
+      <PastJobLogModal
+        isOpen={isPastJobModalOpen}
+        onClose={() => setIsPastJobModalOpen(false)}
+        onCreated={() => {
+          loadPastJobRequests();
           loadAuthoritativeHistory();
           useAppStore.getState().fetchQueueApi?.();
         }}

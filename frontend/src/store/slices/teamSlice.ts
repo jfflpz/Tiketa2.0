@@ -1,12 +1,13 @@
 // @spec BF-08: IT accounts, employee directory profiles & server dictionaries
 import type { AppSliceCreator } from '../types';
-import type { TeamMember, TeamRole, TeamMemberStatus, AvailabilityStatus, StaffAvailabilityItem } from '../../types/team';
+import type { TeamMember, TeamRole, TeamMemberStatus, AvailabilityStatus, StaffAvailabilityItem, EmployeeProfileRequest } from '../../types/team';
 import type { EmployeeProfile, StaffRole } from '../../types';
 import {
   adminApi,
   directoryApi,
   usersApi,
   accountRequestsApi,
+  employeeRequestsApi,
   extractApiErrorMessage,
   setAccessToken,
   BackendUser,
@@ -43,16 +44,16 @@ export interface TeamSlice {
   updateITMemberApi: (
     id: string,
     payload: {
-      name: string;
-      email: string;
+      name?: string;
+      email?: string;
       username?: string;
-      role?: TeamRole;
+      role?: StaffRole | TeamRole;
       staffTitle?: string | null;
       systemRole: StaffRole;
       status?: TeamMemberStatus;
       custom_permissions?: string[];
-      department: string;
-      primaryLocation: string;
+      department?: string;
+      primaryLocation?: string;
       locationId?: string | null;
       is_active: boolean;
       password?: string;
@@ -69,6 +70,7 @@ export interface TeamSlice {
     payload: PromoteRequesterInput
   ) => Promise<PromoteRequesterOut | null>;
   createEmployeeApi: (payload: EmployeeCreateInput) => Promise<boolean>;
+  createEmployeeProposalApi: (payload: EmployeeCreateInput) => Promise<EmployeeProfileRequest | null>;
   updateEmployeeApi: (
     id: string,
     payload: Partial<AdminEmployeeItem>
@@ -295,6 +297,11 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       const currentUserId = currentAuthUser?.id;
       const isSupervisor = currentAuthUser?.role === 'supervisor';
       const isSelfEdit = Boolean(currentUserId && currentUserId === id);
+      const isPeerLead = Boolean(
+        existingMember &&
+          !isSelfEdit &&
+          (existingMember.systemRole === 'admin' || existingMember.systemRole === 'supervisor')
+      );
 
       let passwordChanged = false;
       // 1. Administrative Password Reset (S5-12)
@@ -326,6 +333,7 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
       // 2. Governed Username Update (S5-13)
       if (
+        !isPeerLead &&
         payload.username &&
         payload.username.trim() &&
         existingMember?.username &&
@@ -384,22 +392,27 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
         location_id?: string | null;
         custom_permissions?: string[];
       } = {};
-      if (payload.name !== undefined) {
-        updateData.full_name = payload.name;
-      }
-      const existingEmail = (existingMember?.email || '').trim().toLowerCase();
-      if (payload.email !== undefined && !existingEmail) {
-        const cleanEmail = payload.email.trim().toLowerCase();
-        if (cleanEmail) {
-          updateData.email = cleanEmail;
+      if (!isPeerLead) {
+        if (payload.name !== undefined) {
+          updateData.full_name = payload.name;
         }
-      }
-      if (payload.staffTitle !== undefined) {
-        const cleanTitle = payload.staffTitle?.trim() || '';
-        updateData.staff_title = cleanTitle.length >= 2 ? cleanTitle : null;
-      }
-      if (payload.department !== undefined) {
-        updateData.department = payload.department?.trim() || null;
+        const existingEmail = (existingMember?.email || '').trim().toLowerCase();
+        if (payload.email !== undefined && !existingEmail) {
+          const cleanEmail = payload.email.trim().toLowerCase();
+          if (cleanEmail) {
+            updateData.email = cleanEmail;
+          }
+        }
+        if (payload.staffTitle !== undefined) {
+          const cleanTitle = payload.staffTitle?.trim() || '';
+          updateData.staff_title = cleanTitle.length >= 2 ? cleanTitle : null;
+        }
+        if (payload.department !== undefined) {
+          updateData.department = payload.department?.trim() || null;
+        }
+        if (payload.locationId !== undefined) {
+          updateData.location_id = payload.locationId;
+        }
       }
       if (isSupervisor && isRoleChanged && payload.systemRole) {
         updateData.role = payload.systemRole;
@@ -410,18 +423,16 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       if (payload.custom_permissions !== undefined) {
         updateData.custom_permissions = payload.custom_permissions;
       }
-      if (payload.locationId !== undefined) {
-        updateData.location_id = payload.locationId;
-      }
       if (Object.keys(updateData).length > 0) {
         await adminApi.updateUser(id, updateData);
       }
 
       await get().fetchITMembers();
       if (!hasGovernedProposal) {
+        const displayTarget = payload.name || existingMember?.name || 'staff member';
         get().addToast(
           'Staff Account Updated',
-          `Account details for ${payload.name} saved successfully.`,
+          `Account details for ${displayTarget} saved successfully.`,
           'success'
         );
       }
@@ -468,8 +479,13 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
 
   fetchEmployees: async () => {
     try {
+      const role = get().currentUser?.role;
+      const fetcher =
+        role === 'admin' || role === 'supervisor'
+          ? adminApi.getEmployees
+          : directoryApi.getStaffEmployees;
       const employees = await fetchAllDirectoryPages<EmployeeLookupResult>((offset, limit) =>
-        adminApi.getEmployees({ offset, limit })
+        fetcher({ offset, limit })
       );
       const mapped: EmployeeProfile[] = employees.map((e) => ({
         id: e.id,
@@ -537,6 +553,31 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
       const msg = extractApiErrorMessage(err, 'Failed to create employee profile in directory');
       get().addToast('Employee Registration Failed', msg, 'warning');
       return false;
+    }
+  },
+
+  createEmployeeProposalApi: async (payload: EmployeeCreateInput) => {
+    try {
+      const created = await employeeRequestsApi.create(payload);
+      if (created.status === 'approved') {
+        await get().fetchEmployees();
+        get().addToast(
+          'Employee Profile Created',
+          `${created.full_name} (${created.employee_id}) added to company directory.`,
+          'success'
+        );
+      } else {
+        get().addToast(
+          'Submitted for Validation',
+          `Employee profile for ${created.full_name} (${created.employee_id}) is pending Admin or Supervisor approval.`,
+          'success'
+        );
+      }
+      return created;
+    } catch (err: unknown) {
+      const msg = extractApiErrorMessage(err, 'Failed to submit employee profile proposal');
+      get().addToast('Submission Failed', msg, 'warning');
+      return null;
     }
   },
 

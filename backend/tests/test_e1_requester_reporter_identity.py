@@ -104,19 +104,13 @@ async def test_e1_same_name_nonemployees_focal_reporting_and_legacy_history(
     assert focal_sub.status_code == 201, focal_sub.text
     fs_json = focal_sub.json()
 
-    # Reporter sees on-behalf-of ticket in my-tickets with coworker as requester and can verify read-only track access
+    # Pilot #19: Reporter does NOT see another coworker's ticket in my-tickets, but still verifies read-only track access via /verify-access
     reporter_tickets = await client.get(
         "/api/v1/tickets/my-tickets",
         headers={"X-Match-Token": match_token, "X-Kiosk-Session-ID": session_id},
     )
     assert reporter_tickets.status_code == 200
-    my_entry = next(
-        (t for t in reporter_tickets.json() if t["id"] == fs_json["id"]), None
-    )
-    assert my_entry is not None
-    assert my_entry["requester_name"] == "Second Employee"
-    assert my_entry["reporter_name"] == emp.full_name
-    assert my_entry["employee_id_number"] == "2099"
+    assert all(t["id"] != fs_json["id"] for t in reporter_tickets.json())
 
     reporter_verify = await client.post(
         f"/api/v1/tickets/{fs_json['ticket_code']}/verify-access",
@@ -132,7 +126,7 @@ async def test_e1_same_name_nonemployees_focal_reporting_and_legacy_history(
             f"/api/v1/tickets/{focal_sub.json()['id']}", headers=accounts["tech"]
         )
     ).json()
-    assert focal_detail["requester_name"] == "Second Employee"
+    assert focal_detail["requester_name"] == "Employee, Second"
     assert focal_detail["reporter_name"] == emp.full_name
     assert focal_detail["reporter_employee_id"] == str(emp.id)
 
@@ -188,7 +182,7 @@ async def test_e1_same_name_nonemployees_focal_reporting_and_legacy_history(
     )
     assert chronic.status_code == 200
     alex_rows = [
-        row for row in chronic.json()["rows"] if row["requester"] == "Alex Reyes"
+        row for row in chronic.json()["rows"] if row["requester"] == "Reyes, Alex"
     ]
     assert len(alex_rows) == 1
     assert alex_rows[0]["total_tickets"] == 3

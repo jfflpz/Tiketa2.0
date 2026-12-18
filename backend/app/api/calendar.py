@@ -20,6 +20,7 @@ from app.models import (
     TaskCategory,
     TechnicianSchedule,
     Ticket,
+    TicketComment,
     TicketTechnician,
     User,
     UserProfilePhoto,
@@ -53,6 +54,14 @@ from app.services.tickets import (
 )
 
 router = APIRouter(prefix="/calendar", tags=["Calendar"])
+
+
+def _ensure_not_past_date(target_date: date, label: str = "Scheduled date") -> None:
+    today_local = local(now()).date()
+    if target_date < today_local:
+        raise HTTPException(
+            422, f"{label} cannot be in the past (before {today_local.isoformat()})"
+        )
 
 
 async def _build_reschedule_out(
@@ -393,6 +402,7 @@ async def create_branch_schedule(
     db: DB,
     user: SupervisorOrAdmin,
 ):
+    _ensure_not_past_date(body.scheduled_date, "Scheduled date")
     tech = await db.get(User, body.technician_id)
     if not tech or not tech.is_active:
         raise HTTPException(404, "Assigned technician not found or inactive")
@@ -683,6 +693,8 @@ async def update_branch_schedule(
             active_linked.location_id = body.location_id
             active_linked.updated_at = now()
     if body.scheduled_date is not None:
+        if body.scheduled_date != sched.scheduled_date:
+            _ensure_not_past_date(body.scheduled_date, "Scheduled date")
         sched.scheduled_date = body.scheduled_date
         if active_linked:
             active_linked.scheduled_date = body.scheduled_date
@@ -707,9 +719,44 @@ async def delete_branch_schedule(
     db: DB,
     user: SupervisorOrAdmin,
 ):
-    sched = await db.get(TechnicianSchedule, schedule_id)
+    sched = await db.get(TechnicianSchedule, schedule_id, with_for_update=True)
     if not sched:
         raise HTTPException(404, "Schedule not found")
+    linked_ticket_id = sched.ticket_id
+    if linked_ticket_id:
+        ticket = await db.get(Ticket, linked_ticket_id, with_for_update=True)
+        if ticket:
+            if ticket.status in ("RESL", "CLSD"):
+                raise HTTPException(
+                    409,
+                    "Cannot delete schedule after its linked dispatch ticket is resolved or closed",
+                )
+            has_comments = await db.scalar(
+                select(TicketComment.id)
+                .where(TicketComment.ticket_id == ticket.id)
+                .limit(1)
+            )
+            if (
+                has_comments
+                or ticket.diagnosis_enc
+                or ticket.resolution_notes_enc
+                or ticket.is_paused
+                or (ticket.active_labor_seconds or 0) > 0
+            ):
+                raise HTTPException(
+                    409,
+                    "Cannot delete schedule after technician work or comments have been logged",
+                )
+            await db.delete(sched)
+            await db.flush()
+            await db.delete(ticket)
+            await db.commit()
+            await invalidate_queue_version()
+            return {
+                "ok": True,
+                "id": str(schedule_id),
+                "deleted_ticket_id": str(linked_ticket_id),
+            }
     await db.delete(sched)
     await db.commit()
     return {"ok": True, "id": str(schedule_id)}
@@ -731,6 +778,7 @@ async def reschedule_assignment(
         raise HTTPException(403, "You can only reschedule your own assigned work")
     if ticket.scheduled_date == body.proposed_date:
         raise HTTPException(409, "Proposed date matches the current scheduled date")
+    _ensure_not_past_date(body.proposed_date, "Proposed reschedule date")
 
     reason = body.reason.strip() if body.reason else None
     action_time = now()

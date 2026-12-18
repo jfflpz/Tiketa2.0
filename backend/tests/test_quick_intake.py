@@ -65,8 +65,6 @@ async def test_quick_intake_persists_directory_details_and_mode(
         ({"employee_id": "９９９９"}, 422),
         ({"employee_id": "9999"}, 404),
         ({"employee_id": ""}, 422),
-        ({"description": "short"}, 422),
-        ({"description": "          "}, 422),
         ({"description": "a" * 20001}, 422),
         ({"mode": "INVALID"}, 422),
         ({"company_id": str(uuid4())}, 422),

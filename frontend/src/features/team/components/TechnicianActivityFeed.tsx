@@ -29,17 +29,17 @@ export const TechnicianActivityFeed: React.FC<TechnicianActivityFeedProps> = ({
           onClick={onOpenQueue}
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-bold transition-colors press-fx"
         >
-          <span>Open Full IT Triage Queue</span>
+          <span>Open Full IT Ticket Queue</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      <div className="divide-y divide-[#ECEEF2]">
+      <div className="divide-y divide-line/60">
         {tickets.map((t) => (
           <div
             key={t.id}
             onClick={() => onSelectTicket(t.id)}
-            className="py-3 px-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs cursor-pointer hover:bg-zinc-50 rounded-xl transition-colors"
+            className="py-3 px-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/60 rounded-xl transition-colors"
           >
             <div className="flex items-center gap-3">
               <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-zinc-900 text-white shrink-0">

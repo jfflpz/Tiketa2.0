@@ -277,7 +277,7 @@ export const TicketListsView: React.FC = () => {
               className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border text-xs font-bold transition-colors press-fx ${
                 unlinkedOnly
                   ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
-                  : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                  : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 dark:hover:bg-amber-500/25'
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />

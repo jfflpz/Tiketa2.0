@@ -67,12 +67,13 @@ DEPARTMENTS = [
     ("FIN", "Finance"),
     ("ADMIN", "Admin"),
     ("AP", "AP Team"),
+    ("N/A", "N/A"),
 ]
 
 TASKS = [
     ("NET-CFG", "Network Configuration", "High"),
     ("PC-ASSESS", "PC/Laptop Assessment", "Low"),
-    ("SRV-ASSESS", "Server Assessment", "Critical"),
+    ("SRV-ASSESS", "Server Assessment", "High"),
     ("PRN-TS", "Printer Troubleshoot", "High"),
     ("SW-ASST", "Software Assistance", "Medium"),
     ("PRN-NET", "Printer Network Connection", "Medium"),
@@ -84,15 +85,16 @@ TASKS = [
     ("PRN-PMS", "Printer PMS", "Low"),
     ("PRN-SETUP", "Printer Set-up", "Medium"),
     ("TAB-SETUP", "Tablet Set-up", "Low"),
+    ("NA", "N/A", None),
 ]
 
 SUBTASKS = [
-    ("NET-CFG-OUT", "Network Outage / Down Link", "NET-CFG", "Critical"),
+    ("NET-CFG-OUT", "Network Outage / Down Link", "NET-CFG", "High"),
     ("NET-CFG-WIFI", "Wi-Fi / Access Point Issue", "NET-CFG", None),
     ("SRV-ASSESS-DOWN", "Critical Server Unreachable", "SRV-ASSESS", None),
     ("SRV-ASSESS-BACKUP", "Backup & Storage Check", "SRV-ASSESS", "High"),
     ("PRN-TS-JAM", "Paper Jam / Roller Issue", "PRN-TS", "Medium"),
-    ("PRN-TS-POS", "Booth / POS Receipt Printer Down", "PRN-TS", "Critical"),
+    ("PRN-TS-POS", "Booth / POS Receipt Printer Down", "PRN-TS", "High"),
     ("PC-TS-BOOT", "OS / Boot Failure", "PC-TS", "High"),
     ("PC-TS-PERF", "Slow Performance / Hang", "PC-TS", None),
     ("SW-ASST-ACC", "Line-of-Business App Access / Error", "SW-ASST", "High"),
@@ -144,7 +146,7 @@ async def seed(demo=False):
                     .on_conflict_do_nothing(index_elements=[TaskCategory.code])
                 )
 
-            # Provision TBD location to all departments so foreign keys pass on unassigned imports
+            # Provision TBD location to all departments and N/A department to all locations
             tbd_loc = await session.scalar(
                 select(Location).where(Location.code == "TBD")
             )
@@ -155,6 +157,22 @@ async def seed(demo=False):
                         insert(LocationDepartment)
                         .values(
                             location_id=tbd_loc.id, department_id=d.id, is_active=True
+                        )
+                        .on_conflict_do_nothing()
+                    )
+
+            na_dept = await session.scalar(
+                select(Department).where(Department.code == "N/A")
+            )
+            if na_dept:
+                all_locs = (await session.scalars(select(Location))).all()
+                for loc in all_locs:
+                    await session.execute(
+                        insert(LocationDepartment)
+                        .values(
+                            location_id=loc.id,
+                            department_id=na_dept.id,
+                            is_active=True,
                         )
                         .on_conflict_do_nothing()
                     )
@@ -183,7 +201,7 @@ async def seed(demo=False):
                     insert(Employee)
                     .values(
                         employee_id="1042",
-                        full_name="Maria Santos",
+                        full_name="Santos, Maria",
                         email="maria.santos@example.com",
                         company_id=company.id,
                         location_id=location.id,

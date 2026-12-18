@@ -5,8 +5,9 @@ from uuid import UUID
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import Integer, cast, func, or_, select, update
+from sqlalchemy import Integer, and_, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import (
     DB,
@@ -22,6 +23,7 @@ from app.core.cache import (
     record_matching_attempt,
 )
 from app.core.config import settings
+from app.core.names import format_person_name_last_first
 from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
 from app.core.security import (
     digest,
@@ -35,6 +37,7 @@ from app.models import (
     Company,
     Department,
     Employee,
+    EmployeeProfileRequest,
     Location,
     LocationDepartment,
     MaintenancePlan,
@@ -62,6 +65,9 @@ from app.schemas import (
     EmployeeInput,
     EmployeeMatchInput,
     EmployeeMatchOut,
+    EmployeeProfileRequestCreate,
+    EmployeeProfileRequestOut,
+    EmployeeProfileRequestRejectInput,
     EmployeeScopeOut,
     IncompleteEmailRecordOut,
     IncompleteSummaryOut,
@@ -554,6 +560,41 @@ async def update_user(
         raise HTTPException(404, "User not found")
 
     is_supervisor = actor.role == "supervisor"
+    is_peer_lead_edit = user.role in ("admin", "supervisor") and actor.id != user.id
+    if is_peer_lead_edit:
+        personal_changes = (
+            (
+                "full_name" in body.model_fields_set
+                and body.full_name is not None
+                and body.full_name.strip() != user.full_name
+            )
+            or (
+                "email" in body.model_fields_set
+                and body.email is not None
+                and str(body.email).strip().lower()
+                != (user.email or "").strip().lower()
+            )
+            or (
+                "staff_title" in body.model_fields_set
+                and (body.staff_title.strip() if body.staff_title else None)
+                != user.staff_title
+            )
+            or (
+                "department" in body.model_fields_set
+                and (body.department.strip() if body.department else None)
+                != user.department
+            )
+            or (
+                "location_id" in body.model_fields_set
+                and body.location_id != user.location_id
+            )
+        )
+        if personal_changes:
+            raise HTTPException(
+                403,
+                "Personal details of another administrator or supervisor cannot be edited",
+            )
+
     # Audit Finding 15 & B-03 Governance (Supervisors act directly without separate approval)
     if not is_supervisor and body.role is not None and body.role != user.role:
         raise HTTPException(
@@ -709,6 +750,12 @@ async def admin_update_username(
     if not target:
         raise HTTPException(404, "Target user not found")
 
+    if target.role in ("admin", "supervisor") and acting_admin.id != target.id:
+        raise HTTPException(
+            403,
+            "Username of another administrator or supervisor cannot be changed",
+        )
+
     clean_username = body.username.strip().lower()
     if clean_username == target.username.lower():
         return {"username": target.username, "next_eligible_at": None}
@@ -738,27 +785,36 @@ async def admin_update_username(
     return {"username": target.username, "next_eligible_at": next_eligible.isoformat()}
 
 
-@router.get("/admin/employees")
-async def employees(
+def _build_directory_search_filter(q: str, name_col, *other_cols):
+    """Match person names across both 'First Last' and 'Last, First' token orders."""
+    stripped = q.strip().lower()
+    clean_q = f"%{stripped}%"
+    tokens = [tok.strip(",") for tok in stripped.split() if tok.strip(",")]
+    name_expr = (
+        and_(*(func.lower(name_col).like(f"%{tok}%") for tok in tokens))
+        if tokens
+        else func.lower(name_col).like(clean_q)
+    )
+    return or_(name_expr, *(func.lower(col).like(clean_q) for col in other_cols))
+
+
+async def _list_employees_filtered(
     db: DB,
-    user: Annotated[User, Depends(require_permission("team:manage"))],
-    offset: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=200),
-    q: str | None = None,
-    company_id: UUID | None = None,
-    location_id: UUID | None = None,
-    department_id: UUID | None = None,
-    is_active: bool | None = None,
-    missing_email: bool | None = None,
+    *,
+    offset: int,
+    limit: int,
+    q: str | None,
+    company_id: UUID | None,
+    location_id: UUID | None,
+    department_id: UUID | None,
+    is_active: bool | None,
+    missing_email: bool | None,
 ):
     query = select(Employee)
-    if q:
-        clean_q = f"%{q.strip().lower()}%"
+    if q and q.strip():
         query = query.where(
-            or_(
-                func.lower(Employee.employee_id).like(clean_q),
-                func.lower(Employee.full_name).like(clean_q),
-                func.lower(Employee.email).like(clean_q),
+            _build_directory_search_filter(
+                q, Employee.full_name, Employee.employee_id, Employee.email
             )
         )
     if company_id:
@@ -784,10 +840,63 @@ async def employees(
     return await employee_views(db, records)
 
 
+@router.get("/employees")
+async def staff_directory_employees(
+    db: DB,
+    user: CurrentUser,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
+    q: str | None = None,
+    company_id: UUID | None = None,
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+    is_active: bool | None = None,
+    missing_email: bool | None = None,
+):
+    return await _list_employees_filtered(
+        db,
+        offset=offset,
+        limit=limit,
+        q=q,
+        company_id=company_id,
+        location_id=location_id,
+        department_id=department_id,
+        is_active=is_active,
+        missing_email=missing_email,
+    )
+
+
+@router.get("/admin/employees")
+async def employees(
+    db: DB,
+    user: Annotated[User, Depends(require_permission("team:manage"))],
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
+    q: str | None = None,
+    company_id: UUID | None = None,
+    location_id: UUID | None = None,
+    department_id: UUID | None = None,
+    is_active: bool | None = None,
+    missing_email: bool | None = None,
+):
+    return await _list_employees_filtered(
+        db,
+        offset=offset,
+        limit=limit,
+        q=q,
+        company_id=company_id,
+        location_id=location_id,
+        department_id=department_id,
+        is_active=is_active,
+        missing_email=missing_email,
+    )
+
+
 @router.post("/admin/employees", status_code=201)
 async def create_employee(body: EmployeeInput, db: DB, admin: SupervisorOrAdmin):
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
     row = Employee(**body.model_dump())
+    row.full_name = format_person_name_last_first(row.full_name)
     row.email = str(row.email).strip().lower() if row.email else None
     db.add(row)
     await db.flush()
@@ -806,6 +915,7 @@ async def update_employee(
     await validate_scope(db, body.location_id, body.department_id, body.company_id)
     for key, value in body.model_dump().items():
         setattr(row, key, value)
+    row.full_name = format_person_name_last_first(row.full_name)
     row.email = str(row.email).strip().lower() if row.email else None
     linked_req = await db.scalar(
         select(Requester).where(Requester.employee_record_id == row.id)
@@ -1145,7 +1255,7 @@ async def register_nonemployee_requester(
         ext_ref = ext_ref.upper()
     req = Requester(
         requester_type="nonemployee",
-        full_name=body.full_name.strip(),
+        full_name=format_person_name_last_first(body.full_name),
         email=str(body.email).strip().lower() if body.email else None,
         external_ref=ext_ref,
         company_id=body.company_id,
@@ -1177,13 +1287,10 @@ async def list_requesters(
         query = query.where(Requester.email.is_(None))
     elif missing_email is False:
         query = query.where(Requester.email.is_not(None))
-    if q:
-        clean_q = f"%{q.strip().lower()}%"
+    if q and q.strip():
         query = query.where(
-            or_(
-                func.lower(Requester.full_name).like(clean_q),
-                func.lower(Requester.email).like(clean_q),
-                func.lower(Requester.external_ref).like(clean_q),
+            _build_directory_search_filter(
+                q, Requester.full_name, Requester.email, Requester.external_ref
             )
         )
     return (
@@ -1232,7 +1339,7 @@ async def promote_requester(
     department_id = body.department_id or req.department_id
     await validate_scope(db, location_id, department_id, company_id)
 
-    full_name = body.full_name.strip() if body.full_name else req.full_name
+    full_name = format_person_name_last_first(body.full_name or req.full_name)
     new_emp = Employee(
         employee_id=clean_emp_id,
         full_name=full_name,
@@ -1343,7 +1450,7 @@ async def list_incomplete_emails(
     limit: int = Query(100, ge=1, le=200),
 ):
     items: list[tuple[str, UUID, str | None, str, UUID, UUID, UUID]] = []
-    clean_q = f"%{q.strip().lower()}%" if q and q.strip() else None
+    clean_q = q.strip() if q and q.strip() else None
 
     if kind in ("all", "employee"):
         eq = select(Employee).where(
@@ -1351,9 +1458,8 @@ async def list_incomplete_emails(
         )
         if clean_q:
             eq = eq.where(
-                or_(
-                    func.lower(Employee.full_name).like(clean_q),
-                    func.lower(Employee.employee_id).like(clean_q),
+                _build_directory_search_filter(
+                    clean_q, Employee.full_name, Employee.employee_id
                 )
             )
         for emp in (await db.scalars(eq.order_by(Employee.full_name))).all():
@@ -1377,9 +1483,8 @@ async def list_incomplete_emails(
         )
         if clean_q:
             rq = rq.where(
-                or_(
-                    func.lower(Requester.full_name).like(clean_q),
-                    func.lower(Requester.external_ref).like(clean_q),
+                _build_directory_search_filter(
+                    clean_q, Requester.full_name, Requester.external_ref
                 )
             )
         for req in (await db.scalars(rq.order_by(Requester.full_name))).all():
@@ -1530,3 +1635,243 @@ async def complete_missing_email(
         location_name=loc.name if loc else "",
         department_name=dept.name if dept else "",
     )
+
+
+async def _employee_request_views(
+    db: DB, rows: list[EmployeeProfileRequest]
+) -> list[EmployeeProfileRequestOut]:
+    if not rows:
+        return []
+    user_ids = {r.requested_by_id for r in rows} | {
+        r.reviewed_by_id for r in rows if r.reviewed_by_id
+    }
+    comp_ids = {r.company_id for r in rows}
+    loc_ids = {r.location_id for r in rows}
+    dept_ids = {r.department_id for r in rows}
+
+    users_map = {
+        u.id: u.full_name
+        for u in (await db.scalars(select(User).where(User.id.in_(user_ids)))).all()
+    }
+    comp_map = {
+        c.id: c.name
+        for c in (
+            await db.scalars(select(Company).where(Company.id.in_(comp_ids)))
+        ).all()
+    }
+    loc_map = {
+        loc.id: loc.name
+        for loc in (
+            await db.scalars(select(Location).where(Location.id.in_(loc_ids)))
+        ).all()
+    }
+    dept_map = {
+        d.id: d.name
+        for d in (
+            await db.scalars(select(Department).where(Department.id.in_(dept_ids)))
+        ).all()
+    }
+    return [
+        EmployeeProfileRequestOut(
+            id=r.id,
+            employee_id=r.employee_id,
+            full_name=r.full_name,
+            email=r.email,
+            company_id=r.company_id,
+            company_name=comp_map.get(r.company_id, ""),
+            location_id=r.location_id,
+            location_name=loc_map.get(r.location_id, ""),
+            department_id=r.department_id,
+            department_name=dept_map.get(r.department_id, ""),
+            status=r.status,  # type: ignore
+            rejection_reason=r.rejection_reason,
+            requested_by_id=r.requested_by_id,
+            requester_name=users_map.get(r.requested_by_id),
+            reviewed_by_id=r.reviewed_by_id,
+            reviewer_name=users_map.get(r.reviewed_by_id) if r.reviewed_by_id else None,
+            reviewed_at=r.reviewed_at,
+            approved_employee_id=r.approved_employee_id,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+async def _apply_employee_profile_request(
+    db: DB, req: EmployeeProfileRequest, reviewer_id: UUID
+) -> Employee:
+    existing_emp_id = await db.scalar(
+        select(Employee.id).where(Employee.employee_id == req.employee_id)
+    )
+    if existing_emp_id:
+        raise HTTPException(409, f"Employee ID {req.employee_id} is already registered")
+    if req.email:
+        existing_email = await db.scalar(
+            select(Employee.id).where(func.lower(Employee.email) == req.email.lower())
+        )
+        if existing_email:
+            raise HTTPException(409, "Employee email is already registered")
+
+    await validate_scope(db, req.location_id, req.department_id, req.company_id)
+    emp = Employee(
+        employee_id=req.employee_id,
+        full_name=req.full_name,
+        email=req.email,
+        company_id=req.company_id,
+        location_id=req.location_id,
+        department_id=req.department_id,
+        is_active=True,
+    )
+    db.add(emp)
+    await db.flush()
+    await ensure_employee_requester(db, emp)
+    req.status = "approved"
+    req.reviewed_by_id = reviewer_id
+    req.reviewed_at = now()
+    req.approved_employee_id = emp.id
+    await db.commit()
+    await db.refresh(req)
+    return emp
+
+
+@router.post(
+    "/employee-requests", status_code=201, response_model=EmployeeProfileRequestOut
+)
+async def create_employee_profile_request(
+    body: EmployeeProfileRequestCreate,
+    db: DB,
+    actor: CurrentUser,
+):
+    if actor.role not in ("intern", "it", "supervisor", "admin"):
+        raise HTTPException(403, "Not authorized to submit employee profile requests")
+
+    clean_emp_id = body.employee_id.strip()
+    clean_name = format_person_name_last_first(body.full_name)
+    clean_email = str(body.email).strip().lower() if body.email else None
+
+    await validate_scope(db, body.location_id, body.department_id, body.company_id)
+
+    if await db.scalar(select(Employee.id).where(Employee.employee_id == clean_emp_id)):
+        raise HTTPException(409, f"Employee ID {clean_emp_id} already exists")
+    if await db.scalar(
+        select(EmployeeProfileRequest.id).where(
+            EmployeeProfileRequest.status == "pending",
+            EmployeeProfileRequest.employee_id == clean_emp_id,
+        )
+    ):
+        raise HTTPException(
+            409,
+            f"A pending employee profile request for ID {clean_emp_id} already exists",
+        )
+    if clean_email:
+        if await db.scalar(
+            select(Employee.id).where(func.lower(Employee.email) == clean_email)
+        ):
+            raise HTTPException(409, "An employee with this email already exists")
+        if await db.scalar(
+            select(EmployeeProfileRequest.id).where(
+                EmployeeProfileRequest.status == "pending",
+                func.lower(EmployeeProfileRequest.email) == clean_email,
+            )
+        ):
+            raise HTTPException(
+                409, "A pending employee profile request with this email already exists"
+            )
+
+    req = EmployeeProfileRequest(
+        employee_id=clean_emp_id,
+        full_name=clean_name,
+        email=clean_email,
+        company_id=body.company_id,
+        location_id=body.location_id,
+        department_id=body.department_id,
+        status="pending",
+        requested_by_id=actor.id,
+    )
+    db.add(req)
+    try:
+        await db.commit()
+        await db.refresh(req)
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            409, "A duplicate or pending employee profile request already exists"
+        ) from None
+
+    if actor.role in ("admin", "supervisor"):
+        await _apply_employee_profile_request(db, req, actor.id)
+
+    return (await _employee_request_views(db, [req]))[0]
+
+
+@router.get("/employee-requests", response_model=list[EmployeeProfileRequestOut])
+async def list_employee_profile_requests(
+    db: DB,
+    user: CurrentUser,
+    status: str | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+):
+    if user.role not in ("intern", "it", "supervisor", "admin"):
+        raise HTTPException(403, "Not authorized to view employee profile requests")
+    query = select(EmployeeProfileRequest).order_by(
+        EmployeeProfileRequest.created_at.desc()
+    )
+    if user.role not in ("admin", "supervisor"):
+        query = query.where(EmployeeProfileRequest.requested_by_id == user.id)
+    if status and status in ("pending", "approved", "rejected"):
+        query = query.where(EmployeeProfileRequest.status == status)
+    rows = list((await db.scalars(query.offset(offset).limit(limit))).all())
+    return await _employee_request_views(db, rows)
+
+
+@router.post(
+    "/employee-requests/{request_id}/approve", response_model=EmployeeProfileRequestOut
+)
+async def approve_employee_profile_request(
+    request_id: UUID,
+    db: DB,
+    user: SupervisorOrAdmin,
+):
+    req = await db.scalar(
+        select(EmployeeProfileRequest)
+        .where(EmployeeProfileRequest.id == request_id)
+        .with_for_update()
+    )
+    if not req:
+        raise HTTPException(404, "Employee profile request not found")
+    if req.status != "pending":
+        raise HTTPException(
+            409, f"Cannot approve employee request with status '{req.status}'"
+        )
+    await _apply_employee_profile_request(db, req, user.id)
+    return (await _employee_request_views(db, [req]))[0]
+
+
+@router.post(
+    "/employee-requests/{request_id}/reject", response_model=EmployeeProfileRequestOut
+)
+async def reject_employee_profile_request(
+    request_id: UUID,
+    body: EmployeeProfileRequestRejectInput,
+    db: DB,
+    user: SupervisorOrAdmin,
+):
+    req = await db.scalar(
+        select(EmployeeProfileRequest)
+        .where(EmployeeProfileRequest.id == request_id)
+        .with_for_update()
+    )
+    if not req:
+        raise HTTPException(404, "Employee profile request not found")
+    if req.status != "pending":
+        raise HTTPException(
+            409, f"Cannot reject employee request with status '{req.status}'"
+        )
+    req.status = "rejected"
+    req.rejection_reason = body.rejection_reason.strip()
+    req.reviewed_by_id = user.id
+    req.reviewed_at = now()
+    await db.commit()
+    await db.refresh(req)
+    return (await _employee_request_views(db, [req]))[0]

@@ -136,14 +136,14 @@ async def test_audit_3_4_5_7_service_record_status_reclass_reopen_and_delegated_
         json={
             "status": "RESL",
             "mode": "SITE",
-            "task_code": "NET-CFG",
-            "subcategory_code": "NET-CFG-OUT",
+            "task_code": "PC-TS",
+            "subcategory_code": "PC-TS-PERF",
         },
         headers=accounts["admin"],
     )
     assert status_reclass.status_code == 200, status_reclass.text
-    assert status_reclass.json()["resolved_risk"] == "Critical"
-    assert status_reclass.json()["parent_category_code"] == "NET-CFG"
+    assert status_reclass.json()["resolved_risk"] == "Medium"
+    assert status_reclass.json()["parent_category_code"] == "PC-TS"
 
     act = (
         await client.get(
@@ -151,7 +151,7 @@ async def test_audit_3_4_5_7_service_record_status_reclass_reopen_and_delegated_
         )
     ).json()
     status_ev = next(i for i in act["items"] if i["event_type"] == "status_changed")
-    assert status_ev["changes"]["resolved_risk"] == {"from": "High", "to": "Critical"}
+    assert status_ev["changes"]["resolved_risk"] == {"from": "High", "to": "Medium"}
 
     # Nonemployee without email: rejected without delegate, allowed with confirming delegate, and cleared on reopen
     async with AsyncSessionLocal() as db:

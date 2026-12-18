@@ -18,6 +18,7 @@ const VIEW_BREADCRUMB_LABELS: Record<ActiveView, string> = {
   notes: 'Saved Repair Notes',
   joblogs: 'Job Logs',
   terminals: 'Locations',
+  directory: 'Employee Directory',
   team: 'IT Team & Accounts',
   categories: 'Category Catalog',
   analytics: 'Analytics',
@@ -106,15 +107,15 @@ export const TopHeader: React.FC = () => {
           >
             Tiketa
           </button>
-          <ChevronRight className="w-3.5 h-3.5 text-ink-faint shrink-0" />
-          <span className="font-bold text-ink truncate">
+          <ChevronRight className="w-3.5 h-3.5 text-ink-faint shrink-0 hidden sm:block" />
+          <span className="font-bold text-ink truncate hidden sm:inline">
             {VIEW_BREADCRUMB_LABELS[activeView] ?? 'Dashboard'}
           </span>
         </nav>
       </div>
 
       {/* Right Controls: Search, Notifications, Messages, Theme Toggle, Fullscreen, Profile */}
-      <div className="flex items-center gap-2 sm:gap-2.5">
+      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
         {/* 1. Global Search */}
         <HeaderGlobalSearch
           searchQuery={searchQuery}

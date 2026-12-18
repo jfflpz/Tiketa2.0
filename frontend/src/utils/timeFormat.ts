@@ -133,3 +133,32 @@ export function formatManilaReceiptDateTime(
   if (timePart === '—') return datePart;
   return `${datePart} • ${timePart}`;
 }
+
+export function formatDurationHMS(hours?: number | null): string {
+  if (hours == null || Number.isNaN(hours)) return '—';
+  const sign = hours < 0 ? '-' : '';
+  const totalSec = Math.round(Math.abs(hours) * 3600);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hrs > 0) {
+    if (secs > 0) return `${sign}${hrs}h ${mins}m ${secs}s`;
+    return mins > 0 ? `${sign}${hrs}h ${mins}m` : `${sign}${hrs}h`;
+  }
+  if (mins > 0) return secs > 0 ? `${sign}${mins}m ${secs}s` : `${sign}${mins}m`;
+  return `${sign}${secs}s`;
+}
+
+export function formatMinutesHMS(minutes?: number | null): string {
+  if (minutes == null || Number.isNaN(minutes)) return '—';
+  return formatDurationHMS(minutes / 60);
+}
+
+export function formatDaysHMS(days?: number | null): string {
+  if (days == null || Number.isNaN(days)) return '—';
+  return formatDurationHMS(days * 24);
+}
+
+export function formatDurationCompact(hours?: number | null): string {
+  return formatDurationHMS(hours);
+}

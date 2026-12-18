@@ -111,6 +111,7 @@ export interface Ticket {
   status: TicketStatus; // 13. Status (OPEN, PROG, RESL, CLSD)
   location: string; // 14. Location (Terminal Name)
   locationCode: string; // AVN, BTM, CAL, PSY, CMA, etc.
+  siteLocation?: string | null; // Optional booth / window / specific room
   companyId?: string;
   locationId?: string;
   departmentId?: string;
