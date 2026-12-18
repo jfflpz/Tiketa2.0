@@ -39,26 +39,33 @@ export interface ReportChartCardProps {
 }
 
 const tooltipStyle = {
-  backgroundColor: '#FFFFFF',
-  borderColor: '#ECEEF2',
+  backgroundColor: 'rgb(var(--color-surface))',
+  borderColor: 'rgb(var(--color-line))',
   borderRadius: '12px',
   fontSize: '12px',
   fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
   fontFeatureSettings: 'normal',
   fontVariant: 'normal',
-  color: BP_COLORS.TEXT,
+  color: 'rgb(var(--color-ink))',
 };
+
+const tooltipCursor = {
+  fill: 'rgba(148, 163, 184, 0.08)',
+};
+
+const gridStroke = 'rgb(var(--color-line))';
+const labelFill = 'rgb(var(--color-ink-muted))';
 
 const tickStyle = {
   fontSize: 11,
-  fill: BP_COLORS.TEXT,
+  fill: 'rgb(var(--color-ink-subtle))',
   fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
   fontFeatureSettings: 'normal',
   fontVariant: 'normal',
 };
 const smallTickStyle = {
   fontSize: 10,
-  fill: BP_COLORS.TEXT,
+  fill: 'rgb(var(--color-ink-subtle))',
   fontFamily: BP_TYPOGRAPHY.FONT_FAMILY,
   fontFeatureSettings: 'normal',
   fontVariant: 'normal',
@@ -98,22 +105,22 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
         return (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={report1Data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF2" />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} strokeOpacity={0.5} />
               <XAxis dataKey="month" tick={tickStyle} />
               <YAxis
                 domain={showLabels ? [0, (dataMax: number) => Math.ceil(dataMax * 1.15)] : [0, 'auto']}
                 tick={tickStyle}
               />
-              <Tooltip contentStyle={tooltipStyle} />
+              <Tooltip contentStyle={tooltipStyle} cursor={tooltipCursor} />
               <Legend wrapperStyle={legendStyle} />
               <Bar dataKey="totalRequests" name="Total Requests" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]}>
-                {showLabels && <LabelList dataKey="totalRequests" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
+                {showLabels && <LabelList dataKey="totalRequests" position="top" offset={6} fill={labelFill} fontSize={10} />}
               </Bar>
               <Bar dataKey="completed" name="Completed" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]}>
-                {showLabels && <LabelList dataKey="completed" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
+                {showLabels && <LabelList dataKey="completed" position="top" offset={6} fill={labelFill} fontSize={10} />}
               </Bar>
               <Bar dataKey="pending" name="Pending" fill={BP_COLORS.SEQUENCE[2]} radius={[6, 6, 0, 0]}>
-                {showLabels && <LabelList dataKey="pending" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
+                {showLabels && <LabelList dataKey="pending" position="top" offset={6} fill={labelFill} fontSize={10} />}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
@@ -130,7 +137,7 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
         return (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={staffData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF2" />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} strokeOpacity={0.5} />
               <XAxis
                 dataKey="technician"
                 interval={0}
@@ -145,16 +152,17 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
               />
               <Tooltip
                 contentStyle={tooltipStyle}
+                cursor={tooltipCursor}
                 formatter={(value, name) =>
                   name === 'Total Time Logged' ? formatDurationHMS(Number(value)) : value
                 }
               />
               <Legend wrapperStyle={legendStyle} />
               <Bar dataKey="totalAssigned" name="Assigned Tickets" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]}>
-                {showLabels && <LabelList dataKey="totalAssigned" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
+                {showLabels && <LabelList dataKey="totalAssigned" position="top" offset={6} fill={labelFill} fontSize={10} />}
               </Bar>
               <Bar dataKey="completed" name="Completed" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]}>
-                {showLabels && <LabelList dataKey="completed" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
+                {showLabels && <LabelList dataKey="completed" position="top" offset={6} fill={labelFill} fontSize={10} />}
               </Bar>
               <Bar dataKey="totalHoursLogged" name="Total Time Logged" fill={BP_COLORS.SEQUENCE[2]} radius={[6, 6, 0, 0]} />
             </BarChart>
@@ -190,7 +198,7 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
       return (
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF2" />
+            <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} strokeOpacity={0.5} />
             <XAxis
               dataKey="department"
               interval={0}
@@ -205,13 +213,14 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
             />
             <Tooltip
               contentStyle={tooltipStyle}
+              cursor={tooltipCursor}
               formatter={(value, name) =>
                 name === 'Repair Time' ? formatDurationHMS(Number(value)) : value
               }
             />
             <Legend wrapperStyle={legendStyle} />
             <Bar dataKey="totalTickets" name="Requests Logged" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]}>
-              {showLabels && <LabelList dataKey="totalTickets" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
+              {showLabels && <LabelList dataKey="totalTickets" position="top" offset={6} fill={labelFill} fontSize={10} />}
             </Bar>
             <Bar dataKey="totalHoursConsumed" name="Repair Time" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]} />
           </BarChart>
@@ -224,13 +233,13 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
         return (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={report4Data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF2" />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} strokeOpacity={0.5} />
               <XAxis dataKey="location" tick={tickStyle} />
               <YAxis
                 domain={showLabels ? [0, (dataMax: number) => Math.ceil(dataMax * 1.15)] : [0, 'auto']}
                 tick={tickStyle}
               />
-              <Tooltip contentStyle={tooltipStyle} />
+              <Tooltip contentStyle={tooltipStyle} cursor={tooltipCursor} />
               <Legend wrapperStyle={legendStyle} />
               <Bar dataKey="daysOpen" name="Days Open / Stagnant (>48h)" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]}>
                 {report4Data.map((_, index) => (
@@ -239,7 +248,7 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
                     fill={BP_COLORS.SEQUENCE[index % BP_COLORS.SEQUENCE.length]}
                   />
                 ))}
-                {showLabels && <LabelList dataKey="daysOpen" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
+                {showLabels && <LabelList dataKey="daysOpen" position="top" offset={6} fill={labelFill} fontSize={10} />}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
@@ -248,11 +257,12 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
         {activeReportId === 5 && (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={report5Data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF2" />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} strokeOpacity={0.5} />
               <XAxis dataKey="location" tick={tickStyle} />
               <YAxis tick={tickStyle} />
               <Tooltip
                 contentStyle={tooltipStyle}
+                cursor={tooltipCursor}
                 formatter={(value) => formatDaysHMS(Number(value))}
               />
               <Legend wrapperStyle={legendStyle} />
@@ -265,10 +275,10 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
         {activeReportId === 6 && (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={report6Data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF2" />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} strokeOpacity={0.5} />
               <XAxis dataKey="location" tick={tickStyle} />
               <YAxis tick={tickStyle} />
-              <Tooltip contentStyle={tooltipStyle} />
+              <Tooltip contentStyle={tooltipStyle} cursor={tooltipCursor} />
               <Legend wrapperStyle={legendStyle} />
               <Bar dataKey="incidentsLogged" name="Failures Logged" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]} />
               <Bar dataKey="severityRiskScore" name="Severity Risk Score (/10)" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]} />
@@ -279,10 +289,10 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
         {activeReportId === 7 && (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={report7Data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF2" />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} strokeOpacity={0.5} />
               <XAxis dataKey="terminalLocation" tick={tickStyle} />
               <YAxis tick={tickStyle} />
-              <Tooltip contentStyle={tooltipStyle} />
+              <Tooltip contentStyle={tooltipStyle} cursor={tooltipCursor} />
               <Legend wrapperStyle={legendStyle} />
               <Bar dataKey="expectedServices" name="Expected Services" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]} />
               <Bar dataKey="pmsConducted" name="Services Conducted" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]} />
@@ -295,16 +305,16 @@ export const ReportChartCard: React.FC<ReportChartCardProps> = ({
         return (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={report8Data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF2" />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} strokeOpacity={0.5} />
               <XAxis dataKey="requestorName" tick={tickStyle} />
               <YAxis
                 domain={showLabels ? [0, (dataMax: number) => Math.ceil(dataMax * 1.15)] : [0, 'auto']}
                 tick={tickStyle}
               />
-              <Tooltip contentStyle={tooltipStyle} />
+              <Tooltip contentStyle={tooltipStyle} cursor={tooltipCursor} />
               <Legend wrapperStyle={legendStyle} />
               <Bar dataKey="repeatIncidents" name="Repeat Incidents" fill={BP_COLORS.SEQUENCE[1]} radius={[6, 6, 0, 0]}>
-                {showLabels && <LabelList dataKey="repeatIncidents" position="top" offset={6} fill={BP_COLORS.TEXT} fontSize={10} />}
+                {showLabels && <LabelList dataKey="repeatIncidents" position="top" offset={6} fill={labelFill} fontSize={10} />}
               </Bar>
               <Bar dataKey="remoteResolutionRate" name="Remote Fix %" fill={BP_COLORS.SEQUENCE[0]} radius={[6, 6, 0, 0]} />
             </BarChart>

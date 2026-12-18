@@ -84,7 +84,9 @@
   background-color: rgb(var(--color-surface)) !important;
 }
 .dark .bg-\[\#F4F6F9\],
-.dark .bg-\[\#F8F9FA\] {
+.dark .bg-\[\#F4F6F9\]\/80,
+.dark .bg-\[\#F8F9FA\],
+.dark .bg-\[\#F8F9FA\]\/80 {
   background-color: rgb(var(--color-canvas)) !important;
 }
 .dark .border-\[\#ECEEF2\],
@@ -96,15 +98,19 @@
 /* Global Dark Mode fallbacks for legacy pastel badges, chips, and subtle cards (0-specificity :where(.dark) so explicit dark:* classes always win) */
 :where(.dark) .bg-emerald-50,
 :where(.dark) .bg-emerald-50\/80,
-:where(.dark) .bg-emerald-50\/50 {
+:where(.dark) .bg-emerald-50\/50,
+:where(.dark) .bg-emerald-100,
+:where(.dark) .bg-emerald-100\/70 {
   background-color: rgba(16, 185, 129, 0.14);
 }
 :where(.dark) .bg-amber-50,
 :where(.dark) .bg-amber-50\/90,
 :where(.dark) .bg-amber-50\/80,
+:where(.dark) .bg-amber-50\/70,
 :where(.dark) .bg-amber-50\/60,
 :where(.dark) .bg-amber-50\/50,
-:where(.dark) .bg-amber-100 {
+:where(.dark) .bg-amber-100,
+:where(.dark) .bg-amber-100\/70 {
   background-color: rgba(245, 158, 11, 0.14);
 }
 :where(.dark) .bg-orange-50,
@@ -115,7 +121,9 @@
 }
 :where(.dark) .bg-rose-50,
 :where(.dark) .bg-rose-50\/50,
-:where(.dark) .bg-red-50 {
+:where(.dark) .bg-rose-100,
+:where(.dark) .bg-red-50,
+:where(.dark) .bg-red-100 {
   background-color: rgba(244, 63, 94, 0.14);
 }
 :where(.dark) .bg-sky-50,
@@ -131,7 +139,9 @@
 :where(.dark) .bg-slate-50,
 :where(.dark) .bg-slate-100,
 :where(.dark) .bg-zinc-50,
-:where(.dark) .bg-zinc-100 {
+:where(.dark) .bg-zinc-100,
+:where(.dark) .bg-white\/70,
+:where(.dark) .bg-white\/80 {
   background-color: rgba(148, 163, 184, 0.12);
 }
 
@@ -139,6 +149,7 @@
   border-color: rgba(16, 185, 129, 0.3);
 }
 :where(.dark) .border-amber-200,
+:where(.dark) .border-amber-200\/80,
 :where(.dark) .border-amber-200\/70,
 :where(.dark) .border-amber-300 {
   border-color: rgba(245, 158, 11, 0.3);
@@ -196,6 +207,16 @@
 :where(.dark) .text-zinc-800,
 :where(.dark) .text-zinc-900 {
   color: rgb(var(--color-ink-muted));
+}
+:where(.dark) .divide-\[\#ECEEF2\] > :not([hidden]) ~ :not([hidden]),
+:where(.dark) .divide-zinc-100 > :not([hidden]) ~ :not([hidden]),
+:where(.dark) .divide-zinc-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgb(var(--color-line-subtle));
+}
+:where(.dark) .hover\:bg-zinc-50:hover,
+:where(.dark) .hover\:bg-\[\#F8F9FA\]:hover,
+:where(.dark) .hover\:bg-\[\#F4F6F9\]:hover {
+  background-color: rgba(148, 163, 184, 0.08);
 }
 
 @keyframes fade-in {

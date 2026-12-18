@@ -34,12 +34,12 @@ export const TechnicianActivityFeed: React.FC<TechnicianActivityFeedProps> = ({
         </button>
       </div>
 
-      <div className="divide-y divide-[#ECEEF2]">
+      <div className="divide-y divide-line/60">
         {tickets.map((t) => (
           <div
             key={t.id}
             onClick={() => onSelectTicket(t.id)}
-            className="py-3 px-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs cursor-pointer hover:bg-zinc-50 rounded-xl transition-colors"
+            className="py-3 px-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/60 rounded-xl transition-colors"
           >
             <div className="flex items-center gap-3">
               <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-lg bg-zinc-900 text-white shrink-0">

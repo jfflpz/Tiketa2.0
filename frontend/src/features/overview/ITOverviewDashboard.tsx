@@ -324,6 +324,7 @@ export const ITOverviewDashboard: React.FC = () => {
         rateStr: '0.0%',
         label: 'Awaiting sign-offs',
         hasData: false,
+        signedOffCount: 0,
       };
     }
     const signedOff = closedOrResl.filter((t) => t.status === 'CLSD' || Boolean(t.userConfirmedAt));
@@ -332,6 +333,7 @@ export const ITOverviewDashboard: React.FC = () => {
       rateStr: `${pct.toFixed(1)}%`,
       label: `${signedOff.length}/${closedOrResl.length} confirmed`,
       hasData: true,
+      signedOffCount: signedOff.length,
     };
   }, [scopedMyTickets]);
 
@@ -1031,15 +1033,15 @@ export const ITOverviewDashboard: React.FC = () => {
             <div className="grid grid-cols-2 gap-2.5 text-xs pt-1">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-sm bg-orange-500 shrink-0" />
-                <span className="text-ink-subtle truncate">Remote ({remotePct}%)</span>
+                <span className="text-ink-subtle truncate">Remote ({modeCounts.remote})</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-sm bg-orange-300 shrink-0" />
-                <span className="text-ink-subtle truncate">On-Site ({onsitePct}%)</span>
+                <span className="text-ink-subtle truncate">On-Site ({modeCounts.onsite})</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 shrink-0" />
-                <span className="text-ink-subtle truncate">Sign-Off ({signOffMetric.rateStr})</span>
+                <span className="text-ink-subtle truncate">Sign-Off ({signOffMetric.signedOffCount})</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-sm bg-indigo-500 shrink-0" />
