@@ -21,6 +21,7 @@ from app.api import (
     checklists,
     directory,
     locations,
+    notifications,
     photos,
     repair_notes,
     reports,
@@ -35,16 +36,20 @@ logger = logging.getLogger(__name__)
 
 async def auto_close_worker():
     from app.db.session import AsyncSessionLocal
-    from app.services.tickets import close_expired_resolved_tickets
+    from app.services.tickets import (
+        close_expired_resolved_tickets,
+        send_due_pause_reminders,
+    )
 
     while True:
         try:
             async with AsyncSessionLocal() as db:
                 await close_expired_resolved_tickets(db)
+                await send_due_pause_reminders(db)
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("Auto-closure sweep failed")
+            logger.exception("Background sweep failed")
         await asyncio.sleep(60)
 
 
@@ -93,6 +98,7 @@ for router in (
     tickets.router,
     reports.router,
     photos.router,
+    notifications.router,
 ):
     app.include_router(router, prefix=settings.API_V1_STR)
 

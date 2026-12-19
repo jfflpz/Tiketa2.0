@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     MAIL_FROM: str = "tiketa@localhost"
     PUBLIC_BASE_URL: str = "http://localhost:5173"
     MAX_ATTACHMENT_BYTES: int = 5 * 1024 * 1024
+    VAPID_PUBLIC_KEY: str = ""
+    VAPID_PRIVATE_KEY: str = ""
+    VAPID_SUBJECT: str = "mailto:tiketa@localhost"
 
     @model_validator(mode="after")
     def validate_security(self):

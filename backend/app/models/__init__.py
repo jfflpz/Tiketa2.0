@@ -34,7 +34,7 @@ from app.models.ticket import (
     TicketTechnician,
     TicketWorkInterval,
 )
-from app.models.user import User, UserProfilePhoto
+from app.models.user import PushSubscription, User, UserProfilePhoto
 
 __all__ = [
     "AccountRequest",
@@ -49,6 +49,7 @@ __all__ = [
     "LocationObservation",
     "MaintenancePlan",
     "PastJobRequest",
+    "PushSubscription",
     "RepairNote",
     "RepairNoteStep",
     "Requester",
