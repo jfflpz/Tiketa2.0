@@ -67,9 +67,9 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     expect(allowed).not.toContain('team');
   });
 
-  it('supervisor role has full admin parity across all 12 views', () => {
+  it('supervisor role has full admin parity across all 13 views', () => {
     const allowed = ROLE_ALLOWED_VIEWS.supervisor;
-    expect(allowed).toHaveLength(12);
+    expect(allowed).toHaveLength(13);
     expect(allowed).toEqual([
       'overview',
       'tickets',
@@ -79,6 +79,7 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
       'notes',
       'joblogs',
       'terminals',
+      'companies',
       'analytics',
       'reports',
       'team',
@@ -86,9 +87,9 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
     ]);
   });
 
-  it('admin role has full access to all 12 views without omission', () => {
+  it('admin role has full access to all 13 views without omission', () => {
     const allowed = ROLE_ALLOWED_VIEWS.admin;
-    expect(allowed).toHaveLength(12);
+    expect(allowed).toHaveLength(13);
     expect(allowed).toEqual([
       'overview',
       'tickets',
@@ -98,6 +99,7 @@ describe('Role-Based Access Control (RBAC) Matrix', () => {
       'notes',
       'joblogs',
       'terminals',
+      'companies',
       'analytics',
       'reports',
       'team',

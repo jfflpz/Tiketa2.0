@@ -18,9 +18,9 @@ async def test_seed_idempotent():
     await seed(demo=True)
     async with AsyncSessionLocal() as db:
         for model, expected in (
-            (Company, 13),
+            (Company, 14),
             (Location, 16),
-            (Department, 20),
+            (Department, 18),
             (TaskCategory, 25),
             (Employee, 1),
         ):
