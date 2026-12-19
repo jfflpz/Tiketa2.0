@@ -153,7 +153,9 @@ export const ScheduleVisitModal: React.FC<ScheduleVisitModalProps> = ({
   const assignableStaff = useMemo(
     () =>
       staffList.filter(
-        (m) => m.role === 'it' || m.role === 'intern' || m.role === 'admin'
+        (m) =>
+          (m.role === 'it' || m.role === 'intern' || m.role === 'admin') &&
+          m.full_name.trim().toLowerCase() !== 'general it pool'
       ),
     [staffList]
   );

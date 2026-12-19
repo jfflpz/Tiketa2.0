@@ -57,6 +57,13 @@ from app.services.tickets import (
 router = APIRouter(prefix="/calendar", tags=["Calendar"])
 
 
+def _is_pool_account(user: User) -> bool:
+    return (
+        user.username.strip().lower() == "unassigned_it"
+        or user.full_name.strip().lower() == "general it pool"
+    )
+
+
 def _ensure_not_past_date(target_date: date, label: str = "Scheduled date") -> None:
     today_local = local(now()).date()
     if target_date < today_local:
@@ -373,6 +380,7 @@ async def get_calendar(
             avatar_url=photo_map.get(u.id),
         )
         for u in staff_rows
+        if not _is_pool_account(u)
     ]
 
     schedules_out = [
@@ -408,10 +416,10 @@ async def create_branch_schedule(
     tech = await db.get(User, body.technician_id)
     if not tech or not tech.is_active:
         raise HTTPException(404, "Assigned technician not found or inactive")
-    if tech.role not in ("it", "intern", "admin"):
+    if tech.role not in ("it", "intern", "admin") or _is_pool_account(tech):
         raise HTTPException(
             422,
-            "Assigned technician must have an active IT, intern, or admin role",
+            "Assigned technician must be an active IT, intern, or admin person (not General IT Pool)",
         )
     loc = await db.get(Location, body.location_id)
     if not loc:
@@ -653,10 +661,10 @@ async def update_branch_schedule(
         tech = await db.get(User, body.technician_id)
         if not tech or not tech.is_active:
             raise HTTPException(404, "Assigned technician not found or inactive")
-        if tech.role not in ("it", "intern", "admin"):
+        if tech.role not in ("it", "intern", "admin") or _is_pool_account(tech):
             raise HTTPException(
                 422,
-                "Assigned technician must have an active IT, intern, or admin role",
+                "Assigned technician must be an active IT, intern, or admin person (not General IT Pool)",
             )
         prev_tech_id = sched.technician_id
         sched.technician_id = body.technician_id
