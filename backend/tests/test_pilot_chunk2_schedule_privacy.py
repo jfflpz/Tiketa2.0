@@ -1,10 +1,9 @@
-from datetime import date
-
 import pytest
 from sqlalchemy import select
 
 from app.db.session import AsyncSessionLocal
 from app.models import Location, User
+from app.services.tickets import local, now
 
 
 @pytest.mark.asyncio
@@ -20,7 +19,7 @@ async def test_schedule_deletion_cascades_untouched_dispatch_ticket_and_blocks_w
         json={
             "technician_id": str(tech.id),
             "location_id": str(loc.id),
-            "scheduled_date": str(date.today()),
+            "scheduled_date": str(local(now()).date()),
             "visit_type": "Branch Visit",
             "create_ticket": True,
             "task_code": "PRN-TS",
@@ -50,7 +49,7 @@ async def test_schedule_deletion_cascades_untouched_dispatch_ticket_and_blocks_w
         json={
             "technician_id": str(tech.id),
             "location_id": str(loc.id),
-            "scheduled_date": str(date.today()),
+            "scheduled_date": str(local(now()).date()),
             "visit_type": "Branch Visit",
             "create_ticket": True,
             "task_code": "PRN-TS",
