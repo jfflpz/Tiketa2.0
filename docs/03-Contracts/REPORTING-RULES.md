@@ -79,7 +79,7 @@ is invented. Admin creates scope mappings; production seeds do not invent them.
 Mode may be unknown at intake because the public contract does not supply it;
 resolution requires REM or SITE. All IT/admin users can update the shared queue,
 consistent with the SRS RBAC matrix. Only admin can force-close a resolved ticket
-after 72h of inactivity. Comments and attachments reset that inactivity clock.
+after 1h of inactivity. Comments and attachments reset that inactivity clock.
 
 Closure tokens are sent to the verified email captured on intake using SMTP with
 TLS in production. Only their SHA-256 hash is stored. Failed delivery rolls back

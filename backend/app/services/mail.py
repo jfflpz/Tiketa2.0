@@ -37,7 +37,7 @@ def send(recipient: str, code: str, ticket_id: str, token: str):
         f"Review and confirm here:\n{verify_url}\n\n"
         "Only confirm after verifying that the issue is fixed. "
         "If not confirmed within 1 hour, the ticket will close automatically "
-        "(you may still reopen it within 72 hours if the issue persists).",
+        "(you may still reopen it within 1 hour if the issue persists).",
     )
 
 

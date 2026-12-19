@@ -201,7 +201,7 @@ export const createTicketVerificationSlice: AppSliceCreator<TicketVerificationSl
             verificationErrorMessage:
               typeof detail === 'string'
                 ? detail
-                : 'This verification link has expired (72-hour window). Please contact IT Support for a new verification link.',
+                : 'This verification link has expired (1-hour window). Please contact IT Support for a new verification link.',
             verifiedTicket: null,
           });
           } else if (

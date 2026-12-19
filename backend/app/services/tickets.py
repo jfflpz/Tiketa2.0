@@ -1037,10 +1037,10 @@ async def resolve_ticket_access_claims(
                 ) or (
                     not ticket.closure_token_expires_at
                     and ticket.resolved_at
-                    and (now() - ticket.resolved_at > timedelta(hours=72))
+                    and (now() - ticket.resolved_at > timedelta(hours=1))
                 ):
                     raise HTTPException(
-                        410, "Verification credentials have expired (72-hour window)"
+                        410, "Verification credentials have expired (1-hour window)"
                     )
             if emp_claims.get("closure_hash") and (
                 not ticket.closure_token_hash

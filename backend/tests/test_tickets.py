@@ -213,17 +213,17 @@ async def test_resolution_mode_contact_and_admin_override(
         )
     ).status_code == 403
 
-    # 6. Admin cannot force close before 72 hours
+    # 6. Admin cannot force close before 1 hour
     assert (
         await client.patch(
             base + "/status", json={"status": "CLSD"}, headers=accounts["admin"]
         )
     ).status_code == 409
 
-    # 7. Admin force close succeeds after 72 hours of inactivity
+    # 7. Admin force close succeeds after 1 hour of inactivity
     async with AsyncSessionLocal() as db:
         ticket = await db.get(Ticket, UUID(row["id"]))
-        ticket.updated_at = now() - timedelta(hours=73)
+        ticket.updated_at = now() - timedelta(hours=2)
         await db.commit()
     assert (
         await client.patch(

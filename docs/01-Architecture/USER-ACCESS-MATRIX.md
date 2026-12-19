@@ -42,7 +42,7 @@ Who can see and do what in **Tiketa 2.0**.
 | Action | Employee | IT Intern | IT Support | IT Supervisor | Admin |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Report a problem / report for a coworker** | ✅ | — | — | — | — |
-| **Confirm repair done or reopen (within 72 hrs)** | ✅ | ❌ | ❌ | ❌ | ❌ *(Close >72h only)* |
+| **Confirm repair done or reopen (within 1 hr)** | ✅ | ❌ | ❌ | ❌ | ❌ *(Close >1h only)* |
 | **Delegate confirmation access to a coworker** | ✅ | ❌ | ✅ | ❌ | ✅ |
 | **Log Walk-in / Viber ticket** | ❌ | ✅ | ✅ | ✅ | ✅ |
 | **Claim open ticket** | ❌ | ❌ | ✅ | ❌ | ✅ |
@@ -50,8 +50,8 @@ Who can see and do what in **Tiketa 2.0**.
 | **Start, pause, or resume repair timer** | ❌ | ✅ *(Assigned)* | ✅ *(Assigned)* | ❌ | ✅ |
 | **Reclassify task or add diagnosis notes** | ❌ | ✅ *(Assigned)* | ✅ *(Assigned)* | ✅ | ✅ |
 | **Mark ticket resolved** | ❌ | ✅ *(Assigned)* | ✅ *(Assigned)* | ❌ | ✅ |
-| **Reopen ticket (within 72 hrs of close)** | ✅ | ✅ *(Assigned)* | ✅ *(Assigned)* | ❌ | ✅ |
-| **Force-close unconfirmed ticket (after 72 hrs)** | ❌ | ❌ | ❌ | ❌ | ✅ |
+| **Reopen ticket (within 1 hr of close)** | ✅ | ✅ *(Assigned)* | ✅ *(Assigned)* | ❌ | ✅ |
+| **Force-close unconfirmed ticket (after 1 hr)** | ❌ | ❌ | ❌ | ❌ | ✅ |
 | **Create or delete branch calendar visits** | ❌ | ❌ | ❌ | ✅ | ✅ |
 | **Request ticket reschedule** | ❌ | ✅ *(Assigned)* | ✅ *(Assigned)* | ✅ *(Instant)* | ✅ *(Instant)* |
 | **Approve / reject reschedule requests** | ❌ | ❌ | ❌ | ✅ | ✅ |
