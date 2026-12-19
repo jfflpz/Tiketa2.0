@@ -192,24 +192,42 @@ export const JobLogSheetView: React.FC = () => {
   );
 
   const filteredLogs = useMemo(() => {
-    return candidateTickets.filter((t) => {
-      if (unlinkedOnly && t.requesterId) return false;
-      if (companyFilter !== 'ALL' && t.companyCode !== companyFilter) return false;
-      if (modeFilter !== 'ALL' && t.mode !== modeFilter) return false;
-      const started = t.dateStarted ? t.dateStarted.slice(0, 10) : '';
-      if (dateFrom && (!started || started < dateFrom)) return false;
-      if (dateTo && (!started || started > dateTo)) return false;
-      const q = sheetSearch.trim().toLowerCase();
-      if (!q) return true;
-      return (
-        t.ticketCode.toLowerCase().includes(q) ||
-        t.requestor.toLowerCase().includes(q) ||
-        t.task.toLowerCase().includes(q) ||
-        t.location.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q) ||
-        (t.workedBy && t.workedBy.toLowerCase().includes(q))
-      );
-    });
+    const compareOptionalDesc = (a?: string, b?: string): number => {
+      if (a && !b) return -1;
+      if (!a && b) return 1;
+      if (!a && !b) return 0;
+      if (a === b) return 0;
+      return b! > a! ? 1 : -1;
+    };
+
+    return candidateTickets
+      .filter((t) => {
+        if (unlinkedOnly && t.requesterId) return false;
+        if (companyFilter !== 'ALL' && t.companyCode !== companyFilter) return false;
+        if (modeFilter !== 'ALL' && t.mode !== modeFilter) return false;
+        const started = t.dateStarted ? t.dateStarted.slice(0, 10) : '';
+        if (dateFrom && (!started || started < dateFrom)) return false;
+        if (dateTo && (!started || started > dateTo)) return false;
+        const q = sheetSearch.trim().toLowerCase();
+        if (!q) return true;
+        return (
+          t.ticketCode.toLowerCase().includes(q) ||
+          t.requestor.toLowerCase().includes(q) ||
+          t.task.toLowerCase().includes(q) ||
+          t.location.toLowerCase().includes(q) ||
+          t.description.toLowerCase().includes(q) ||
+          (t.workedBy && t.workedBy.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => {
+        return (
+          compareOptionalDesc(a.dateStarted?.slice(0, 10), b.dateStarted?.slice(0, 10)) ||
+          compareOptionalDesc(a.dateFinished?.slice(0, 10), b.dateFinished?.slice(0, 10)) ||
+          compareOptionalDesc(a.timeStarted?.slice(0, 8), b.timeStarted?.slice(0, 8)) ||
+          compareOptionalDesc(a.timeFinished?.slice(0, 8), b.timeFinished?.slice(0, 8)) ||
+          compareOptionalDesc(a.id, b.id)
+        );
+      });
   }, [candidateTickets, unlinkedOnly, companyFilter, modeFilter, dateFrom, dateTo, sheetSearch]);
 
   const ledgerSummary = useMemo(() => {
