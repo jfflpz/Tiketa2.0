@@ -228,9 +228,19 @@ def classify_duplicate_candidate(
             base = 70 if len(shorter) == 1 else 78
             return _with_scope("Partial / single-name match", base)
 
-    # Fuzzy spelling similarity across full normalized names
+    # Fuzzy spelling similarity across full normalized names.
+    # Relax slightly when surname and first-name initial already match
+    # (e.g., "Jumawan, Haidee" vs "Jumawan, Heidi" -> 0.8276).
     ratio = SequenceMatcher(None, norm_a, norm_b).ratio()
-    if ratio >= 0.86:
+    same_surname_and_initial = bool(
+        surname_a
+        and surname_a == surname_b
+        and first_a
+        and first_b
+        and first_a[0] == first_b[0]
+    )
+    threshold = 0.80 if same_surname_and_initial else 0.86
+    if ratio >= threshold:
         return _with_scope("Similar spelling", int(round(ratio * 80)))
 
     return None
