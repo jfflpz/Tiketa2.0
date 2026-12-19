@@ -13,7 +13,6 @@ import {
   History,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { COMPANIES } from '../../constants/domain';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { LinkTicketRequesterModal } from '../../components/tickets/LinkTicketRequesterModal';
 import { PastJobLogModal } from '../../components/tickets/PastJobLogModal';
@@ -33,8 +32,14 @@ export const JobLogSheetView: React.FC = () => {
   const currentUser = useAppStore((state) => state.currentUser);
   const queueTickets = useAppStore((state) => state.tickets);
   const itTeamMembers = useAppStore((state) => state.itTeamMembers);
+  const serverDictionaries = useAppStore((state) => state.serverDictionaries);
   const setSelectedTicketId = useAppStore((state) => state.setSelectedTicketId);
   const addToast = useAppStore((state) => state.addToast);
+
+  const activeCompanies = useMemo(
+    () => (serverDictionaries?.companies ?? []).filter((c) => c.is_active !== false),
+    [serverDictionaries?.companies]
+  );
 
   const [historyTickets, setHistoryTickets] = useState<Ticket[]>([]);
   const [pastJobRequests, setPastJobRequests] = useState<PastJobRequestItem[]>([]);
@@ -57,13 +62,17 @@ export const JobLogSheetView: React.FC = () => {
     currentUser?.role === 'it' || currentUser?.role === 'supervisor' || currentUser?.role === 'admin';
   const accountEmployeeName = currentUser?.name ?? 'IT Specialist';
 
+  useEffect(() => {
+    if (companyFilter !== 'ALL' && serverDictionaries && !activeCompanies.some((c) => c.code === companyFilter)) {
+      setCompanyFilter('ALL');
+    }
+  }, [companyFilter, serverDictionaries, activeCompanies]);
+
   const loadAuthoritativeHistory = useCallback(async () => {
     setIsLoadingHistory(true);
     setHistoryError(null);
     try {
-      if (!useAppStore.getState().serverDictionaries) {
-        await useAppStore.getState().fetchDictionaries();
-      }
+      await useAppStore.getState().fetchDictionaries();
 
       const dicts = useAppStore.getState().serverDictionaries;
       const currentStaff = useAppStore.getState().itTeamMembers;
@@ -580,8 +589,8 @@ export const JobLogSheetView: React.FC = () => {
                 onChange={(e) => setCompanyFilter(e.target.value)}
                 className="flex-1 sm:flex-initial min-w-0 px-3 py-1.5 rounded-xl bg-canvas border border-line text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
               >
-                <option value="ALL">All 11 Companies</option>
-                {COMPANIES.map((c) => (
+                <option value="ALL">All {activeCompanies.length} Companies</option>
+                {activeCompanies.map((c) => (
                   <option key={c.code} value={c.code}>
                     {c.code} — {c.name}
                   </option>
