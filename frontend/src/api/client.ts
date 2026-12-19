@@ -1793,8 +1793,10 @@ export const adminApi = {
         );
         return res.data;
     },
-    getDictionaries: async (): Promise<DictionariesResponse> => {
-        const res = await apiClient.get<DictionariesResponse>('/dictionaries');
+    getDictionaries: async (includeInactive = false): Promise<DictionariesResponse> => {
+        const res = await apiClient.get<DictionariesResponse>('/dictionaries', {
+            params: includeInactive ? { include_inactive: true } : undefined,
+        });
         return res.data;
     },
     createLocation: async (payload: {

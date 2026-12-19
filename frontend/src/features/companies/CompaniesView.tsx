@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Building2,
   Plus,
@@ -19,11 +19,10 @@ import { useAppStore } from '../../store/useAppStore';
 const CODE_REGEX = /^[A-Z0-9_-]+$/;
 
 export const CompaniesView: React.FC = () => {
-  const serverDictionaries = useAppStore((state) => state.serverDictionaries);
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
   const addToast = useAppStore((state) => state.addToast);
 
-  const companies = useMemo(() => serverDictionaries?.companies ?? [], [serverDictionaries?.companies]);
+  const [companies, setCompanies] = useState<DictionaryItem[]>([]);
 
   const [search, setSearch] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -39,11 +38,18 @@ export const CompaniesView: React.FC = () => {
   const [editCode, setEditCode] = useState('');
   const [editName, setEditName] = useState('');
 
-  const [deactivatingCompany, setDeactivatingCompany] = useState<DictionaryItem | null>(null);
+  const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
+
+  const loadCompanies = useCallback(async () => {
+    const data = await adminApi.getDictionaries(true);
+    setCompanies(data.companies ?? []);
+  }, []);
 
   useEffect(() => {
-    void fetchDictionaries();
-  }, [fetchDictionaries]);
+    void loadCompanies().catch(() => {
+      setError('Failed to load companies.');
+    });
+  }, [loadCompanies]);
 
   const filteredCompanies = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -58,7 +64,9 @@ export const CompaniesView: React.FC = () => {
     setError(null);
     setConflictMessage(null);
     try {
-      await fetchDictionaries();
+      await Promise.all([loadCompanies(), fetchDictionaries()]);
+    } catch {
+      setError('Failed to refresh companies.');
     } finally {
       setIsRefreshing(false);
     }
@@ -89,7 +97,7 @@ export const CompaniesView: React.FC = () => {
       const msg = `Company '${cleanName}' (${cleanCode}) created successfully.`;
       setSuccessMessage(msg);
       addToast('Company Created', msg, 'success');
-      await fetchDictionaries();
+      await Promise.all([loadCompanies(), fetchDictionaries()]);
     } catch (err: unknown) {
       const axiosErr = err as { response?: { status?: number; data?: { detail?: string } }; message?: string };
       if (axiosErr.response?.status === 409) {
@@ -124,7 +132,7 @@ export const CompaniesView: React.FC = () => {
       setEditingId(null);
       setSuccessMessage('Company updated successfully.');
       addToast('Company Updated', `${cleanCode} — ${cleanName}`, 'success');
-      await fetchDictionaries();
+      await Promise.all([loadCompanies(), fetchDictionaries()]);
     } catch (err: unknown) {
       const axiosErr = err as { response?: { status?: number; data?: { detail?: string } }; message?: string };
       if (axiosErr.response?.status === 409) {
@@ -146,11 +154,11 @@ export const CompaniesView: React.FC = () => {
 
     try {
       await adminApi.updateCompany(comp.id, { is_active: targetActive });
-      setDeactivatingCompany(null);
+      setDeactivatingId(null);
       const msg = `Company '${comp.name}' has been ${targetActive ? 'reactivated' : 'deactivated'} successfully.`;
       setSuccessMessage(msg);
       addToast(targetActive ? 'Company Reactivated' : 'Company Deactivated', msg, 'success');
-      await fetchDictionaries();
+      await Promise.all([loadCompanies(), fetchDictionaries()]);
     } catch (err: unknown) {
       const axiosErr = err as { response?: { status?: number; data?: { detail?: string } }; message?: string };
       if (axiosErr.response?.status === 409) {
@@ -314,6 +322,7 @@ export const CompaniesView: React.FC = () => {
               ) : (
                 filteredCompanies.map((comp: DictionaryItem) => {
                   const isEditing = editingId === comp.id;
+                  const isDeactivating = deactivatingId === comp.id;
                   const isActive = comp.is_active !== false;
 
                   return (
@@ -378,12 +387,33 @@ export const CompaniesView: React.FC = () => {
                               Cancel
                             </button>
                           </div>
+                        ) : isDeactivating ? (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isSubmitting}
+                              onClick={() => void handleToggleActive(comp, false)}
+                              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold text-[11px] transition-colors disabled:opacity-50"
+                              title="Confirm deactivate company"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSubmitting}
+                              onClick={() => setDeactivatingId(null)}
+                              className="px-2.5 py-1 bg-canvas border border-line text-ink-subtle hover:text-ink rounded-lg font-semibold text-[11px] transition-colors"
+                            >
+                              Cancel
+                            </button>
+                          </div>
                         ) : (
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
                               onClick={() => {
                                 if (!comp.id) return;
+                                setDeactivatingId(null);
                                 setEditingId(comp.id);
                                 setEditCode(comp.code);
                                 setEditName(comp.name);
@@ -399,7 +429,13 @@ export const CompaniesView: React.FC = () => {
                             {isActive ? (
                               <button
                                 type="button"
-                                onClick={() => setDeactivatingCompany(comp)}
+                                onClick={() => {
+                                  if (!comp.id) return;
+                                  setEditingId(null);
+                                  setDeactivatingId(comp.id);
+                                  setError(null);
+                                  setConflictMessage(null);
+                                }}
                                 className="p-1.5 rounded-lg text-ink-subtle hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/15 transition-colors"
                                 title="Deactivate company"
                               >
@@ -408,8 +444,9 @@ export const CompaniesView: React.FC = () => {
                             ) : (
                               <button
                                 type="button"
+                                disabled={isSubmitting}
                                 onClick={() => void handleToggleActive(comp, true)}
-                                className="p-1.5 rounded-lg text-ink-subtle hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 transition-colors"
+                                className="p-1.5 rounded-lg text-ink-subtle hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 transition-colors disabled:opacity-50"
                                 title="Reactivate company"
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
@@ -426,35 +463,6 @@ export const CompaniesView: React.FC = () => {
           </table>
         </div>
       </div>
-
-      {/* Inline deactivation confirmation */}
-      {deactivatingCompany && (
-        <div className="p-4 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div className="flex items-start gap-2.5 text-rose-800 dark:text-rose-200">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-            <span>
-              Deactivate company <strong>{deactivatingCompany.code} — {deactivatingCompany.name}</strong>? Companies with active employees or open/in-progress tickets cannot be deactivated.
-            </span>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => void handleToggleActive(deactivatingCompany, false)}
-              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50"
-            >
-              Confirm Deactivate
-            </button>
-            <button
-              type="button"
-              onClick={() => setDeactivatingCompany(null)}
-              className="px-3 py-1.5 rounded-xl border border-line bg-surface text-ink font-semibold"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
