@@ -17,3 +17,4 @@ openpyxl>=3.1.5,<4
 python-multipart>=0.0.20,<1
 email-validator>=2.2,<3
 Pillow>=13.0.0,<14
+pywebpush>=2.5.0,<3

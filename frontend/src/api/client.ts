@@ -2006,6 +2006,28 @@ export const usersApi = {
     },
 };
 
+export const notificationsApi = {
+    getVapidPublicKey: async (): Promise<{ enabled: boolean; public_key: string | null }> => {
+        const res = await apiClient.get<{ enabled: boolean; public_key: string | null }>(
+            '/notifications/vapid-public-key'
+        );
+        return res.data;
+    },
+    subscribePush: async (payload: {
+        endpoint: string;
+        keys: { p256dh: string; auth: string };
+    }): Promise<{ ok: boolean }> => {
+        const res = await apiClient.post<{ ok: boolean }>('/notifications/push-subscribe', payload);
+        return res.data;
+    },
+    unsubscribePush: async (endpoint: string): Promise<{ ok: boolean }> => {
+        const res = await apiClient.delete<{ ok: boolean }>('/notifications/push-subscribe', {
+            data: { endpoint },
+        });
+        return res.data;
+    },
+};
+
 export const calendarApi = {
     getCalendar: async (params: {
         date_from: string;

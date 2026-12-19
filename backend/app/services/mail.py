@@ -90,3 +90,18 @@ def send_email_change(recipient: str, username: str, code: str):
 
 async def send_email_change_verification(recipient: str, username: str, code: str):
     await run_in_threadpool(send_email_change, recipient, username, code)
+
+
+def send_pause_reminder(recipient: str, code: str, minutes_paused: int):
+    label = "1 hour" if minutes_paused >= 60 else "30 minutes"
+    workbench_url = f"{settings.PUBLIC_BASE_URL.rstrip('/')}/workbench"
+    _send_email(
+        recipient,
+        f"Tiketa {code}: paused for {label}",
+        f"Your assigned ticket {code} has been paused for {label}.\n\n"
+        f"Open your workbench to resume or resolve it:\n{workbench_url}\n",
+    )
+
+
+async def send_paused_reminder(recipient: str, code: str, minutes_paused: int):
+    await run_in_threadpool(send_pause_reminder, recipient, code, minutes_paused)

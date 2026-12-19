@@ -774,6 +774,135 @@ async def close_expired_resolved_tickets(
     return len(rows)
 
 
+def reset_pause_reminders(row: Ticket) -> None:
+    """Clear pause reminder markers so the next pause gets a fresh 30m/1h cycle."""
+    row.pause_reminder_30m_sent_at = None
+    row.pause_reminder_60m_sent_at = None
+
+
+async def sync_technician_availability(
+    db, tech_id: UUID | None, at: datetime | None = None
+) -> None:
+    """Keep primary technician availability in sync with started PROG tickets.
+
+    - Switches to 'busy' when at least one assigned PROG ticket has started repair
+      (including while paused, and even if previously on_leave/off_duty).
+    - Switches back to 'available' when none remain.
+    """
+    if not tech_id:
+        return
+    tech = await db.get(User, tech_id)
+    if not tech or not tech.is_active:
+        return
+    has_started_prog = bool(
+        await db.scalar(
+            select(Ticket.id)
+            .where(
+                Ticket.assigned_tech_id == tech_id,
+                Ticket.status == "PROG",
+                Ticket.repair_started_at.is_not(None),
+            )
+            .limit(1)
+        )
+    )
+    target = "busy" if has_started_prog else "available"
+    if tech.availability_status != target:
+        tech.availability_status = target
+        tech.availability_updated_at = at or now()
+
+
+async def send_due_pause_reminders(db, current_time: datetime | None = None) -> int:
+    """Send 30-min and 1-hr reminders for paused PROG tickets (assigned tech only)."""
+    import logging
+
+    from app.services import mail
+    from app.services.push import send_push_to_user
+
+    logger = logging.getLogger(__name__)
+    cutoff = current_time or now()
+    cutoff_30 = cutoff - timedelta(minutes=30)
+    cutoff_60 = cutoff - timedelta(minutes=60)
+
+    rows = (
+        await db.scalars(
+            select(Ticket)
+            .where(
+                Ticket.status == "PROG",
+                Ticket.is_paused.is_(True),
+                Ticket.paused_at.is_not(None),
+                Ticket.assigned_tech_id.is_not(None),
+                Ticket.paused_at <= cutoff_30,
+                Ticket.pause_reminder_60m_sent_at.is_(None),
+            )
+            .with_for_update(skip_locked=True)
+        )
+    ).all()
+    if not rows:
+        return 0
+
+    sent_count = 0
+    notifications_to_dispatch: list[tuple[UUID, str | None, str, int]] = []
+    for row in rows:
+        if row.paused_at is None or row.assigned_tech_id is None:
+            continue
+        is_60m = row.paused_at <= cutoff_60
+        if is_60m and row.pause_reminder_60m_sent_at is None:
+            minutes = 60
+            event_type = "pause_reminder_60m"
+            row.pause_reminder_30m_sent_at = row.pause_reminder_30m_sent_at or cutoff
+            row.pause_reminder_60m_sent_at = cutoff
+        elif row.pause_reminder_30m_sent_at is None:
+            minutes = 30
+            event_type = "pause_reminder_30m"
+            row.pause_reminder_30m_sent_at = cutoff
+        else:
+            continue
+
+        tech = await db.get(User, row.assigned_tech_id)
+        if not tech or not tech.is_active:
+            continue
+
+        record_ticket_event(
+            db,
+            ticket_id=row.id,
+            event_type=event_type,
+            actor_id=None,
+            actor_name="System",
+            actor_role="system",
+            changes={"minutes_paused": minutes, "assigned_tech_id": str(tech.id)},
+            at=cutoff,
+        )
+        notifications_to_dispatch.append(
+            (tech.id, tech.email, row.ticket_code, minutes)
+        )
+        sent_count += 1
+
+    await db.commit()
+
+    for tech_id, email, code, minutes in notifications_to_dispatch:
+        label = "1 hour" if minutes >= 60 else "30 minutes"
+        if email:
+            try:
+                await mail.send_paused_reminder(email, code, minutes)
+            except Exception:
+                logger.warning("Failed sending pause reminder email for %s", code)
+        try:
+            await send_push_to_user(
+                db,
+                tech_id,
+                {
+                    "title": f"Tiketa {code} paused for {label}",
+                    "body": "Tap to open your workbench and resume or resolve the job.",
+                    "url": "/workbench",
+                    "tag": f"pause-{code}-{minutes}",
+                },
+            )
+        except Exception:
+            logger.warning("Failed sending Web Push pause reminder for %s", code)
+    await db.commit()
+    return sent_count
+
+
 def apply_reopen_reset(row: Ticket, at: datetime) -> None:
     """Clear resolution, closure, pause, and confirmation attribution on reopen."""
     row.status = "PROG"
@@ -789,6 +918,7 @@ def apply_reopen_reset(row: Ticket, at: datetime) -> None:
     row.confirmed_via_delegation_id = None
     row.is_paused = False
     row.paused_at = None
+    reset_pause_reminders(row)
     row.updated_at = at
 
 

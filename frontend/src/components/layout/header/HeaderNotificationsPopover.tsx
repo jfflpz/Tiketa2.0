@@ -1,13 +1,23 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   Bell,
+  BellRing,
   CheckCircle2,
   Clock,
   Flame,
   Copy,
   Check,
   ChevronRight,
+  PauseCircle,
 } from 'lucide-react';
+import { useAppStore } from '../../../store/useAppStore';
+import { notificationsApi } from '../../../api/client';
+import {
+  disableWebPush,
+  enableWebPush,
+  getCurrentPushEndpoint,
+  isWebPushSupported,
+} from '../../../utils/webPush';
 import type { Ticket } from '../../../types/ticket';
 
 export interface HeaderNotificationsPopoverProps {
@@ -36,9 +46,43 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
   onViewAllInQueue,
   onCopyShareLink,
 }) => {
+  const currentUser = useAppStore((s) => s.currentUser);
+  const addToast = useAppStore((s) => s.addToast);
   const [notifOpen, setNotifOpen] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [pushAvailable, setPushAvailable] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
+  const alertedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser || !isWebPushSupported()) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [keyInfo, endpoint] = await Promise.all([
+          notificationsApi.getVapidPublicKey(),
+          getCurrentPushEndpoint(),
+        ]);
+        if (!cancelled) {
+          setPushAvailable(Boolean(keyInfo.enabled && keyInfo.public_key));
+          setPushSubscribed(Boolean(endpoint));
+        }
+      } catch {
+        // Keep push toggle hidden when offline or unconfigured.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -74,7 +118,76 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
     [tickets]
   );
 
-  const totalNotifCount = pendingVerifications.length + priorityAlerts.length;
+  const pausedReminders = useMemo(() => {
+    if (!currentUser?.id) return [];
+    return tickets
+      .filter((t) => {
+        if (t.status !== 'PROG' || !t.isPaused || !t.pausedAt) return false;
+        const ownerId = t.assigned_tech_id || t.workedById;
+        if (ownerId !== currentUser.id) return false;
+        const pausedMs = Date.parse(t.pausedAt);
+        return !Number.isNaN(pausedMs) && nowMs - pausedMs >= 30 * 60_000;
+      })
+      .map((t) => {
+        const mins = Math.floor((nowMs - Date.parse(t.pausedAt!)) / 60_000);
+        return { ticket: t, mins, level: mins >= 60 ? '60m' : '30m' as const };
+      });
+  }, [tickets, currentUser?.id, nowMs]);
+
+  useEffect(() => {
+    for (const { ticket, level } of pausedReminders) {
+      const key = `${ticket.id}:${level}`;
+      if (alertedRef.current.has(key)) continue;
+      alertedRef.current.add(key);
+      const label = level === '60m' ? '1 hour' : '30 minutes';
+      addToast(
+        `Paused Job Reminder (${ticket.ticketCode})`,
+        `This job has been paused for ${label}. Resume or resolve it when ready.`,
+        'warning'
+      );
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        !pushSubscribed
+      ) {
+        try {
+          new Notification(`Tiketa ${ticket.ticketCode} paused for ${label}`, {
+            body: 'Open your workbench to resume or resolve this job.',
+            tag: `pause-${ticket.ticketCode}-${level}`,
+          });
+        } catch {
+          // Ignore environments that block direct Notification constructor.
+        }
+      }
+    }
+  }, [pausedReminders, addToast, pushSubscribed]);
+
+  const totalNotifCount =
+    pendingVerifications.length + priorityAlerts.length + pausedReminders.length;
+
+  const handleTogglePush = async () => {
+    setPushBusy(true);
+    try {
+      if (pushSubscribed) {
+        await disableWebPush();
+        setPushSubscribed(false);
+        addToast('Push Disabled', 'Browser/phone push reminders turned off.', 'info');
+      } else {
+        const res = await enableWebPush();
+        if (res.ok) {
+          setPushSubscribed(true);
+          addToast('Push Enabled', 'You will receive paused-job alerts even when closed.', 'success');
+        } else {
+          addToast('Push Unavailable', res.reason || 'Unable to enable push notifications.', 'warning');
+        }
+      }
+    } catch {
+      addToast('Push Error', 'Could not update push notification settings.', 'warning');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const handleCopy = async (e: React.MouseEvent, code: string) => {
     e.stopPropagation();
@@ -120,16 +233,34 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
                 </span>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onViewAllInQueue();
-                setNotifOpen(false);
-              }}
-              className="text-[11px] font-bold text-orange-600 hover:text-orange-700 press-fx"
-            >
-              View Queue &rarr;
-            </button>
+            <div className="flex items-center gap-2">
+              {pushAvailable && (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={() => void handleTogglePush()}
+                  className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
+                    pushSubscribed
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-700 dark:text-emerald-300'
+                      : 'bg-surface border-line text-ink-subtle hover:text-orange-600 hover:border-orange-300'
+                  }`}
+                  title={pushSubscribed ? 'Turn off phone/browser push alerts' : 'Enable phone/browser push alerts'}
+                >
+                  <BellRing className="w-3 h-3" />
+                  <span>{pushSubscribed ? 'Push On' : 'Enable Push'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onViewAllInQueue();
+                  setNotifOpen(false);
+                }}
+                className="text-[11px] font-bold text-orange-600 hover:text-orange-700 press-fx"
+              >
+                View Queue &rarr;
+              </button>
+            </div>
           </div>
 
           <div className="max-h-80 overflow-y-auto divide-y divide-line-subtle">
@@ -145,6 +276,40 @@ export const HeaderNotificationsPopover: React.FC<HeaderNotificationsPopoverProp
               </div>
             ) : (
               <>
+                {/* Section: Paused Job Reminders (30m / 1h) */}
+                {pausedReminders.length > 0 && (
+                  <div className="p-2.5 space-y-1.5">
+                    <div className="px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-700 dark:text-amber-400 uppercase flex items-center gap-1.5">
+                      <PauseCircle className="w-3 h-3" />
+                      <span>Paused Jobs ({pausedReminders.length})</span>
+                    </div>
+                    {pausedReminders.map(({ ticket: t, mins }) => (
+                      <button
+                        type="button"
+                        key={`pause-${t.id}`}
+                        onClick={() => {
+                          onSelectTicket(t.id);
+                          setNotifOpen(false);
+                        }}
+                        className="w-full text-left p-2.5 rounded-xl bg-amber-50/60 hover:bg-amber-100/70 dark:bg-amber-950/30 dark:hover:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 transition-all duration-150 flex items-start justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-surface border border-amber-300 text-amber-800 shrink-0 whitespace-nowrap">
+                              {t.ticketCode}
+                            </span>
+                            <span className="font-bold text-ink truncate">{t.task}</span>
+                          </div>
+                          <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-1">
+                            Paused for {mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`} • Resume or resolve
+                          </p>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-amber-600 shrink-0 self-center" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 {/* Section: Pending Closure Verifications */}
                 {pendingVerifications.length > 0 && (
                   <div className="p-2.5 space-y-1.5">

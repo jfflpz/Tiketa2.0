@@ -111,10 +111,12 @@ from app.services.tickets import (
     open_work_interval,
     record_ticket_event,
     require_delegation_manager,
+    reset_pause_reminders,
     resolve_delegation_actor_name,
     resolve_match_access,
     resolve_ticket_access_claims,
     submit,
+    sync_technician_availability,
     ticket_view,
     validate_past_job_schedule,
 )
@@ -1467,6 +1469,7 @@ async def start_repair_ticket(
     row.month = local_start_date.strftime("%B %Y")
     row.is_paused = False
     row.paused_at = None
+    reset_pause_reminders(row)
     row.active_labor_seconds = 0
     row.updated_at = start_time
 
@@ -1481,6 +1484,8 @@ async def start_repair_ticket(
         changes={"repair_started_at": {"from": None, "to": start_time.isoformat()}},
         at=start_time,
     )
+    await db.flush()
+    await sync_technician_availability(db, row.assigned_tech_id, start_time)
     await db.commit()
     await invalidate_queue_version()
     return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
@@ -1506,6 +1511,7 @@ async def pause_ticket(
     await close_open_work_interval(db, row.id, pause_time, reason=reason)
     row.is_paused = True
     row.paused_at = pause_time
+    reset_pause_reminders(row)
     row.active_labor_seconds = await compute_active_labor_seconds(db, row)
     row.updated_at = pause_time
     record_ticket_event(
@@ -1545,6 +1551,7 @@ async def resume_ticket(
     await open_work_interval(db, row.id, row.assigned_tech_id or user.id, resume_time)
     row.is_paused = False
     row.paused_at = None
+    reset_pause_reminders(row)
     row.updated_at = resume_time
     record_ticket_event(
         db,
@@ -1556,6 +1563,8 @@ async def resume_ticket(
         changes={"is_paused": {"from": True, "to": False}},
         at=resume_time,
     )
+    await db.flush()
+    await sync_technician_availability(db, row.assigned_tech_id, resume_time)
     await db.commit()
     await invalidate_queue_version()
     return (await enrich_ticket_views(db, [ticket_view(row)]))[0]
@@ -2175,6 +2184,10 @@ async def assign_ticket(
         at=current_time,
     )
 
+    await db.flush()
+    if prev_tech and prev_tech != target_tech.id:
+        await sync_technician_availability(db, prev_tech, current_time)
+    await sync_technician_availability(db, target_tech.id, current_time)
     await db.commit()
 
     await invalidate_queue_version()
@@ -2244,6 +2257,7 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
             active_sec = await compute_active_labor_seconds(db, row)
             row.is_paused = False
             row.paused_at = None
+            reset_pause_reminders(row)
             row.elapsed_seconds = elapsed_sec
             row.active_labor_seconds = active_sec
             row.duration = Decimal(str(active_sec / 3600)).quantize(Decimal("0.0001"))
@@ -2353,6 +2367,9 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
                 changes=status_changes,
             )
 
+    await db.flush()
+    if prev_status != row.status:
+        await sync_technician_availability(db, row.assigned_tech_id)
     await db.commit()
 
     await invalidate_queue_version()
@@ -2698,6 +2715,8 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
         at=reopen_time,
     )
 
+    await db.flush()
+    await sync_technician_availability(db, row.assigned_tech_id, reopen_time)
     await db.commit()
 
     await invalidate_queue_version()
