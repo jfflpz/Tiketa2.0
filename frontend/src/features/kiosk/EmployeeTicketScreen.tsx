@@ -138,7 +138,7 @@ export const EmployeeTicketScreen: React.FC = () => {
                   <h3 className="font-bold text-sm text-ink">Verification Link Expired</h3>
                   <p className="text-xs text-ink-subtle leading-relaxed">
                     {verificationErrorMessage ||
-                      'This verification link has expired (72-hour window). Please contact IT Support to reissue a fresh link.'}
+                      'This verification link has expired (1-hour window). Please contact IT Support to reissue a fresh link.'}
                   </p>
                 </div>
                 <button

@@ -315,8 +315,8 @@ async def test_ep3_r1_status_reopen_scope_closed_at_and_prod_loopback_spray(
         )
         assert res.status_code == 403
 
-    # 3. Commenting on a ticket closed >72h ago must not shift closed_at or bypass reopen limit
-    old_closed = datetime.now(UTC) - timedelta(hours=80)
+    # 3. Commenting on a ticket closed >1h ago must not shift closed_at or bypass reopen limit
+    old_closed = datetime.now(UTC) - timedelta(hours=2)
     async with AsyncSessionLocal() as db:
         ticket = await db.get(Ticket, uuid.UUID(tid))
         ticket.status = "CLSD"

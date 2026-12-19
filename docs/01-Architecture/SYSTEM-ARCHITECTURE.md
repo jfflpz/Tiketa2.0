@@ -10,7 +10,7 @@
 ```mermaid
 flowchart TD
     subgraph ClientLayer ["Client Layer (React 18 SPA + Vite + Strict TypeScript + Tailwind CSS)"]
-        Kiosk["Public Employee Kiosk (/report)<br/>Numeric ID (1042) or NE-0001 + Email Match<br/>On-Behalf-Of Preview, Track Code, 72h Verify & Chat"]
+        Kiosk["Public Employee Kiosk (/report)<br/>Numeric ID (1042) or NE-0001 + Email Match<br/>On-Behalf-Of Preview, Track Code, 1h Verify & Chat"]
         Ops["IT Operations & Workbench (/dashboard, /tickets, /workbench, /calendar, /joblogs)<br/>Live Repair Stopwatch, SOP Checklists, Branch Schedules, Historical Linking"]
         AdminViews["Governance, Assets & Reports (/assets, /categories, /team, /terminals, /reports)<br/>Asset Registry, Risk Catalog, Incomplete Credentials, 8+2 Reports & XLSX/PPTX"]
     end
@@ -75,7 +75,7 @@ The Zustand store ([`frontend/src/store/useAppStore.ts`](../../frontend/src/stor
 | `slices/notesSlice.ts` | `NotesSlice` | Saved Repair Notes library and per-ticket SOP checklist steps (`PROG` enforcement). |
 | `slices/reportsSlice.ts` | `ReportsSlice` | Executive KPIs, 8 Standard Reports + extended reports, XLSX/PPTX exports, and `resetReportsState()`. |
 | `slices/teamSlice.ts` | `TeamSlice` | IT specialists roster, availability statuses, verified employees, `NE` non-employees, promotion API, dictionaries. |
-| `slices/ticketVerificationSlice.ts` | `TicketVerificationSlice` | Closure token verification, `My Tickets`, closure confirm/reopen (72h window), share links, and ticket delegations. |
+| `slices/ticketVerificationSlice.ts` | `TicketVerificationSlice` | Closure token verification, `My Tickets`, closure confirm/reopen (1h window), share links, and ticket delegations. |
 | `slices/calendarSlice.ts` | `CalendarSlice` | Shared calendar fetch, branch schedule CRUD (`technician_schedules`), and ticket reschedule requests/decisions. |
 
 ---

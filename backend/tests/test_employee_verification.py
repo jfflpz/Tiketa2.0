@@ -99,7 +99,7 @@ async def verification_fixtures(client, accounts):
             status="RESL",
             assigned_tech_id=tech.id,
             closure_token_hash=digest(valid_token),
-            closure_token_expires_at=now() + timedelta(hours=72),
+            closure_token_expires_at=now() + timedelta(hours=1),
         )
         db.add(t1)
 
@@ -124,7 +124,7 @@ async def verification_fixtures(client, accounts):
             status="RESL",
             assigned_tech_id=tech.id,
             closure_token_hash=digest("token-t2-secret-xyz-1234567890"),
-            closure_token_expires_at=now() + timedelta(hours=72),
+            closure_token_expires_at=now() + timedelta(hours=1),
         )
         db.add(t2)
 
@@ -149,7 +149,7 @@ async def verification_fixtures(client, accounts):
             status="RESL",
             assigned_tech_id=tech.id,
             closure_token_hash=digest("another-token-32-chars-long-xyz"),
-            closure_token_expires_at=now() + timedelta(hours=72),
+            closure_token_expires_at=now() + timedelta(hours=1),
         )
         db.add(t_unlinked)
 
@@ -540,7 +540,7 @@ async def test_reissue_after_72_hours_resets_validity_window(
     parsed = urlparse(res_reissue.json()["closure_url"])
     new_token = parse_qs(parsed.query)["token"][0]
 
-    # Gap 3: New token gives a fresh 72h window and succeeds
+    # Gap 3: New token gives a fresh 1h window and succeeds
     res_fresh = await client.post(
         f"/api/v1/tickets/{t1_code}/verify-access",
         json={"token": new_token},

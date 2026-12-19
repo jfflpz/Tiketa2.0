@@ -44,16 +44,16 @@ stateDiagram-v2
     PROG --> RESL : IT Marks Resolved (Remote or On-Site)
     note right of RESL
         1-hour auto-close timer starts.
-        72-hour verification email sent if email exists.
+        1-hour verification email sent if email exists.
         No email? Resolves cleanly without blocking.
     end note
 
     RESL --> CLSD : Employee confirms done
     RESL --> CLSD : No reply after 1 hour (Auto-Closed)
-    RESL --> CLSD : Admin force-closes after 72 hours
+    RESL --> CLSD : Admin / Supervisor force-closes after 1 hour
 
-    RESL --> PROG : Reopened within 72 hours
-    CLSD --> PROG : Reopened within 72 hours of close
+    RESL --> PROG : Reopened within 1 hour
+    CLSD --> PROG : Reopened within 1 hour of close
 ```
 
 ---

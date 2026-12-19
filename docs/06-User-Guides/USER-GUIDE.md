@@ -19,8 +19,8 @@ No account or password needed. Go to `/report`.
 ### Track, Confirm, or Reopen
 - **My Tickets:** Verify with your ID + email to see all your requests grouped by date and open chat.
 - **Track Code:** Check live ticket status anytime with just the ticket code.
-- **Confirm Done:** Open the email link (valid for **72 hours**) or go to **My Tickets**, check both sign-off boxes, and submit. *If no action is taken, resolved tickets auto-close after **1 hour**.*
-- **Reopen:** If the issue returns within **72 hours** of closing, click **Reopen** and state why. Past 72 hours, submit a new ticket.
+- **Confirm Done:** Open the email link (valid for **1 hour**) or go to **My Tickets**, check both sign-off boxes, and submit. *If no action is taken, resolved tickets auto-close after **1 hour**.*
+- **Reopen:** If the issue returns within **1 hour** of closing, click **Reopen** and state why. Past 1 hour, submit a new ticket.
 
 ---
 
@@ -66,5 +66,5 @@ No account or password needed. Go to `/report`.
 Has full operational access, plus:
 - **Directory Management (`Team`):** Add/edit/deactivate employees, filter **Missing Email Only**, overwrite existing emails, and click **Promote to Employee** on any `NE-0001` non-employee once HR issues their numeric ID (keeps ticket history and saves `NE-0001` as an archive tag).
 - **Staff Governance (`Team`):** Propose new staff accounts (`Intern`, `IT Support`, `Supervisor`) or deactivations for Supervisor sign-off, manage custom per-user permissions, and approve username changes.
-- **System Setup:** Configure **Terminal Hubs & Departments**, **Categories & Default Risk**, and force-close unconfirmed resolved tickets after **72 hours**.
+- **System Setup:** Configure **Terminal Hubs & Departments**, **Categories & Default Risk**, and force-close unconfirmed resolved tickets after **1 hour**.
 - **Bulk Import Scripts (CLI):** Import HR directories (`seed_directory`) and historical logs (`seed_historical_logs`) from `.xlsx` / `.csv` files on the server.

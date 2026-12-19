@@ -94,7 +94,7 @@ concurrent imports. A matching hash is skipped even if other values differ: revi
 source corrections deliberately instead of expecting an overwrite. No sample
 technician or employee account is automatically created. Imported historical
 rows have null employee/creator when the original source supplies only names.
-Historical RESL rows have no deliverable token; admin can close after 72h inactivity.
+Historical RESL rows have no deliverable token; admin can close after 1h inactivity.
 
 ## Production preparation and deployment
 

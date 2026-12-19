@@ -736,10 +736,10 @@ async def verify_access(
         ) or (
             not ticket.closure_token_expires_at
             and ticket.resolved_at
-            and (now() - ticket.resolved_at > timedelta(hours=72))
+            and (now() - ticket.resolved_at > timedelta(hours=1))
         ):
             raise HTTPException(
-                410, "Closure verification token has expired (72-hour window)"
+                410, "Closure verification token has expired (1-hour window)"
             )
 
         if not ticket.closure_token_hash or not secrets.compare_digest(
@@ -2217,7 +2217,7 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
 
         token = secrets.token_urlsafe(32)
         row.closure_token_hash = digest(token)
-        row.closure_token_expires_at = now() + timedelta(hours=72)
+        row.closure_token_expires_at = now() + timedelta(hours=1)
 
         if row.status == "PROG":
             row.resolved_at = now()
@@ -2248,9 +2248,9 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
                 "Requester confirmation, supervisor, or administrator override required",
             )
 
-        if now() - row.updated_at < timedelta(hours=72):
+        if now() - row.updated_at < timedelta(hours=1):
             raise HTTPException(
-                409, "Administrator override requires 72 hours of inactivity"
+                409, "Administrator override requires 1 hour of inactivity"
             )
 
         row.status = "CLSD"
@@ -2278,10 +2278,10 @@ async def status_ticket(ticket_id: UUID, body: StatusInput, db: DB, user: Curren
                 "Only the assigned technician, supervisor, or administrator can reopen this ticket",
             )
         closed_ref = row.closed_at or row.user_confirmed_at or row.updated_at
-        if row.status == "CLSD" and (now() - closed_ref > timedelta(hours=72)):
+        if row.status == "CLSD" and (now() - closed_ref > timedelta(hours=1)):
             raise HTTPException(
                 409,
-                "Tickets closed over 72 hours ago cannot be reopened; create a new linked ticket",
+                "Tickets closed over 1 hour ago cannot be reopened; create a new linked ticket",
             )
 
         reopen_at = now()
@@ -2389,7 +2389,7 @@ async def reissue_verification(ticket_id: UUID, db: DB, user: CurrentUser):
 
     row.closure_token_hash = digest(token)
 
-    row.closure_token_expires_at = now() + timedelta(hours=72)
+    row.closure_token_expires_at = now() + timedelta(hours=1)
 
     row.updated_at = now()
 
@@ -2442,10 +2442,10 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
     if (row.closure_token_expires_at and now() > row.closure_token_expires_at) or (
         not row.closure_token_expires_at
         and row.resolved_at
-        and (now() - row.resolved_at > timedelta(hours=72))
+        and (now() - row.resolved_at > timedelta(hours=1))
     ):
         raise HTTPException(
-            410, "Closure verification token has expired (72-hour window)"
+            410, "Closure verification token has expired (1-hour window)"
         )
 
     staff_user, emp_claims = await get_requester_identity(request, db)
@@ -2454,14 +2454,14 @@ async def confirm(ticket_id: UUID, body: ClosureInput, request: Request, db: DB)
 
     # Assigned staff cannot close tickets merely because they are authenticated.
 
-    # Administrative override is strictly separate (via PATCH /tickets/{id}/status by Admin after 72h).
+    # Administrative override is strictly separate (via PATCH /tickets/{id}/status by Admin after 1h).
 
     # confirm-closure is strictly for employee sign-off requiring verified employee closure credentials.
 
     if staff_user:
         raise HTTPException(
             403,
-            "Staff cannot perform employee sign-off; administrative override requires administrator role after 72 hours via status update",
+            "Staff cannot perform employee sign-off; administrative override requires administrator role after 1 hour via status update",
         )
 
     token_valid = False
@@ -2581,10 +2581,10 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
         raise HTTPException(409, f"Ticket in status {row.status} cannot be reopened")
 
     closed_ref = row.closed_at or row.user_confirmed_at or row.updated_at
-    if row.status == "CLSD" and (now() - closed_ref > timedelta(hours=72)):
+    if row.status == "CLSD" and (now() - closed_ref > timedelta(hours=1)):
         raise HTTPException(
             409,
-            "Tickets closed over 72 hours ago cannot be reopened; create a new linked ticket",
+            "Tickets closed over 1 hour ago cannot be reopened; create a new linked ticket",
         )
 
     staff_user, emp_claims = await get_requester_identity(request, db)
@@ -2611,10 +2611,10 @@ async def reopen(ticket_id: UUID, body: ReopenInput, request: Request, db: DB):
         if (row.closure_token_expires_at and now() > row.closure_token_expires_at) or (
             not row.closure_token_expires_at
             and row.resolved_at
-            and (now() - row.resolved_at > timedelta(hours=72))
+            and (now() - row.resolved_at > timedelta(hours=1))
         ):
             raise HTTPException(
-                410, "Closure verification token has expired (72-hour window)"
+                410, "Closure verification token has expired (1-hour window)"
             )
 
         # Check valid/rotated
