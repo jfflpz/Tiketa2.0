@@ -119,3 +119,50 @@ async def test_admin_and_supervisor_peer_privacy_blocks_cross_edits(client, acco
         headers=accounts["admin"],
     )
     assert self_ok.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_calendar_excludes_general_it_pool_and_blocks_assignment(
+    client, accounts
+):
+    from app.core.security import hash_password
+
+    today = local(now()).date()
+    async with AsyncSessionLocal() as db:
+        loc = await db.scalar(select(Location).where(Location.code == "PSY"))
+        pool = await db.scalar(select(User).where(User.username == "unassigned_it"))
+        if not pool:
+            pool = User(
+                username="unassigned_it",
+                full_name="General IT Pool",
+                email="unassigned_it@fivestarbus.com",
+                role="it",
+                password_hash=hash_password("Tiketa2026!Pass"),
+                is_active=True,
+            )
+            db.add(pool)
+            await db.commit()
+            await db.refresh(pool)
+
+    cal = await client.get(
+        f"/api/v1/calendar?date_from={today}&date_to={today}",
+        headers=accounts["supervisor"],
+    )
+    assert cal.status_code == 200, cal.text
+    staff_ids = {s["id"] for s in cal.json()["staff"]}
+    staff_names = {s["full_name"].strip().lower() for s in cal.json()["staff"]}
+    assert str(pool.id) not in staff_ids
+    assert "general it pool" not in staff_names
+
+    blocked = await client.post(
+        "/api/v1/calendar/schedules",
+        json={
+            "technician_id": str(pool.id),
+            "location_id": str(loc.id),
+            "scheduled_date": str(today),
+            "visit_type": "Branch Visit",
+            "create_ticket": False,
+        },
+        headers=accounts["supervisor"],
+    )
+    assert blocked.status_code == 422, blocked.text
