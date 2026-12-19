@@ -13,6 +13,7 @@ export type ActiveView =
   | 'notes' // Screen 4: Saved Repair Notes Library
   | 'joblogs' // Screen 5: 15-Column Master Job Log Spreadsheet & AI Importer
   | 'terminals' // Screen 6: 15 Bus Terminal Hubs Monitor
+  | 'companies' // Admin Screen: Transit Entities & Companies Directory
   | 'directory' // Staff Screen: Verified Employee Directory & Profile Proposals
   | 'team' // Admin Screen: IT Team Roster & Governance
   | 'categories' // Admin Screen: Hierarchical Category Catalog & Default Risks

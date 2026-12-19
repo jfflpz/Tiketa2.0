@@ -197,9 +197,9 @@ async def references(db):
         ("stephen", "Stephen Miralles"),
         ("technician", "Nathaniel Esguerra"),
         ("carlo", "Carlo Agan"),
-        ("matt", "Christian Matthew Dator"),
-        ("ronel", "Ronel Balajediong"),
-        ("tampico", "Juan Miguel Tampico"),
+        ("matt", "Dator, Christian Matthew"),
+        ("ronel", "Balajediong, Ronel"),
+        ("tampico", "Tampico, Juan Miguel"),
         ("unassigned_it", "General IT Pool"),
     ]:
         user_row = await db.scalar(select(User).where(User.username == uname))

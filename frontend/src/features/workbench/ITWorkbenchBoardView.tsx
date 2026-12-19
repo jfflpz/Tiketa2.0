@@ -26,6 +26,7 @@ import {
   CalendarClock,
 } from 'lucide-react';
 import { getManilaDateIso } from '../../utils/manilaDate';
+import { calendarApi, extractApiErrorMessage } from '../../api/client';
 import { useAppStore } from '../../store/useAppStore';
 import { SupportMode, Ticket, TicketStatus } from '../../types/ticket';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -98,6 +99,7 @@ export const ITWorkbenchBoardView: React.FC = () => {
   const [wbVisitDate, setWbVisitDate] = useState(() => getManilaDateIso(0));
   const [wbVisitReason, setWbVisitReason] = useState('');
   const [isSavingWbVisit, setIsSavingWbVisit] = useState(false);
+  const [isMarkingWbVisited, setIsMarkingWbVisited] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const [chatDraft, setChatDraft] = useState('');
@@ -902,6 +904,37 @@ export const ITWorkbenchBoardView: React.FC = () => {
                     <CalendarClock className="w-3 h-3 text-orange-500" />
                     <span>Visit: {focusedTicket.scheduledDate}</span>
                   </span>
+                )}
+                {focusedTicket.visitCompletedAt && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 border border-teal-300 dark:bg-teal-950/60 dark:text-teal-200 dark:border-teal-700 text-[10px] font-bold">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Site Visited</span>
+                  </span>
+                )}
+                {canRescheduleFocusedTicket && focusedTicket.scheduledDate && !focusedTicket.visitCompletedAt && (
+                  <button
+                    type="button"
+                    disabled={isMarkingWbVisited}
+                    onClick={async () => {
+                      setIsMarkingWbVisited(true);
+                      try {
+                        await calendarApi.markVisitComplete(focusedTicket.id);
+                        addToast('Site Visited', `${focusedTicket.ticketCode} marked as visited (repair can continue).`, 'success');
+                        await Promise.all([
+                          fetchWorkbenchTicketApi(focusedTicket.id),
+                          fetchQueueApi(),
+                        ]);
+                      } catch (err: unknown) {
+                        addToast('Action Failed', extractApiErrorMessage(err, 'Failed to mark site visit complete'), 'warning');
+                      } finally {
+                        setIsMarkingWbVisited(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold transition-colors press-fx disabled:opacity-50"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>{isMarkingWbVisited ? 'Saving...' : 'Mark Site Visited'}</span>
+                  </button>
                 )}
                 {canRescheduleFocusedTicket && !isReschedulingVisit && (
                   <button

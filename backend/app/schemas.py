@@ -441,6 +441,7 @@ class TicketOut(PublicTicket):
     auto_close_at: datetime | None = None
     closure_reason: str | None = None
     scheduled_date: date | None = None
+    visit_completed_at: datetime | None = None
     confirmed_by_employee_id: UUID | None = None
     confirmed_by_name: str | None = None
     confirmed_via_delegation_id: UUID | None = None
@@ -797,11 +798,17 @@ class RescheduleActionOut(BaseModel):
     request: RescheduleRequestOut | None = None
 
 
+class VisitCompleteOut(BaseModel):
+    ticket_id: UUID
+    visit_completed_at: datetime
+
+
 class CalendarAssignmentOut(BaseModel):
     ticket_id: UUID
     ticket_code: str
     status: str
     scheduled_date: date | None = None
+    visit_completed_at: datetime | None = None
     assignee_id: UUID
     assignee_name: str
     assignee_avatar: str | None = None

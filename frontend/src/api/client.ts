@@ -293,6 +293,7 @@ export interface StaffTicketResponse extends PublicTicketResponse {
     confirmed_by_name?: string | null;
     confirmed_via_delegation_id?: string | null;
     scheduled_date?: string | null;
+    visit_completed_at?: string | null;
     asset_id?: string | null;
     service_cost?: string | number | null;
     requester_id?: string | null;
@@ -1834,7 +1835,7 @@ export const adminApi = {
     },
     updateCompany: async (
         id: string,
-        payload: { name?: string; is_active?: boolean }
+        payload: { code?: string; name?: string; is_active?: boolean }
     ): Promise<ServerDictionaryItem> => {
         const res = await apiClient.patch<ServerDictionaryItem>(`/admin/companies/${id}`, payload);
         return res.data;
@@ -2021,6 +2022,14 @@ export const calendarApi = {
         const res = await apiClient.post<RescheduleActionResult>(
             `/calendar/assignments/${ticketId}/reschedule`,
             payload
+        );
+        return res.data;
+    },
+    markVisitComplete: async (
+        ticketId: string
+    ): Promise<{ ticket_id: string; visit_completed_at: string }> => {
+        const res = await apiClient.post<{ ticket_id: string; visit_completed_at: string }>(
+            `/calendar/assignments/${ticketId}/visit-complete`
         );
         return res.data;
     },

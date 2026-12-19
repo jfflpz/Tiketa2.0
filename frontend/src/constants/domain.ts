@@ -13,6 +13,7 @@ export const COMPANIES = [
   { code: 'FSC', name: 'Food Stop Company' },
   { code: 'HG', name: 'Hotel Group' },
   { code: 'AH', name: 'Adamo Holdings' },
+  { code: 'HERO', name: 'Hero Pharma' },
 ];
 
 export const LOCATIONS = [

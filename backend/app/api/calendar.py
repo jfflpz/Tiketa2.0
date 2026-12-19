@@ -36,6 +36,7 @@ from app.schemas import (
     RescheduleRequestCreate,
     RescheduleRequestOut,
     StaffAvailabilityOut,
+    VisitCompleteOut,
 )
 from app.services.assets import validate_ticket_asset
 from app.services.categories import (
@@ -321,6 +322,7 @@ async def get_calendar(
                 ticket_code=t.ticket_code,
                 status=t.status,
                 scheduled_date=effective_date,
+                visit_completed_at=t.visit_completed_at,
                 assignee_id=t.assigned_tech_id,  # type: ignore
                 assignee_name=assignee.full_name if assignee else "",
                 assignee_avatar=photo_map.get(t.assigned_tech_id)
@@ -693,11 +695,16 @@ async def update_branch_schedule(
             active_linked.location_id = body.location_id
             active_linked.updated_at = now()
     if body.scheduled_date is not None:
-        if body.scheduled_date != sched.scheduled_date:
+        date_changed = body.scheduled_date != sched.scheduled_date
+        if date_changed:
             _ensure_not_past_date(body.scheduled_date, "Scheduled date")
+            if sched.status == "completed" and body.status is None:
+                sched.status = "scheduled"
         sched.scheduled_date = body.scheduled_date
         if active_linked:
             active_linked.scheduled_date = body.scheduled_date
+            if date_changed:
+                active_linked.visit_completed_at = None
             active_linked.updated_at = now()
     if body.visit_type is not None:
         sched.visit_type = body.visit_type.strip()
@@ -788,7 +795,19 @@ async def reschedule_assignment(
     if is_initial_schedule or is_lead:
         prev_date = ticket.scheduled_date
         ticket.scheduled_date = body.proposed_date
+        ticket.visit_completed_at = None
         ticket.updated_at = action_time
+        linked_scheds = (
+            await db.scalars(
+                select(TechnicianSchedule).where(
+                    TechnicianSchedule.ticket_id == ticket.id,
+                    TechnicianSchedule.status.in_(["scheduled", "completed"]),
+                )
+            )
+        ).all()
+        for sched in linked_scheds:
+            sched.scheduled_date = body.proposed_date
+            sched.status = "scheduled"
         changes_payload: dict = {
             "scheduled_date": {
                 "from": str(prev_date) if prev_date else None,
@@ -921,7 +940,19 @@ async def decide_reschedule_request(
         )
 
     ticket.scheduled_date = req.proposed_date
+    ticket.visit_completed_at = None
     ticket.updated_at = decision_time
+    linked_scheds = (
+        await db.scalars(
+            select(TechnicianSchedule).where(
+                TechnicianSchedule.ticket_id == ticket.id,
+                TechnicianSchedule.status.in_(["scheduled", "completed"]),
+            )
+        )
+    ).all()
+    for sched in linked_scheds:
+        sched.scheduled_date = req.proposed_date
+        sched.status = "scheduled"
     req.status = "approved"
     req.decision_by_id = user.id
     req.decision_at = decision_time
@@ -947,3 +978,69 @@ async def decide_reschedule_request(
     await invalidate_queue_version()
     await db.refresh(req)
     return await _build_reschedule_out(db, req, ticket.ticket_code)
+
+
+@router.post(
+    "/assignments/{ticket_id}/visit-complete",
+    response_model=VisitCompleteOut,
+)
+async def mark_assignment_visit_complete(
+    ticket_id: UUID,
+    db: DB,
+    user: CurrentUser,
+):
+    ticket = await get_ticket(db, ticket_id, lock=True)
+    if ticket.status in ("RESL", "CLSD"):
+        raise HTTPException(
+            409, "Resolved or closed tickets already finished their visit"
+        )
+    if not ticket.assigned_tech_id:
+        raise HTTPException(409, "Unassigned tickets cannot mark a site visit complete")
+    if ticket.scheduled_date is None:
+        raise HTTPException(409, "Set a Planned Visit Date before marking visited")
+    is_lead = user.role in ("admin", "supervisor")
+    if ticket.assigned_tech_id != user.id and not is_lead:
+        raise HTTPException(
+            403, "Only the assigned technician, supervisor, or admin can mark visited"
+        )
+
+    if ticket.visit_completed_at is not None:
+        return VisitCompleteOut(
+            ticket_id=ticket.id,
+            visit_completed_at=ticket.visit_completed_at,
+        )
+
+    action_time = now()
+    ticket.visit_completed_at = action_time
+    ticket.updated_at = action_time
+
+    linked_scheds = (
+        await db.scalars(
+            select(TechnicianSchedule).where(
+                TechnicianSchedule.ticket_id == ticket.id,
+                TechnicianSchedule.status == "scheduled",
+            )
+        )
+    ).all()
+    for sched in linked_scheds:
+        sched.status = "completed"
+
+    record_ticket_event(
+        db,
+        ticket_id=ticket.id,
+        event_type="site_visited",
+        actor_id=user.id,
+        actor_name=user.full_name,
+        actor_role=user.role,
+        changes={
+            "scheduled_date": str(ticket.scheduled_date),
+            "visit_completed_at": action_time.isoformat(),
+        },
+        at=action_time,
+    )
+    await db.commit()
+    await invalidate_queue_version()
+    return VisitCompleteOut(
+        ticket_id=ticket.id,
+        visit_completed_at=action_time,
+    )

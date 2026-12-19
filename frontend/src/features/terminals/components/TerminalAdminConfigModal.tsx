@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
   X,
-  Building2,
   Plus,
   Edit2,
   Trash2,
@@ -22,6 +21,7 @@ interface TerminalAdminConfigModalProps {
   isOpen: boolean;
   onClose: () => void;
   onRefreshHubs: () => Promise<void> | void;
+  initialTab?: ConfigTab;
 }
 
 type ConfigTab = 'HUBS' | 'DEPARTMENTS' | 'MEMBERSHIPS' | 'COMPANIES';
@@ -30,11 +30,12 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
   isOpen,
   onClose,
   onRefreshHubs,
+  initialTab = 'HUBS',
 }) => {
   const serverDictionaries = useAppStore((state) => state.serverDictionaries);
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
 
-  const [activeTab, setActiveTab] = useState<ConfigTab>('HUBS');
+  const [activeTab, setActiveTab] = useState<ConfigTab>(initialTab);
   const [error, setError] = useState<string | null>(null);
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -69,6 +70,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
   const [newCompanyCode, setNewCompanyCode] = useState('');
   const [newCompanyName, setNewCompanyName] = useState('');
   const [editingCompanyId, setEditingCompanyId] = useState<string | null>(null);
+  const [editCompanyCode, setEditCompanyCode] = useState('');
   const [editCompanyName, setEditCompanyName] = useState('');
   const [deactivatingCompany, setDeactivatingCompany] = useState<DictionaryItem | null>(null);
 
@@ -359,7 +361,13 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
   };
 
   const handleUpdateCompany = async (id: string) => {
-    if (!editCompanyName.trim()) {
+    const cleanCode = editCompanyCode.trim().toUpperCase();
+    const cleanName = editCompanyName.trim();
+    if (!cleanCode || !/^[A-Z0-9_-]+$/.test(cleanCode)) {
+      setError('Company code is required and may only contain letters, numbers, hyphens, or underscores.');
+      return;
+    }
+    if (!cleanName) {
       setError('Company name cannot be blank.');
       return;
     }
@@ -370,7 +378,8 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
 
     try {
       await adminApi.updateCompany(id, {
-        name: editCompanyName.trim(),
+        code: cleanCode,
+        name: cleanName,
       });
 
       setSuccessMessage('Company updated successfully.');
@@ -381,7 +390,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
       const axiosErr = err as { response?: { status?: number; data?: { detail?: string } }; message?: string };
       if (axiosErr.response?.status === 409) {
         setConflictMessage(
-          axiosErr.response?.data?.detail || 'Conflict (409): Company name already in use.'
+          axiosErr.response?.data?.detail || 'Conflict (409): Company code or name already in use.'
         );
       } else {
         setError(axiosErr.response?.data?.detail || axiosErr.message || 'Failed to update company.');
@@ -474,7 +483,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
         <div className="p-5 sm:p-6 border-b border-line flex items-center justify-between gap-4 bg-canvas/70 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-orange-500 text-white flex items-center justify-center shadow-md shadow-orange-500/20 shrink-0">
-              <Building2 className="w-5 h-5" />
+              <MapPin className="w-5 h-5" />
             </div>
             <div>
               <h2 id="terminal-admin-title" className="text-base sm:text-lg font-bold text-ink">
@@ -511,7 +520,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                 : 'border-transparent text-zinc-500 hover:text-zinc-800'
             }`}
           >
-            <Building2 className="w-4 h-4" />
+            <MapPin className="w-4 h-4" />
             <span>Locations ({locations.length})</span>
           </button>
 
@@ -1104,14 +1113,25 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                       return (
                         <tr key={comp.id || comp.code} className="hover:bg-zinc-50/60 transition-colors">
                           <td className="py-3 px-4 font-mono font-bold text-ink whitespace-nowrap">
-                            <span className="px-2 py-0.5 rounded bg-zinc-100 text-zinc-800 border border-zinc-200">
-                              {comp.code}
-                            </span>
+                            {isEditing ? (
+                              <input
+                                type="text"
+                                aria-label="Edit company code"
+                                value={editCompanyCode}
+                                onChange={(e) => setEditCompanyCode(e.target.value.toUpperCase())}
+                                className="w-28 px-2.5 py-1.5 border border-indigo-300 rounded-lg text-xs font-mono uppercase"
+                              />
+                            ) : (
+                              <span className="px-2 py-0.5 rounded bg-zinc-100 text-zinc-800 border border-zinc-200">
+                                {comp.code}
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-4">
                             {isEditing ? (
                               <input
                                 type="text"
+                                aria-label="Edit company name"
                                 value={editCompanyName}
                                 onChange={(e) => setEditCompanyName(e.target.value)}
                                 className="w-full max-w-sm px-2.5 py-1.5 border border-indigo-300 rounded-lg text-xs"
@@ -1156,6 +1176,7 @@ export const TerminalAdminConfigModal: React.FC<TerminalAdminConfigModalProps> =
                                   type="button"
                                   onClick={() => {
                                     setEditingCompanyId(comp.id!);
+                                    setEditCompanyCode(comp.code);
                                     setEditCompanyName(comp.name);
                                   }}
                                   className="p-1.5 rounded-lg text-zinc-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
