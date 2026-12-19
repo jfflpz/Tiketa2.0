@@ -24,6 +24,7 @@ COMPANIES = [
     ("FSC", "Food Stop Company"),
     ("HG", "Hotel Group"),
     ("AH", "Adamo Holdings"),
+    ("HERO", "Hero Pharma"),
     ("RG", "Resort Group"),
     ("PMO", "Property Management Office"),
 ]
@@ -56,9 +57,7 @@ DEPARTMENTS = [
     ("CASH", "Cash Management"),
     ("SOG", "SOG"),
     ("SOG-DIG", "SOG - Digital"),
-    ("ATTI", "ATTI"),
     ("SEC", "Security"),
-    ("HERO", "Hero Pharma"),
     ("BP", "Business Process"),
     ("BP-FUEL", "Business Process - Fuel Team"),
     ("BP-GPS", "Business Process - GPS Team"),

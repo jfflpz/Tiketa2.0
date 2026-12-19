@@ -7,6 +7,7 @@ import {
   Wrench,
   BookOpen,
   FileSpreadsheet,
+  MapPin,
   Building2,
   Users,
   BarChart3,
@@ -188,7 +189,7 @@ export const Sidebar: React.FC = () => {
             {renderNavButton('workbench', 'My Active Workbench', Wrench, 'text-orange-400', isDrawer)}
             {renderNavButton('calendar', 'Shared Calendar', CalendarDays, 'text-sky-400', isDrawer)}
             {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-400', isDrawer)}
-            {renderNavButton('terminals', 'Locations', Building2, 'text-teal-400', isDrawer)}
+            {renderNavButton('terminals', 'Locations', MapPin, 'text-teal-400', isDrawer)}
             {renderNavButton('directory', 'Employee Directory', Users, 'text-emerald-400', isDrawer)}
           </div>
 
@@ -225,7 +226,8 @@ export const Sidebar: React.FC = () => {
               </div>
             )}
             {renderNavButton('assets', 'Asset Registry', HardDrive, 'text-teal-500', isDrawer)}
-            {renderNavButton('terminals', 'Locations', Building2, 'text-teal-500', isDrawer)}
+            {renderNavButton('terminals', 'Locations', MapPin, 'text-teal-500', isDrawer)}
+            {renderNavButton('companies', 'Companies', Building2, 'text-indigo-500', isDrawer)}
             {renderNavButton('notes', 'Saved Repair Notes', BookOpen, 'text-amber-500', isDrawer)}
           </div>
 

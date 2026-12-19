@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Edit2, Check, Pause, Play, Clock, X } from 'lucide-react';
 import { useAppStore } from '../../../store/useAppStore';
-import { ticketsApi, assetsApi, type AssetOut, type RiskLevel } from '../../../api/client';
+import { ticketsApi, assetsApi, calendarApi, type AssetOut, type RiskLevel } from '../../../api/client';
 import { canEditTicket } from '../../../store/slices/ticketOperationsSlice';
 import type { Ticket, SupportMode, TicketStatus } from '../../../types/ticket';
 import type { TeamMember } from '../../../types/team';
@@ -62,6 +62,7 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
   );
   const [visitReasonDraft, setVisitReasonDraft] = useState('');
   const [isSavingVisitDate, setIsSavingVisitDate] = useState(false);
+  const [isMarkingVisited, setIsMarkingVisited] = useState(false);
 
   const isPrimaryOwner = Boolean(
     currentUser &&
@@ -1309,10 +1310,39 @@ export const JobLogDrawerRecordForm: React.FC<JobLogDrawerRecordFormProps> = ({
                 <span className="font-mono font-bold text-ink">
                   {ticket.scheduledDate || 'Not scheduled yet'}
                 </span>
+                {ticket.visitCompletedAt && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 border border-teal-300 dark:bg-teal-950/60 dark:text-teal-200 dark:border-teal-700">
+                    Site Visited
+                  </span>
+                )}
                 {pendingReschedule && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
                     Pending → {pendingReschedule.proposed_date}
                   </span>
+                )}
+                {canRescheduleVisit && ticket.scheduledDate && !ticket.visitCompletedAt && (
+                  <button
+                    type="button"
+                    disabled={isMarkingVisited}
+                    onClick={async () => {
+                      setIsMarkingVisited(true);
+                      try {
+                        await calendarApi.markVisitComplete(ticket.id);
+                        addToast('Site Visited', `${ticket.ticketCode} marked as visited (repair can continue).`, 'success');
+                        await Promise.all([
+                          fetchInspectedTicketApi(ticket.id),
+                          fetchQueueApi(),
+                        ]);
+                      } catch (err) {
+                        addToast('Action Failed', normalizeApiError(err, 'Failed to mark site visit complete'), 'warning');
+                      } finally {
+                        setIsMarkingVisited(false);
+                      }
+                    }}
+                    className="text-xs font-bold px-2 py-0.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-50"
+                  >
+                    {isMarkingVisited ? 'Saving...' : 'Mark Site Visited'}
+                  </button>
                 )}
                 {canRescheduleVisit && (
                   <button

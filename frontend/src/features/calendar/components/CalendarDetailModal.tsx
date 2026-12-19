@@ -54,6 +54,7 @@ export interface CalendarDetailModalProps {
   onRescheduleAssignment: (assignment: CalendarAssignmentItem) => void;
   onEditSchedule: (schedule: BranchScheduleItem) => void;
   onDeleteSchedule: (schedule: BranchScheduleItem) => void;
+  onMarkVisited?: (entry: UnifiedCalendarEntry) => Promise<void> | void;
 }
 
 const MANILA_TZ = 'Asia/Manila';
@@ -118,7 +119,9 @@ export const CalendarDetailModal: React.FC<CalendarDetailModalProps> = ({
   onRescheduleAssignment,
   onEditSchedule,
   onDeleteSchedule,
+  onMarkVisited,
 }) => {
+  const [isMarkingVisited, setIsMarkingVisited] = useState(false);
   const [ticketDetail, setTicketDetail] = useState<StaffTicketResponse | null>(null);
   const [isLoadingTicket, setIsLoadingTicket] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -178,14 +181,32 @@ export const CalendarDetailModal: React.FC<CalendarDetailModalProps> = ({
   const displayStatus = (ticketDetail?.status || assign?.status || sched?.status || entry.status) as string;
   const isTicketStatus = ['OPEN', 'PROG', 'RESL', 'CLSD'].includes(displayStatus);
   const isDone = displayStatus === 'CLSD' || displayStatus === 'RESL' || displayStatus === 'completed';
-  const todayManilaIso = new Intl.DateTimeFormat('en-CA', {
+  const visitCompletedIso = ticketDetail?.visit_completed_at || assign?.visit_completed_at || null;
+  const isVisited = Boolean(visitCompletedIso);
+  const manilaDateFmt = new Intl.DateTimeFormat('en-CA', {
     timeZone: MANILA_TZ,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(new Date());
-  const isMissed = Boolean(!isDone && entry.scheduledDate && entry.scheduledDate < todayManilaIso);
+  });
+  const todayManilaIso = manilaDateFmt.format(new Date());
+  const visitedDateManila =
+    visitCompletedIso && !Number.isNaN(new Date(visitCompletedIso).getTime())
+      ? manilaDateFmt.format(new Date(visitCompletedIso))
+      : null;
+  const isStartedEarly = Boolean(
+    visitedDateManila && entry.scheduledDate && visitedDateManila < entry.scheduledDate
+  );
+  const isMissed = Boolean(!isDone && !isVisited && entry.scheduledDate && entry.scheduledDate < todayManilaIso);
   const isOwner = Boolean(currentUserId && currentUserId === entry.technicianId);
+  const canMarkVisited = Boolean(
+    onMarkVisited &&
+      (isOwner || isLead) &&
+      !isDone &&
+      !isVisited &&
+      entry.scheduledDate &&
+      (assign || sched?.status === 'scheduled')
+  );
   const canRescheduleTicket = Boolean(
     assign && (isOwner || isLead) && assign.status !== 'RESL' && assign.status !== 'CLSD'
   );
@@ -353,12 +374,22 @@ export const CalendarDetailModal: React.FC<CalendarDetailModalProps> = ({
                 <p className="font-bold font-mono text-ink">
                   {entry.scheduledDate || 'Unscheduled'}
                 </p>
+                {isVisited && !isDone && (
+                  <span className="px-2 py-0.5 rounded-full bg-teal-100 dark:bg-teal-950/60 border border-teal-300 dark:border-teal-700 text-[10px] font-bold text-teal-800 dark:text-teal-200">
+                    Site Visited (Ongoing)
+                  </span>
+                )}
                 {isMissed && (
                   <span className="px-2 py-0.5 rounded-full bg-yellow-100 dark:bg-yellow-950/60 border border-yellow-300 dark:border-yellow-700 text-[10px] font-bold text-yellow-800 dark:text-yellow-300">
                     Missed Date
                   </span>
                 )}
               </div>
+              {isStartedEarly && visitedDateManila && (
+                <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                  Started early: {visitedDateManila}
+                </p>
+              )}
               {assign?.pending_proposed_date && (
                 <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                   Pending move → {assign.pending_proposed_date}
@@ -541,6 +572,25 @@ export const CalendarDetailModal: React.FC<CalendarDetailModalProps> = ({
               >
                 <Edit3 className="w-3 h-3" />
                 <span>Edit</span>
+              </button>
+            )}
+            {canMarkVisited && (
+              <button
+                type="button"
+                disabled={isMarkingVisited || isMutatingSchedule}
+                onClick={async () => {
+                  if (!onMarkVisited) return;
+                  setIsMarkingVisited(true);
+                  try {
+                    await onMarkVisited(entry);
+                  } finally {
+                    setIsMarkingVisited(false);
+                  }
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+              >
+                <ShieldCheck className="w-3 h-3" />
+                <span>{isMarkingVisited ? 'Saving...' : 'Mark Site Visited'}</span>
               </button>
             )}
             {canRescheduleTicket && assign && (

@@ -558,7 +558,7 @@ async def create_user(body: UserCreate, db: DB, actor: SupervisorOrAdmin):
     user = User(
         username=clean_username,
         email=clean_email,
-        full_name=body.full_name.strip(),
+        full_name=format_person_name_last_first(body.full_name),
         role=body.role,
         staff_title=body.staff_title.strip() if body.staff_title else None,
         department=body.department.strip() if body.department else None,
@@ -587,7 +587,7 @@ async def update_user(
             (
                 "full_name" in body.model_fields_set
                 and body.full_name is not None
-                and body.full_name.strip() != user.full_name
+                and format_person_name_last_first(body.full_name) != user.full_name
             )
             or (
                 "email" in body.model_fields_set
@@ -695,12 +695,16 @@ async def update_user(
             security_changed = True
         user.custom_permissions = next_perms
 
+    if "full_name" in body.model_fields_set and body.full_name is not None:
+        user.full_name = format_person_name_last_first(body.full_name)
+
     exclude_fields = {
         "password",
         "custom_permissions",
         "location_id",
         "staff_title",
         "department",
+        "full_name",
     }
     if not is_supervisor:
         exclude_fields.update({"role", "is_active"})

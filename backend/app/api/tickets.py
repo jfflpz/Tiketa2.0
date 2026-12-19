@@ -1297,6 +1297,18 @@ async def export_job_logs_xlsx(
         "Location",
         "Worked_By",
     ]
+
+    def _format_duration_hms(active_seconds: int | None, duration_hrs) -> str:
+        if active_seconds is not None:
+            total = max(0, int(active_seconds))
+        elif duration_hrs is not None:
+            total = max(0, int(round(float(duration_hrs) * 3600)))
+        else:
+            return ""
+        hours, rem = divmod(total, 3600)
+        minutes, seconds = divmod(rem, 60)
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
     rows_data = []
     for t in ticket_rows:
         view = ticket_view(t)
@@ -1314,9 +1326,9 @@ async def export_job_logs_xlsx(
                 view.get("description", ""),
                 t.month or "",
                 str(t.date_started) if t.date_started else "",
-                t.started_at.strftime("%H:%M:%S") if t.started_at else "",
-                t.resolved_at.strftime("%H:%M:%S") if t.resolved_at else "",
-                float(t.duration) if t.duration is not None else "",
+                local(t.started_at).strftime("%I:%M:%S %p") if t.started_at else "",
+                local(t.resolved_at).strftime("%I:%M:%S %p") if t.resolved_at else "",
+                _format_duration_hms(t.active_labor_seconds, t.duration),
                 str(t.date_finished) if t.date_finished else "",
                 t.status or "",
                 locs.get(t.location_id, ""),

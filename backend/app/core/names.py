@@ -31,6 +31,11 @@ _PLACEHOLDER_PREFIXES = (
     "employee #",
     "unassigned",
     "n/a",
+    "it administrator",
+    "it operations supervisor",
+    "junior it intern",
+    "system administrator",
+    "general it pool",
 )
 
 

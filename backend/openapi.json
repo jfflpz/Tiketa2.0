@@ -2348,6 +2348,18 @@
             "format": "uuid",
             "title": "Ticket Id",
             "type": "string"
+          },
+          "visit_completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Completed At"
           }
         },
         "required": [
@@ -8762,6 +8774,18 @@
               }
             ],
             "title": "User Confirmed At"
+          },
+          "visit_completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Completed At"
           }
         },
         "required": [
@@ -9347,6 +9371,26 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VisitCompleteOut": {
+        "properties": {
+          "ticket_id": {
+            "format": "uuid",
+            "title": "Ticket Id",
+            "type": "string"
+          },
+          "visit_completed_at": {
+            "format": "date-time",
+            "title": "Visit Completed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket_id",
+          "visit_completed_at"
+        ],
+        "title": "VisitCompleteOut",
         "type": "object"
       }
     },
@@ -11487,6 +11531,54 @@
           }
         ],
         "summary": "Reschedule Assignment",
+        "tags": [
+          "Calendar"
+        ]
+      }
+    },
+    "/api/v1/calendar/assignments/{ticket_id}/visit-complete": {
+      "post": {
+        "operationId": "mark_assignment_visit_complete_api_v1_calendar_assignments__ticket_id__visit_complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitCompleteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Assignment Visit Complete",
         "tags": [
           "Calendar"
         ]

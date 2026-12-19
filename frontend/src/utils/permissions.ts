@@ -50,6 +50,7 @@ export const ROLE_ALLOWED_VIEWS: Record<StaffRole, ActiveView[]> = {
     'notes',
     'joblogs',
     'terminals',
+    'companies',
     'analytics',
     'reports',
     'team',
@@ -64,6 +65,7 @@ export const ROLE_ALLOWED_VIEWS: Record<StaffRole, ActiveView[]> = {
     'notes',
     'joblogs',
     'terminals',
+    'companies',
     'analytics',
     'reports',
     'team',
@@ -129,6 +131,7 @@ export function getAllowedViewsForUser(
     }
   }
   if (user.role === 'admin' || user.role === 'supervisor') {
+    viewSet.add('companies');
     viewSet.add('categories');
   }
   return Array.from(viewSet);

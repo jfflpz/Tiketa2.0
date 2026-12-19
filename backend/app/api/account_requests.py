@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import DB, CurrentUser, SupervisorOrAdmin
+from app.core.names import format_person_name_last_first
 from app.core.security import hash_password
 from app.models import AccountRequest, Location, User
 from app.schemas import (
@@ -94,7 +95,7 @@ async def _apply_create_request(
         new_user = User(
             username=candidate_username,
             email=req.email,
-            full_name=req.full_name,
+            full_name=format_person_name_last_first(req.full_name),
             role=req.role,
             staff_title=req.staff_title,
             department=req.department,
@@ -219,7 +220,7 @@ async def submit_account_request(
                 request_type="create",
                 username=clean_username,
                 email=clean_email,
-                full_name=body.full_name.strip(),  # type: ignore
+                full_name=format_person_name_last_first(body.full_name),  # type: ignore
                 role=body.role,  # type: ignore
                 staff_title=body.staff_title.strip() if body.staff_title else None,
                 location_id=body.location_id,
@@ -252,7 +253,7 @@ async def submit_account_request(
             target_user_id=None,
             username=req.username,
             email=req.email,
-            full_name=req.full_name,
+            full_name=format_person_name_last_first(req.full_name),
             role=req.role,
             staff_title=req.staff_title,
             department=req.department,
@@ -329,7 +330,7 @@ async def submit_account_request(
             target_user_id=target.id,
             username=req.username,
             email=req.email,
-            full_name=req.full_name,
+            full_name=format_person_name_last_first(req.full_name),
             role=req.role,
             department=None,
             location_id=req.location_id,

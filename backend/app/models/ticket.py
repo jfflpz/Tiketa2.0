@@ -187,6 +187,9 @@ class Ticket(Base, TimestampMixin):
     )
     closure_reason: Mapped[str | None] = mapped_column(String(50), nullable=True)
     scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    visit_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     confirmed_by_employee_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("employees.id", ondelete="SET NULL"), nullable=True
     )

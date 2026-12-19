@@ -172,6 +172,7 @@ export const mapStaffTicket = (
         : Number(row.active_labor_minutes ?? row.active_minutes),
     elapsedMinutes: row.elapsed_minutes == null ? undefined : Number(row.elapsed_minutes),
     scheduledDate: row.scheduled_date ?? null,
+    visitCompletedAt: row.visit_completed_at ?? null,
     assetId: row.asset_id ?? null,
     serviceCost: row.service_cost == null ? null : Number(row.service_cost),
     parentCategoryCode: row.parent_category_code ?? null,

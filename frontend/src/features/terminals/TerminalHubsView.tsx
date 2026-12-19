@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Building2,
+  MapPin,
   Search,
   Check,
   RefreshCw,
@@ -289,7 +289,7 @@ export const TerminalHubsView: React.FC = () => {
         </div>
       ) : filteredHubs.length === 0 ? (
         <div className="p-12 bg-surface border border-line rounded-2xl text-center space-y-2 shadow-card">
-          <Building2 className="w-10 h-10 text-ink-faint mx-auto" />
+          <MapPin className="w-10 h-10 text-ink-faint mx-auto" />
           <h3 className="text-sm font-bold text-ink">No Locations Found</h3>
           <p className="text-xs text-ink-subtle">
             {hubSearch ? `No terminal hub stations match "${hubSearch}".` : 'No hubs match the selected filter.'}

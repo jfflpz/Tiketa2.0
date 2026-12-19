@@ -8,6 +8,7 @@ const ITWorkbenchBoardView = lazy(() => import('./features/workbench/ITWorkbench
 const RepairNotesLibraryView = lazy(() => import('./features/notes/RepairNotesLibraryView').then(m => ({ default: m.RepairNotesLibraryView })));
 const JobLogSheetView = lazy(() => import('./features/joblogs/JobLogSheetView').then(m => ({ default: m.JobLogSheetView })));
 const TerminalHubsView = lazy(() => import('./features/terminals/TerminalHubsView').then(m => ({ default: m.TerminalHubsView })));
+const CompaniesView = lazy(() => import('./features/companies/CompaniesView').then(m => ({ default: m.CompaniesView })));
 const TeamWorkbenchView = lazy(() => import('./features/workbench/TeamWorkbenchView').then(m => ({ default: m.TeamWorkbenchView })));
 const EmployeeDirectoryView = lazy(() => import('./features/team/EmployeeDirectoryView').then(m => ({ default: m.EmployeeDirectoryView })));
 const StandardizedReportsView = lazy(() => import('./features/reports/StandardizedReportsView').then(m => ({ default: m.StandardizedReportsView })));
@@ -181,6 +182,7 @@ export default function App() {
               {resolvedView === 'notes' && <RepairNotesLibraryView />}
               {resolvedView === 'joblogs' && <JobLogSheetView />}
               {resolvedView === 'terminals' && <TerminalHubsView />}
+              {resolvedView === 'companies' && <CompaniesView />}
               {(resolvedView === 'analytics' || resolvedView === 'reports') && (
                 <StandardizedReportsView />
               )}

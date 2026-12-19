@@ -829,6 +829,7 @@ def ticket_view(row, employee_id_number: str | None = None):
         "auto_close_at",
         "closure_reason",
         "scheduled_date",
+        "visit_completed_at",
         "confirmed_by_employee_id",
         "confirmed_by_name",
         "confirmed_via_delegation_id",

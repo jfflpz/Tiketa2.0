@@ -14,7 +14,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { ticketsApi, extractApiErrorMessage } from '../../api/client';
+import { ticketsApi, calendarApi, extractApiErrorMessage } from '../../api/client';
 import { getAvailabilityMeta } from '../../utils/availability';
 import { StaffAvatar } from '../../components/common/StaffAvatar';
 import { getManilaDateIso, getManilaNow, toIsoDate } from '../../utils/manilaDate';
@@ -103,33 +103,41 @@ function isDoneStatus(status: string): boolean {
 
 function getEntryVisualState(entry: UnifiedCalendarEntry, todayIso: string) {
   const isDone = isDoneStatus(entry.status);
-  const isMissed = Boolean(!isDone && entry.scheduledDate && entry.scheduledDate < todayIso);
-  return { isDone, isMissed };
+  const isVisited = Boolean(entry.assignment?.visit_completed_at);
+  const isMissed = Boolean(!isDone && !isVisited && entry.scheduledDate && entry.scheduledDate < todayIso);
+  return { isDone, isVisited, isMissed };
 }
 
-function getAvatarStatusDot(status: string, isMissed = false): string {
+function getAvatarStatusDot(status: string, isMissed = false, isVisited = false): string {
   if (isMissed) return 'bg-yellow-400';
   if (isDoneStatus(status)) return 'bg-zinc-400';
+  if (isVisited) return 'bg-teal-500';
   if (status === 'PROG') return 'bg-orange-500';
   return 'bg-sky-500';
 }
 
-function getAvatarRingClass(status: string, isMissed = false): string {
+function getAvatarRingClass(status: string, isMissed = false, isVisited = false): string {
   if (isMissed) {
     return 'ring-2 ring-yellow-400 dark:ring-yellow-400 shadow-xs';
   }
   if (isDoneStatus(status)) {
     return 'grayscale opacity-55 ring-2 ring-zinc-300 dark:ring-zinc-600 transition-all hover:grayscale-0 hover:opacity-100';
   }
+  if (isVisited) {
+    return 'ring-2 ring-teal-500 dark:ring-teal-400 shadow-xs';
+  }
   return 'ring-2 ring-surface shadow-xs';
 }
 
-function getStatusBorderStyle(status: string, isMissed = false): string {
+function getStatusBorderStyle(status: string, isMissed = false, isVisited = false): string {
   if (isMissed) {
     return 'bg-yellow-50/90 text-yellow-950 border-yellow-300 hover:border-yellow-500 dark:bg-yellow-950/35 dark:text-yellow-100 dark:border-yellow-700';
   }
   if (isDoneStatus(status)) {
     return 'bg-zinc-100/80 text-zinc-600 border-zinc-200 hover:border-zinc-400 opacity-75 dark:bg-zinc-900/40 dark:text-zinc-400 dark:border-zinc-700';
+  }
+  if (isVisited) {
+    return 'bg-teal-50/85 text-teal-950 border-teal-300 hover:border-teal-500 dark:bg-teal-950/35 dark:text-teal-100 dark:border-teal-700';
   }
   if (status === 'PROG') {
     return 'bg-orange-50/80 text-orange-900 border-orange-200 hover:border-orange-400 dark:bg-orange-950/35 dark:text-orange-200 dark:border-orange-800';
@@ -795,27 +803,28 @@ export const SharedCalendarView: React.FC = () => {
                           {dayEntries.length > 0 && (
                             <div className="flex flex-wrap items-center gap-1 pt-1">
                               {visibleEntries.map((entry) => {
-                                const { isDone, isMissed } = getEntryVisualState(entry, todayIso);
+                                const { isDone, isVisited, isMissed } = getEntryVisualState(entry, todayIso);
                                 return (
                                   <button
                                     key={entry.key}
                                     type="button"
                                     onClick={() => setSelectedEntry(entry)}
-                                    data-schedule-state={isMissed ? 'missed' : isDone ? 'done' : 'active'}
-                                    aria-label={`${entry.technicianName} — ${entry.locationName || 'Branch'} (${entry.status})${isMissed ? ' — Missed date' : isDone ? ' — Done' : ''}`}
-                                    title={`${entry.technicianName} • ${entry.locationName || 'Branch'} (${entry.status})${isMissed ? ' • Missed date' : isDone ? ' • Done' : ''}`}
+                                    data-schedule-state={isMissed ? 'missed' : isDone ? 'done' : isVisited ? 'visited' : 'active'}
+                                    aria-label={`${entry.technicianName} — ${entry.locationName || 'Branch'} (${entry.status})${isMissed ? ' — Missed date' : isDone ? ' — Done' : isVisited ? ' — Site visited' : ''}`}
+                                    title={`${entry.technicianName} • ${entry.locationName || 'Branch'} (${entry.status})${isMissed ? ' • Missed date' : isDone ? ' • Done' : isVisited ? ' • Site visited (ongoing)' : ''}`}
                                     className="relative rounded-full focus:outline-none focus:ring-2 focus:ring-orange-500 transition-transform hover:scale-110 hover:z-10"
                                   >
                                     <StaffAvatar
                                       name={entry.technicianName}
                                       avatarUrl={entry.technicianAvatar}
                                       size="sm"
-                                      className={getAvatarRingClass(entry.status, isMissed)}
+                                      className={getAvatarRingClass(entry.status, isMissed, isVisited)}
                                     />
                                     <span
                                       className={`w-2.5 h-2.5 rounded-full border-2 border-surface absolute -bottom-0.5 -right-0.5 ${getAvatarStatusDot(
                                         entry.status,
-                                        isMissed
+                                        isMissed,
+                                        isVisited
                                       )}`}
                                     />
                                   </button>
@@ -889,7 +898,7 @@ export const SharedCalendarView: React.FC = () => {
                           <p className="text-[11px] text-ink-faint text-center py-6">No visits</p>
                         ) : (
                           dayEntries.map((entry) => {
-                            const { isMissed } = getEntryVisualState(entry, todayIso);
+                            const { isVisited, isMissed } = getEntryVisualState(entry, todayIso);
                             const canQuickResched = Boolean(
                               entry.assignment &&
                                 (isLead || entry.technicianId === currentUser?.id) &&
@@ -901,7 +910,8 @@ export const SharedCalendarView: React.FC = () => {
                                 key={entry.key}
                                 className={`w-full p-2 rounded-xl border text-[11px] flex items-center gap-1.5 transition-all ${getStatusBorderStyle(
                                   entry.status,
-                                  isMissed
+                                  isMissed,
+                                  isVisited
                                 )}`}
                               >
                                 <button
@@ -914,12 +924,13 @@ export const SharedCalendarView: React.FC = () => {
                                       name={entry.technicianName}
                                       avatarUrl={entry.technicianAvatar}
                                       size="xs"
-                                      className={getAvatarRingClass(entry.status, isMissed)}
+                                      className={getAvatarRingClass(entry.status, isMissed, isVisited)}
                                     />
                                     <span
                                       className={`w-2 h-2 rounded-full border border-surface absolute -bottom-0.5 -right-0.5 ${getAvatarStatusDot(
                                         entry.status,
-                                        isMissed
+                                        isMissed,
+                                        isVisited
                                       )}`}
                                     />
                                   </div>
@@ -927,7 +938,7 @@ export const SharedCalendarView: React.FC = () => {
                                     <div className="font-bold truncate">{entry.technicianName}</div>
                                     <div className="text-[10px] opacity-85 truncate">
                                       {entry.locationName || entry.visitType || 'Branch'}
-                                      {isMissed ? ' • Missed' : ''}
+                                      {isMissed ? ' • Missed' : isVisited ? ' • Visited' : ''}
                                     </div>
                                   </div>
                                 </button>
@@ -977,7 +988,7 @@ export const SharedCalendarView: React.FC = () => {
                     </span>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {entries.map((entry) => {
-                        const { isDone, isMissed } = getEntryVisualState(entry, todayIso);
+                        const { isDone, isVisited, isMissed } = getEntryVisualState(entry, todayIso);
                         const canQuickResched = Boolean(
                           entry.assignment &&
                             (isLead || entry.technicianId === currentUser?.id) &&
@@ -989,7 +1000,8 @@ export const SharedCalendarView: React.FC = () => {
                             key={entry.key}
                             className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-all ${getStatusBorderStyle(
                               entry.status,
-                              isMissed
+                              isMissed,
+                              isVisited
                             )}`}
                           >
                             <button
@@ -1002,12 +1014,13 @@ export const SharedCalendarView: React.FC = () => {
                                   name={entry.technicianName}
                                   avatarUrl={entry.technicianAvatar}
                                   size="sm"
-                                  className={getAvatarRingClass(entry.status, isMissed)}
+                                  className={getAvatarRingClass(entry.status, isMissed, isVisited)}
                                 />
                                 <span
                                   className={`w-2.5 h-2.5 rounded-full border-2 border-surface absolute -bottom-0.5 -right-0.5 ${getAvatarStatusDot(
                                     entry.status,
-                                    isMissed
+                                    isMissed,
+                                    isVisited
                                   )}`}
                                 />
                               </div>
@@ -1037,10 +1050,12 @@ export const SharedCalendarView: React.FC = () => {
                                     ? 'bg-yellow-400/25 border-yellow-400 text-yellow-900 dark:text-yellow-200'
                                     : isDone
                                       ? 'bg-zinc-200/70 border-zinc-300 text-zinc-700 dark:bg-zinc-800 dark:border-zinc-600 dark:text-zinc-300'
-                                      : 'bg-surface border-line text-ink-muted'
+                                      : isVisited
+                                        ? 'bg-teal-100 border-teal-300 text-teal-800 dark:bg-teal-950/60 dark:border-teal-700 dark:text-teal-200'
+                                        : 'bg-surface border-line text-ink-muted'
                                 }`}
                               >
-                                {isMissed ? 'Missed' : entry.status}
+                                {isMissed ? 'Missed' : isVisited && !isDone ? 'Visited' : entry.status}
                               </span>
                             </div>
                           </div>
@@ -1409,6 +1424,41 @@ export const SharedCalendarView: React.FC = () => {
         onRescheduleAssignment={handleOpenReschedule}
         onEditSchedule={openEditScheduleModal}
         onDeleteSchedule={handleDeleteSchedule}
+        onMarkVisited={async (target) => {
+          try {
+            if (target.assignment) {
+              await calendarApi.markVisitComplete(target.assignment.ticket_id);
+              addToast(
+                'Site Visited',
+                `${target.assignment.ticket_code} marked as visited (repair can continue).`,
+                'success'
+              );
+            } else if (target.schedule) {
+              await updateBranchScheduleApi(
+                target.schedule.id,
+                { status: 'completed' },
+                {
+                  dateFrom: activeRange.dateFrom,
+                  dateTo: activeRange.dateTo,
+                  includeUndated: true,
+                }
+              );
+              setSelectedEntry(null);
+              return;
+            }
+            setSelectedEntry(null);
+            await Promise.all([
+              fetchCalendarApi(activeRange.dateFrom, activeRange.dateTo, true),
+              fetchQueueApi ? fetchQueueApi() : Promise.resolve(),
+            ]);
+          } catch (err: unknown) {
+            addToast(
+              'Action Failed',
+              extractApiErrorMessage(err, 'Failed to mark site visit complete'),
+              'warning'
+            );
+          }
+        }}
       />
 
       {/* Detailed Walk-In Style Schedule Visit Modal */}

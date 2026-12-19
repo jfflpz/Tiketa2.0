@@ -148,6 +148,7 @@ export interface Ticket {
   activeMinutes?: number;
   elapsedMinutes?: number;
   scheduledDate?: string | null;
+  visitCompletedAt?: string | null;
   assetId?: string | null;
   serviceCost?: number | null;
   parentCategoryCode?: string | null;

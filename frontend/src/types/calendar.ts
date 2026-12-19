@@ -26,6 +26,7 @@ export interface RescheduleActionResult {
   mode: 'applied' | 'pending';
   ticket_id: string;
   scheduled_date: string | null;
+  visit_completed_at?: string | null;
   request: RescheduleRequestItem | null;
 }
 
@@ -34,6 +35,7 @@ export interface CalendarAssignmentItem {
   ticket_code: string;
   status: string;
   scheduled_date: string | null;
+  visit_completed_at?: string | null;
   assignee_id: string;
   assignee_name: string;
   assignee_avatar?: string | null;
