@@ -315,3 +315,17 @@ async def test_auto_create_unlinked_and_transactional_merge(client, accounts):
             headers=accounts["admin"],
         )
     ).json() == []
+
+
+def test_duplicate_candidate_same_surname_and_initial_fuzzy_spelling():
+    from app.core.names import classify_duplicate_candidate
+
+    match = classify_duplicate_candidate("Jumawan, Haidee", "Jumawan, Heidi")
+    assert match is not None
+    reason, score = match
+    assert reason == "Similar spelling"
+    assert score >= 60
+
+    # Dissimilar first names with the same surname/initial stay unmatched
+    assert classify_duplicate_candidate("Santos, Juan", "Santos, Jose") is None
+    assert classify_duplicate_candidate("Dela Cruz, Ana", "Dela Cruz, Albert") is None
