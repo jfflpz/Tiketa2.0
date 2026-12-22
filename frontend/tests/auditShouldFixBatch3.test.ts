@@ -65,6 +65,29 @@ describe('Audit Should-Fix Batch 3: Persistence, Races & Hydration', () => {
     expect(useAppStore.getState().tickets[0].description).toBe('Original description');
   });
 
+  it('1b. updateTicketMode and updateTicketTask use service-record on CLSD/OPEN tickets to avoid 409 status transition errors', async () => {
+    const statusSpy = vi.spyOn(useAppStore.getState(), 'updateTicketStatusApi').mockResolvedValue(true);
+    const serviceSpy = vi.spyOn(ticketsApi, 'updateServiceRecord').mockResolvedValue({} as any);
+    useAppStore.setState({
+      tickets: [
+        {
+          ...useAppStore.getState().tickets[0],
+          status: 'CLSD',
+          mode: 'REM',
+        },
+      ],
+    });
+
+    await useAppStore.getState().updateTicketMode('ticket-s1', 'SITE');
+    expect(serviceSpy).toHaveBeenCalledWith('ticket-s1', { mode: 'SITE' });
+    expect(statusSpy).not.toHaveBeenCalled();
+    expect(useAppStore.getState().tickets[0].mode).toBe('SITE');
+
+    useAppStore.getState().updateTicketTask('ticket-s1', 'PRN-TS');
+    expect(serviceSpy).toHaveBeenCalledWith('ticket-s1', { task_code: 'PRN-TS' });
+    expect(statusSpy).not.toHaveBeenCalled();
+  });
+
   it('2. fetchInspectedTicketApi ignores out-of-order stale response', async () => {
     let resolveFirst!: (val: any) => void;
     const firstPromise = new Promise((res) => {
