@@ -116,15 +116,19 @@ export const TeamAdministrationView: React.FC = () => {
     }
   }, [canManageCredentials]);
 
-  // Load real database records on mount
+  // Load active tab data immediately; prefetch directory lists right after paint
   useEffect(() => {
-    fetchDictionaries();
-    fetchITMembers();
-    fetchEmployees();
-    fetchNonEmployees();
-    fetchQueueApi();
-    loadIncompleteSummary();
+    void fetchDictionaries();
+    void fetchITMembers();
+    void fetchQueueApi();
+    void loadIncompleteSummary();
     void loadDuplicateCount();
+
+    const prefetchTimer = window.setTimeout(() => {
+      void fetchEmployees();
+      void fetchNonEmployees();
+    }, 0);
+    return () => window.clearTimeout(prefetchTimer);
   }, [fetchDictionaries, fetchITMembers, fetchEmployees, fetchNonEmployees, fetchQueueApi, loadIncompleteSummary, loadDuplicateCount]);
 
   // Operational metrics

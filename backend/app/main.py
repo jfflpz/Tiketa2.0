@@ -43,9 +43,12 @@ async def auto_close_worker():
 
     while True:
         try:
-            async with AsyncSessionLocal() as db:
-                await close_expired_resolved_tickets(db)
-                await send_due_pause_reminders(db)
+            # Leader lock prevents duplicate sweeps/reminders across multiple uvicorn workers.
+            acquired = await cache.set("lock:auto_close_worker", "1", nx=True, ex=55)
+            if acquired:
+                async with AsyncSessionLocal() as db:
+                    await close_expired_resolved_tickets(db)
+                    await send_due_pause_reminders(db)
         except asyncio.CancelledError:
             raise
         except Exception:

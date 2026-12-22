@@ -130,3 +130,19 @@ async def invalidate_queue_version():
         await cache.incr("queue:version")
     except Exception as e:
         logger.warning("Failed to increment queue:version cache after commit: %s", e)
+
+
+async def invalidate_dictionaries_version():
+    """Best-effort increment of dict:version after a successful dictionary mutation."""
+    try:
+        await cache.incr("dict:version")
+    except Exception as e:
+        logger.warning("Failed to increment dict:version cache after commit: %s", e)
+
+
+async def invalidate_duplicates_version():
+    """Best-effort increment of dup:version after a successful directory mutation."""
+    try:
+        await cache.incr("dup:version")
+    except Exception as e:
+        logger.warning("Failed to increment dup:version cache after commit: %s", e)

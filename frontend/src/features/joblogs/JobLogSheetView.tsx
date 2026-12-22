@@ -74,21 +74,22 @@ export const JobLogSheetView: React.FC = () => {
     setIsLoadingHistory(true);
     setHistoryError(null);
     try {
-      await useAppStore.getState().fetchDictionaries();
-
-      const dicts = useAppStore.getState().serverDictionaries;
-      const currentStaff = useAppStore.getState().itTeamMembers;
-
       const techIdParam =
         isSupervisorOrAdmin || (currentUser?.role === 'it' && unlinkedOnly)
           ? undefined
           : currentUser?.id;
-      const data = await ticketsApi.getHistory({
-        technician_id: techIdParam,
-        limit: 2000,
-        status: 'ALL',
-        ...(unlinkedOnly ? { unlinked_only: true } : {}),
-      });
+      const [, data] = await Promise.all([
+        useAppStore.getState().fetchDictionaries(),
+        ticketsApi.getHistory({
+          technician_id: techIdParam,
+          limit: 2000,
+          status: 'ALL',
+          ...(unlinkedOnly ? { unlinked_only: true } : {}),
+        }),
+      ]);
+
+      const dicts = useAppStore.getState().serverDictionaries;
+      const currentStaff = useAppStore.getState().itTeamMembers;
 
       if (Array.isArray(data)) {
         const mapped = data.map((row) =>

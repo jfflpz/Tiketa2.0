@@ -64,7 +64,7 @@ export const CompaniesView: React.FC = () => {
     setError(null);
     setConflictMessage(null);
     try {
-      await Promise.all([loadCompanies(), fetchDictionaries()]);
+      await Promise.all([loadCompanies(), fetchDictionaries(true)]);
     } catch {
       setError('Failed to refresh companies.');
     } finally {
@@ -97,7 +97,7 @@ export const CompaniesView: React.FC = () => {
       const msg = `Company '${cleanName}' (${cleanCode}) created successfully.`;
       setSuccessMessage(msg);
       addToast('Company Created', msg, 'success');
-      await Promise.all([loadCompanies(), fetchDictionaries()]);
+      await Promise.all([loadCompanies(), fetchDictionaries(true)]);
     } catch (err: unknown) {
       const axiosErr = err as { response?: { status?: number; data?: { detail?: string } }; message?: string };
       if (axiosErr.response?.status === 409) {
@@ -132,7 +132,7 @@ export const CompaniesView: React.FC = () => {
       setEditingId(null);
       setSuccessMessage('Company updated successfully.');
       addToast('Company Updated', `${cleanCode} — ${cleanName}`, 'success');
-      await Promise.all([loadCompanies(), fetchDictionaries()]);
+      await Promise.all([loadCompanies(), fetchDictionaries(true)]);
     } catch (err: unknown) {
       const axiosErr = err as { response?: { status?: number; data?: { detail?: string } }; message?: string };
       if (axiosErr.response?.status === 409) {
@@ -158,7 +158,7 @@ export const CompaniesView: React.FC = () => {
       const msg = `Company '${comp.name}' has been ${targetActive ? 'reactivated' : 'deactivated'} successfully.`;
       setSuccessMessage(msg);
       addToast(targetActive ? 'Company Reactivated' : 'Company Deactivated', msg, 'success');
-      await Promise.all([loadCompanies(), fetchDictionaries()]);
+      await Promise.all([loadCompanies(), fetchDictionaries(true)]);
     } catch (err: unknown) {
       const axiosErr = err as { response?: { status?: number; data?: { detail?: string } }; message?: string };
       if (axiosErr.response?.status === 409) {
