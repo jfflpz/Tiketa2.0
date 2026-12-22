@@ -385,5 +385,51 @@ describe('F-07 & F-08 Chat & History Suite', () => {
       // Admin's own name is NOT stamped as the worker for other technicians' tickets
       expect(screen.queryByText('System Administrator')).toBeNull();
     });
+
+    it('8. JobLogSheetView paginates records (default 100 per page, 50/100/250 selector)', async () => {
+      useAppStore.setState({
+        currentUser: {
+          id: 'admin-uuid-1',
+          name: 'System Administrator',
+          username: 'admin',
+          email: 'admin@ph.omnitick.com',
+          role: 'admin',
+          title: 'IT Director',
+          avatar: '',
+        },
+      });
+
+      const rows: any[] = Array.from({ length: 120 }, (_, i) => ({
+        id: `ticket-uuid-${String(i + 1).padStart(3, '0')}`,
+        ticket_code: `T-PAG-${String(i + 1).padStart(3, '0')}`,
+        company_id: 'comp-1',
+        department_id: 'dept-1',
+        location_id: 'loc-1',
+        task_code: 'PRN-TS',
+        reported_issue: 'Pagination test ticket',
+        requestor_name: 'Maria Santos',
+        status: 'CLSD',
+        mode: 'SITE',
+        date_started: '2026-11-04',
+        assigned_tech_id: 'tech-uuid-1',
+        created_at: '2026-11-04T08:30:00Z',
+      }));
+
+      vi.mocked(ticketsApi.getHistory).mockResolvedValueOnce(rows);
+      render(<JobLogSheetView />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Page 1 of 2')).toBeDefined();
+      });
+      expect(screen.getByText('T-PAG-120')).toBeDefined();
+      expect(screen.queryByText('T-PAG-020')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      expect(screen.getByText('Page 2 of 2')).toBeDefined();
+      expect(screen.getByText('T-PAG-020')).toBeDefined();
+
+      fireEvent.change(screen.getByLabelText('Job log rows per page'), { target: { value: '50' } });
+      expect(screen.getByText('Page 1 of 3')).toBeDefined();
+    });
   });
 });

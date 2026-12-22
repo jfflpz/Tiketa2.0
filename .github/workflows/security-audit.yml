@@ -32,7 +32,10 @@ jobs:
         run: python -m pip install --upgrade pip pip-audit
 
       - name: Audit Backend Requirements
-        run: pip-audit -r backend/requirements.txt
+        # Temporary: no patched Pillow release > 13.0.0 on PyPI yet.
+        # CVE-2026-137940 affects PIL.ImageMath on TIFF/mode-I images; Tiketa only uses
+        # Image/ImageOps for JPEG/PNG/WebP (backend/app/api/photos.py). Remove once fixed.
+        run: pip-audit -r backend/requirements.txt --ignore-vuln CVE-2026-137940
 
   frontend-security:
     name: Frontend Node Dependency Audit (npm audit)

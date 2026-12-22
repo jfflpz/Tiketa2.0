@@ -54,6 +54,8 @@ export const JobLogSheetView: React.FC = () => {
   const [dateTo, setDateTo] = useState('');
   const [sheetSearch, setSheetSearch] = useState('');
   const [unlinkedOnly, setUnlinkedOnly] = useState(false);
+  const [pageSize, setPageSize] = useState<50 | 100 | 250>(100);
+  const [currentPage, setCurrentPage] = useState(1);
   const [ticketToLink, setTicketToLink] = useState<Ticket | null>(null);
   const [isPastJobModalOpen, setIsPastJobModalOpen] = useState(false);
 
@@ -238,6 +240,22 @@ export const JobLogSheetView: React.FC = () => {
         );
       });
   }, [candidateTickets, unlinkedOnly, companyFilter, modeFilter, dateFrom, dateTo, sheetSearch]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStartIndex = (safePage - 1) * pageSize;
+  const paginatedLogs = useMemo(
+    () => filteredLogs.slice(pageStartIndex, pageStartIndex + pageSize),
+    [filteredLogs, pageStartIndex, pageSize]
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [companyFilter, modeFilter, dateFrom, dateTo, sheetSearch, unlinkedOnly, pageSize]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
 
   const ledgerSummary = useMemo(() => {
     let totalHours = 0;
@@ -669,7 +687,7 @@ export const JobLogSheetView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredLogs.map((t) => (
+                paginatedLogs.map((t) => (
                   <tr
                     key={t.id}
                     onClick={() => setSelectedTicketId(t.id)}
@@ -776,6 +794,54 @@ export const JobLogSheetView: React.FC = () => {
             </tbody>
           </table>
         </div>
+
+        {filteredLogs.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 text-xs text-ink-subtle">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="tabular-nums">
+                Showing <strong className="text-ink">{pageStartIndex + 1}</strong>–
+                <strong className="text-ink">
+                  {Math.min(pageStartIndex + pageSize, filteredLogs.length)}
+                </strong>{' '}
+                of <strong className="text-ink">{filteredLogs.length}</strong>
+              </span>
+              <label className="inline-flex items-center gap-1.5">
+                <span>Rows per page:</span>
+                <select
+                  aria-label="Job log rows per page"
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value) as 50 | 100 | 250)}
+                  className="px-2 py-1 rounded-lg bg-canvas border border-line text-xs font-semibold text-ink focus:outline-none focus:border-orange-500"
+                >
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={250}>250</option>
+                </select>
+              </label>
+            </div>
+            <div className="inline-flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1 rounded-lg border border-line bg-canvas text-ink font-semibold hover:bg-orange-50 dark:hover:bg-orange-500/15 disabled:opacity-40"
+              >
+                Prev
+              </button>
+              <span className="tabular-nums font-semibold text-ink">
+                Page {safePage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1 rounded-lg border border-line bg-canvas text-ink font-semibold hover:bg-orange-50 dark:hover:bg-orange-500/15 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <LinkTicketRequesterModal

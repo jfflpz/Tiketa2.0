@@ -10,6 +10,12 @@ import { useAppStore } from '../../store/useAppStore';
 import { formatPersonNameLastFirst } from '../../utils/nameFormat';
 import type { SupportMode, TaskCategoryCode, Ticket } from '../../types/ticket';
 
+export type QuickIntakeNameMatch =
+  | { kind: 'employee'; data: EmployeeLookupResult }
+  | { kind: 'nonemployee'; data: RequesterItem };
+
+const DEFAULT_LOOKUP_MESSAGE = 'Enter an employee ID, NE-ref, or name to find a registered profile.';
+
 export const useQuickIntake = () => {
   const isOpen = useAppStore((state) => state.isQuickIntakeOpen);
   const setOpen = useAppStore((state) => state.setQuickIntakeOpen);
@@ -17,19 +23,16 @@ export const useQuickIntake = () => {
   const fetchDictionaries = useAppStore((state) => state.fetchDictionaries);
   const dictionaries = useAppStore((state) => state.serverDictionaries);
 
-  const [requesterType, setRequesterType] = useState<'employee' | 'nonemployee'>('employee');
   const [employeeId, setEmployeeId] = useState('');
   const [employee, setEmployee] = useState<EmployeeLookupResult | null>(null);
-  const [lookupMessage, setLookupMessage] = useState('Enter an employee ID to find their registered profile.');
+  const [lookupMessage, setLookupMessage] = useState(DEFAULT_LOOKUP_MESSAGE);
   const [lookupPending, setLookupPending] = useState(false);
   const [lookupNotFound, setLookupNotFound] = useState(false);
+  const [nameMatches, setNameMatches] = useState<QuickIntakeNameMatch[]>([]);
   const [retry, setRetry] = useState(0);
 
-  // Non-employee requester selection & registration (B-E1 / F-E1)
-  const [nonEmployeeQuery, setNonEmployeeQuery] = useState('');
-  const [nonEmployees, setNonEmployees] = useState<RequesterItem[]>([]);
+  // Selected or newly registered non-employee requester
   const [selectedNonEmployee, setSelectedNonEmployee] = useState<RequesterItem | null>(null);
-  const [isLoadingNonEmployees, setIsLoadingNonEmployees] = useState(false);
   const [showRegisterNonEmp, setShowRegisterNonEmp] = useState(false);
   const [newNonEmpName, setNewNonEmpName] = useState('');
   const [newNonEmpEmail, setNewNonEmpEmail] = useState('');
@@ -52,6 +55,7 @@ export const useQuickIntake = () => {
   const [isSubmitting, setSubmitting] = useState(false);
   const [createdTicket, setCreatedTicket] = useState<Ticket | null>(null);
   const lookupSequence = useRef(0);
+  const selectedFromSearchRef = useRef<string | null>(null);
   const submitting = useRef(false);
   const sessionSequence = useRef(0);
 
@@ -117,35 +121,22 @@ export const useQuickIntake = () => {
   }, [dictionaries, newNonEmpLocationId, newNonEmpDeptId]);
 
   useEffect(() => {
-    if (!isOpen || requesterType !== 'nonemployee') return;
-    let cancelled = false;
-    setIsLoadingNonEmployees(true);
-    const timer = window.setTimeout(async () => {
-      try {
-        const list = await directoryApi.listRequesters({
-          requester_type: 'nonemployee',
-          q: nonEmployeeQuery.trim() || undefined,
-          limit: 50,
-        });
-        if (!cancelled) setNonEmployees(list);
-      } catch {
-        if (!cancelled) setNonEmployees([]);
-      } finally {
-        if (!cancelled) setIsLoadingNonEmployees(false);
-      }
-    }, 200);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [isOpen, requesterType, nonEmployeeQuery]);
-
-  useEffect(() => {
-    if (requesterType !== 'employee') return;
     const sequence = ++lookupSequence.current;
     let cancelled = false;
+    const id = employeeId.trim();
+    if (selectedFromSearchRef.current && selectedFromSearchRef.current === id) {
+      selectedFromSearchRef.current = null;
+      setLookupPending(false);
+      setLookupNotFound(false);
+      setNameMatches([]);
+      return;
+    }
     setEmployee(null);
+    setSelectedNonEmployee(null);
     setLookupPending(false);
     setLookupNotFound(false);
-    const id = employeeId.trim();
-    if (!isOpen) return;
+    setNameMatches([]);
+    if (!isOpen || showRegisterNonEmp) return;
 
     if (/^NE-[0-9]{4,}$/i.test(id)) {
       setLookupPending(true);
@@ -162,10 +153,6 @@ export const useQuickIntake = () => {
             (r) => (r.external_ref || '').toUpperCase() === id.toUpperCase()
           );
           if (exact) {
-            setRequesterType('nonemployee');
-            setNonEmployees((prev) =>
-              prev.some((p) => p.id === exact.id) ? prev : [exact, ...prev]
-            );
             setSelectedNonEmployee(exact);
             setShowRegisterNonEmp(false);
             setLookupMessage('');
@@ -185,14 +172,54 @@ export const useQuickIntake = () => {
       return () => { cancelled = true; window.clearTimeout(timer); };
     }
 
+    if (/[a-zA-Z]/.test(id) && id.length >= 2) {
+      setLookupPending(true);
+      setLookupMessage('Searching employees & non-employees…');
+      const timer = window.setTimeout(async () => {
+        try {
+          const [empList, nonEmpList] = await Promise.all([
+            directoryApi.getStaffEmployees({ q: id, is_active: true, limit: 8 }),
+            directoryApi.listRequesters({ requester_type: 'nonemployee', q: id, limit: 8 }),
+          ]);
+          if (cancelled || sequence !== lookupSequence.current) return;
+          const combined: QuickIntakeNameMatch[] = [
+            ...(Array.isArray(empList)
+              ? empList.map((data): QuickIntakeNameMatch => ({ kind: 'employee', data }))
+              : []),
+            ...(Array.isArray(nonEmpList)
+              ? nonEmpList.map((data): QuickIntakeNameMatch => ({ kind: 'nonemployee', data }))
+              : []),
+          ];
+          setNameMatches(combined);
+          if (combined.length > 0) {
+            setLookupNotFound(false);
+            setLookupMessage(`${combined.length} match${combined.length === 1 ? '' : 'es'} found. Select one below.`);
+          } else {
+            setLookupNotFound(true);
+            setLookupMessage('No matching employee or non-employee found.');
+          }
+        } catch (err: unknown) {
+          if (cancelled || sequence !== lookupSequence.current) return;
+          setNameMatches([]);
+          setLookupMessage(
+            extractApiErrorMessage(err, 'Directory name search is unavailable. Please retry.')
+          );
+        } finally {
+          if (!cancelled && sequence === lookupSequence.current) setLookupPending(false);
+        }
+      }, 250);
+      return () => { cancelled = true; window.clearTimeout(timer); };
+    }
+
     if (!/^[0-9]{1,50}$/.test(id)) {
       setLookupMessage(
         id
-          ? 'Use 1–50 digits only, without the FS- prefix (or NE-0001 for non-employees).'
-          : 'Enter an employee ID to find their registered profile.'
+          ? 'Enter an employee ID (digits), NE-0001, or at least 2 letters to search by name.'
+          : DEFAULT_LOOKUP_MESSAGE
       );
       return;
     }
+
     setLookupPending(true);
     setLookupMessage('Looking up employee…');
     const timer = window.setTimeout(async () => {
@@ -219,23 +246,53 @@ export const useQuickIntake = () => {
       }
     }, 300);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [employeeId, isOpen, retry, requesterType]);
+  }, [employeeId, isOpen, retry, showRegisterNonEmp]);
 
   const changeEmployeeId = (value: string) => {
     ++lookupSequence.current;
+    selectedFromSearchRef.current = null;
     setEmployee(null);
+    setSelectedNonEmployee(null);
     setLookupNotFound(false);
+    setNameMatches([]);
+    setShowRegisterNonEmp(false);
     setError('');
     setEmployeeId(value);
   };
-  const reset = () => {
-    setRequesterType('employee');
-    changeEmployeeId('');
+
+  const selectNameMatch = (match: QuickIntakeNameMatch) => {
+    ++lookupSequence.current;
+    setNameMatches([]);
+    setLookupPending(false);
     setLookupNotFound(false);
-    setSelectedNonEmployee(null);
+    setShowRegisterNonEmp(false);
+    setError('');
+    if (match.kind === 'employee') {
+      selectedFromSearchRef.current = match.data.employee_id;
+      setSelectedNonEmployee(null);
+      setEmployeeId(match.data.employee_id);
+      setEmployee(match.data);
+      setLookupMessage('Registered employee found. Company, terminal and department come from the directory.');
+      return;
+    }
+    const nextRef = match.data.external_ref || match.data.full_name;
+    selectedFromSearchRef.current = nextRef;
+    setEmployee(null);
+    setEmployeeId(nextRef);
+    setSelectedNonEmployee(match.data);
+    setLookupMessage('');
+  };
+
+  const clearRequester = () => {
+    changeEmployeeId('');
+    setLookupMessage(DEFAULT_LOOKUP_MESSAGE);
+  };
+
+  const reset = () => {
+    changeEmployeeId('');
+    setLookupMessage(DEFAULT_LOOKUP_MESSAGE);
     setNonEmpTicketLocationId('');
     setNonEmpTicketDeptId('');
-    setNonEmployeeQuery('');
     setShowRegisterNonEmp(false);
     setNewNonEmpName('');
     setNewNonEmpEmail('');
@@ -270,9 +327,16 @@ export const useQuickIntake = () => {
         location_id: newNonEmpLocationId,
         department_id: newNonEmpDeptId,
       });
-      setNonEmployees((prev) => [created, ...prev]);
+      ++lookupSequence.current;
+      const nextRef = created.external_ref || created.full_name;
+      selectedFromSearchRef.current = nextRef;
+      setEmployee(null);
+      setEmployeeId(nextRef);
       setSelectedNonEmployee(created);
       setShowRegisterNonEmp(false);
+      setNameMatches([]);
+      setLookupNotFound(false);
+      setLookupMessage('');
       setNewNonEmpName('');
       setNewNonEmpEmail('');
       setNewNonEmpRef('');
@@ -283,10 +347,10 @@ export const useQuickIntake = () => {
     }
   };
 
-  const canSubmit =
-    requesterType === 'employee'
-      ? Boolean(employee && employee.employee_id === employeeId.trim() && !lookupPending)
-      : Boolean(selectedNonEmployee);
+  const canSubmit = Boolean(
+    selectedNonEmployee ||
+      (employee && employee.employee_id === employeeId.trim() && !lookupPending)
+  );
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -308,19 +372,19 @@ export const useQuickIntake = () => {
     const session = sessionSequence.current;
     try {
       const ticket = await submit({
-        employeeId: requesterType === 'employee' ? employee!.employee_id : undefined,
-        requesterId: requesterType === 'nonemployee' ? selectedNonEmployee!.id : undefined,
+        employeeId: !selectedNonEmployee && employee ? employee.employee_id : undefined,
+        requesterId: selectedNonEmployee ? selectedNonEmployee.id : undefined,
         reporterEmployeeId: cleanReporterId || undefined,
         locationId:
-          requesterType === 'nonemployee' &&
+          selectedNonEmployee &&
           nonEmpTicketLocationId &&
-          nonEmpTicketLocationId !== selectedNonEmployee?.location_id
+          nonEmpTicketLocationId !== selectedNonEmployee.location_id
             ? nonEmpTicketLocationId
             : undefined,
         departmentId:
-          requesterType === 'nonemployee' &&
+          selectedNonEmployee &&
           nonEmpTicketDeptId &&
-          nonEmpTicketDeptId !== selectedNonEmployee?.department_id
+          nonEmpTicketDeptId !== selectedNonEmployee.department_id
             ? nonEmpTicketDeptId
             : undefined,
         siteLocation: siteLocation.trim() || undefined,
@@ -343,27 +407,31 @@ export const useQuickIntake = () => {
     isOpen,
     close,
     reset,
-    requesterType,
-    setRequesterType,
     employeeId,
     changeEmployeeId,
     employee,
     lookupMessage,
     lookupPending,
     lookupNotFound,
-    switchToRegisterNonEmployee: () => {
-      setRequesterType('nonemployee');
+    nameMatches,
+    selectNameMatch,
+    clearRequester,
+    openRegisterNonEmployee: () => {
+      ++lookupSequence.current;
+      setNameMatches([]);
+      setLookupPending(false);
       setShowRegisterNonEmp(true);
       setNewNonEmpRef('');
       setError('');
     },
-    retryLookup: () => { setEmployee(null); setLookupNotFound(false); ++lookupSequence.current; setRetry((value) => value + 1); },
-    nonEmployeeQuery,
-    setNonEmployeeQuery,
-    nonEmployees,
+    retryLookup: () => {
+      setEmployee(null);
+      setSelectedNonEmployee(null);
+      setLookupNotFound(false);
+      ++lookupSequence.current;
+      setRetry((value) => value + 1);
+    },
     selectedNonEmployee,
-    setSelectedNonEmployee,
-    isLoadingNonEmployees,
     showRegisterNonEmp,
     setShowRegisterNonEmp,
     newNonEmpName,

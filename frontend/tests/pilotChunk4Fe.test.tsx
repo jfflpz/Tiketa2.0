@@ -69,6 +69,7 @@ describe('Pilot Chunk 4 Frontend: Non-Employee Scope + N/A & Site Location', () 
 
   beforeEach(() => {
     vi.spyOn(adminApi, 'getDictionaries').mockResolvedValue(dictionaries);
+    vi.spyOn(directoryApi, 'getStaffEmployees').mockResolvedValue([]);
     vi.spyOn(directoryApi, 'listRequesters').mockResolvedValue([nonEmployee]);
     vi.spyOn(ticketsApi, 'quickIntake').mockResolvedValue(savedTicket);
     vi.spyOn(ticketsApi, 'updateServiceRecord').mockResolvedValue(savedTicket);
@@ -94,15 +95,9 @@ describe('Pilot Chunk 4 Frontend: Non-Employee Scope + N/A & Site Location', () 
   it('allows overriding Terminal Hub & Department (including N/A) for Non-Employee and sends site_location', async () => {
     render(<><QuickIntakeModal /><ToastContainer /></>);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Non-Employee / Vendor' }));
-    await waitFor(() => {
-      const sel = screen.getByLabelText('Non-employee requester') as HTMLSelectElement;
-      expect(Array.from(sel.options).some((o) => o.value === nonEmployee.id)).toBe(true);
-    });
-
-    fireEvent.change(screen.getByLabelText('Non-employee requester'), {
-      target: { value: nonEmployee.id },
-    });
+    fireEvent.change(screen.getByLabelText('Employee ID'), { target: { value: 'External' } });
+    const matchBtn = await screen.findByRole('button', { name: /External Technician/i });
+    fireEvent.click(matchBtn);
 
     const locSelect = screen.getByLabelText('Ticket Terminal Hub') as HTMLSelectElement;
     const deptSelect = screen.getByLabelText('Ticket Department') as HTMLSelectElement;

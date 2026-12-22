@@ -167,7 +167,6 @@ describe('Sub-sprint 4 F-E1: Requester & Reporter Identities', () => {
 
     render(<QuickIntakeModal />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Non-Employee / Vendor' }));
     fireEvent.click(screen.getByRole('button', { name: /\+ Register Non-Employee/i }));
 
     fireEvent.change(screen.getByPlaceholderText(/Full name/i), {
