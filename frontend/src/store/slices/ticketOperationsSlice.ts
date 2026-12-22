@@ -462,6 +462,27 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
       get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner or supervisor/admin may update support mode.`, 'warning');
       return;
     }
+    if (target.status === 'OPEN' || target.status === 'CLSD') {
+      const prevMode = target.mode;
+      set((state) => updateTicketInState(state, ticketId, (t) => ({ ...t, mode })));
+      try {
+        await ticketsApi.updateServiceRecord(ticketId, { mode });
+        get().addToast(
+          'Support Mode Updated',
+          `${target.ticketCode} set to ${mode === 'SITE' ? 'On-Site (SITE)' : 'Remote (REM)'}`,
+          'info'
+        );
+        void get().fetchInspectedTicketApi?.(ticketId);
+      } catch (err: unknown) {
+        set((state) => updateTicketInState(state, ticketId, (t) => ({ ...t, mode: prevMode })));
+        get().addToast(
+          'Error',
+          extractApiErrorMessage(err, 'Failed to update support mode.'),
+          'warning'
+        );
+      }
+      return;
+    }
     const ok = await get().updateTicketStatusApi(ticketId, target.status, mode, target.taskCode);
     if (ok) {
       get().addToast(
@@ -480,6 +501,8 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
       get().addToast('Permission Denied', `Ticket is assigned to ${target.workedBy || 'another technician'}. Only the assigned owner or supervisor/admin may update the diagnosed task.`, 'warning');
       return;
     }
+    const prevTaskCode = target.taskCode;
+    const prevTask = target.task;
     const catName =
       get().serverDictionaries?.tasks?.find((c) => c.code === taskCode)?.name ?? target.task;
     set((state) =>
@@ -489,6 +512,33 @@ export const createTicketOperationsSlice: AppSliceCreator<TicketOperationsSlice>
         task: catName,
       }))
     );
+    if (target.status === 'OPEN' || target.status === 'CLSD') {
+      void (async () => {
+        try {
+          await ticketsApi.updateServiceRecord(ticketId, { task_code: taskCode });
+          get().addToast(
+            'Diagnosed Task Updated',
+            `Reclassified to ${catName} (${taskCode})`,
+            'success'
+          );
+          void get().fetchInspectedTicketApi?.(ticketId);
+        } catch (err: unknown) {
+          set((state) =>
+            updateTicketInState(state, ticketId, (t) => ({
+              ...t,
+              taskCode: prevTaskCode,
+              task: prevTask,
+            }))
+          );
+          get().addToast(
+            'Error',
+            extractApiErrorMessage(err, 'Failed to update diagnosed task.'),
+            'warning'
+          );
+        }
+      })();
+      return;
+    }
     get().addToast(
       'Diagnosed Task Updated',
       `Reclassified to ${catName} (${taskCode})`,
