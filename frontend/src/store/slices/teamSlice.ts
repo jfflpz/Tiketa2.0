@@ -84,7 +84,7 @@ export interface TeamSlice {
   deleteEmployeeApi: (id: string, name?: string) => Promise<boolean>;
   deactivateEmployeeApi: (id: string, name?: string) => Promise<boolean>;
 
-  fetchDictionaries: () => Promise<void>;
+  fetchDictionaries: (force?: boolean) => Promise<void>;
 }
 
 const mapBackendUserToTeamMember = (
@@ -158,7 +158,11 @@ async function fetchAllDirectoryPages<T>(
   return results;
 }
 
-export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
+export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => {
+  let dictionariesInFlight: Promise<void> | null = null;
+  let dictionariesFetchedAt = 0;
+
+  return {
   itTeamMembers: [],
   staffAvailability: [],
   verifiedEmployeesList: [],
@@ -167,13 +171,30 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
   isLoadingTeam: false,
   teamError: null,
 
-  fetchDictionaries: async () => {
-    try {
-      const data = await adminApi.getDictionaries();
-      set({ serverDictionaries: data });
-    } catch (err: unknown) {
-      console.warn('Could not load dictionaries:', err);
-    }
+  fetchDictionaries: async (force = false) => {
+    const isFresh =
+      !force &&
+      get().serverDictionaries !== null &&
+      Date.now() - dictionariesFetchedAt < 60_000;
+    if (isFresh) return;
+    if (!force && dictionariesInFlight) return dictionariesInFlight;
+
+    let req: Promise<void> | null = null;
+    req = (async () => {
+      try {
+        const data = await adminApi.getDictionaries();
+        dictionariesFetchedAt = Date.now();
+        set({ serverDictionaries: data });
+      } catch (err: unknown) {
+        console.warn('Could not load dictionaries:', err);
+      } finally {
+        if (dictionariesInFlight === req) {
+          dictionariesInFlight = null;
+        }
+      }
+    })();
+    dictionariesInFlight = req;
+    return req;
   },
 
   fetchITMembers: async () => {
@@ -669,4 +690,5 @@ export const createTeamSlice: AppSliceCreator<TeamSlice> = (set, get) => ({
   deactivateEmployeeApi: async (id: string, name?: string) => {
     return get().deleteEmployeeApi(id, name);
   },
-});
+  };
+};

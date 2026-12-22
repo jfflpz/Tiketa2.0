@@ -1,11 +1,16 @@
+import json
+import logging
 from collections import Counter
 from datetime import timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
+from pydantic import TypeAdapter
+from redis.exceptions import RedisError
 from sqlalchemy import Integer, and_, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -18,7 +23,10 @@ from app.api.deps import (
     require_roles,
 )
 from app.core.cache import (
+    cache,
     check_session_cooldown,
+    invalidate_dictionaries_version,
+    invalidate_duplicates_version,
     invalidate_queue_version,
     rate_limit,
     record_matching_attempt,
@@ -26,12 +34,15 @@ from app.core.cache import (
 from app.core.config import settings
 from app.core.names import (
     classify_duplicate_candidate,
+    classify_duplicate_features,
     format_person_name_last_first,
     is_generic_placeholder_name,
     normalize_person_name_key,
+    precompute_name_features,
 )
 from app.core.permissions import DEFAULT_STAFF_TITLES, user_has_permission
 from app.core.security import (
+    decrypt,
     digest,
     encrypt,
     hash_password,
@@ -285,6 +296,19 @@ async def dictionaries(
             "Only administrators or supervisors can view inactive dictionary records",
         )
 
+    cache_key: str | None = None
+    try:
+        version = await cache.get("dict:version") or "0"
+        cache_key = f"dict:{version}:{1 if include_inactive else 0}"
+        cached = await cache.get(cache_key)
+        if cached:
+            return Response(cached, media_type="application/json")
+    except RedisError as exc:
+        logging.getLogger(__name__).warning(
+            "Redis read failed in dictionaries cache; falling back to DB: %s", exc
+        )
+        cache_key = None
+
     result = {}
     for key, model in (
         ("companies", Company),
@@ -327,7 +351,15 @@ async def dictionaries(
         }
         for row in ld_rows
     ]
-    return result
+    payload = json.dumps(jsonable_encoder(result))
+    if cache_key is not None:
+        try:
+            await cache.set(cache_key, payload, ex=300)
+        except RedisError as exc:
+            logging.getLogger(__name__).warning(
+                "Redis write failed in dictionaries cache: %s", exc
+            )
+    return Response(payload, media_type="application/json")
 
 
 @router.get("/admin/users", response_model=list[UserOut])
@@ -927,6 +959,7 @@ async def create_employee(body: EmployeeInput, db: DB, admin: SupervisorOrAdmin)
     await db.flush()
     await ensure_employee_requester(db, row)
     await db.commit()
+    await invalidate_duplicates_version()
     return await employee_view(db, row)
 
 
@@ -955,6 +988,7 @@ async def update_employee(
     elif row.is_active:
         await ensure_employee_requester(db, row)
     await db.commit()
+    await invalidate_duplicates_version()
     return await employee_view(db, row)
 
 
@@ -975,6 +1009,7 @@ async def create_scope(body: ScopeInput, db: DB, admin: SupervisorOrAdmin):
     else:
         loc_dept.is_active = True
     await db.commit()
+    await invalidate_dictionaries_version()
     return body
 
 
@@ -1023,6 +1058,7 @@ async def create_department(body: DepartmentCreate, db: DB, admin: SupervisorOrA
     db.add(dept)
     await db.commit()
     await db.refresh(dept)
+    await invalidate_dictionaries_version()
     return dept
 
 
@@ -1090,6 +1126,7 @@ async def update_department(
 
     await db.commit()
     await db.refresh(dept)
+    await invalidate_dictionaries_version()
     return dept
 
 
@@ -1148,6 +1185,7 @@ async def update_location_department(
 
     await db.commit()
     await db.refresh(loc_dept)
+    await invalidate_dictionaries_version()
     return loc_dept
 
 
@@ -1174,6 +1212,7 @@ async def create_company(body: CompanyCreate, db: DB, admin: SupervisorOrAdmin):
     db.add(comp)
     await db.commit()
     await db.refresh(comp)
+    await invalidate_dictionaries_version()
     return comp
 
 
@@ -1240,6 +1279,7 @@ async def update_company(
 
     await db.commit()
     await db.refresh(comp)
+    await invalidate_dictionaries_version()
     return comp
 
 
@@ -1293,6 +1333,7 @@ async def register_nonemployee_requester(
     db.add(req)
     await db.commit()
     await db.refresh(req)
+    await invalidate_duplicates_version()
     return req
 
 
@@ -1405,6 +1446,7 @@ async def promote_requester(
 
     await db.commit()
     await db.refresh(req)
+    await invalidate_duplicates_version()
     return PromoteRequesterOut(
         requester=RequesterOut.model_validate(req),
         employee_id_number=new_emp.employee_id,
@@ -1766,6 +1808,7 @@ async def _apply_employee_profile_request(
         req.approved_requester_id = provisional_req.id
         await db.commit()
         await db.refresh(req)
+        await invalidate_duplicates_version()
         return provisional_req
 
     if not req.employee_id:
@@ -1804,6 +1847,7 @@ async def _apply_employee_profile_request(
     req.approved_requester_id = emp_req.id
     await db.commit()
     await db.refresh(req)
+    await invalidate_duplicates_version()
     return emp
 
 
@@ -2008,6 +2052,74 @@ async def _load_scope_maps(
     return comp_map, loc_map, dept_map
 
 
+def _compute_duplicate_pairs_sync(
+    parties: list[DuplicateCandidateParty], *, limit: int
+) -> list[DuplicatePairOut]:
+    # Precompute normalized name features once per requester (O(n) instead of O(n^2)).
+    features = [precompute_name_features(p.full_name) for p in parties]
+    pairs: list[DuplicatePairOut] = []
+    n = len(parties)
+    for i in range(n):
+        feat_a = features[i]
+        if not feat_a[0] or feat_a[1]:
+            continue
+        party_a = parties[i]
+        type_a = party_a.requester_type
+        for j in range(i + 1, n):
+            party_b = parties[j]
+            # Never suggest merging two distinct official numeric HR Employee IDs
+            if type_a == "employee" and party_b.requester_type == "employee":
+                continue
+            feat_b = features[j]
+            if not feat_b[0] or feat_b[1]:
+                continue
+            match = classify_duplicate_features(
+                feat_a,
+                feat_b,
+                location_id_a=party_a.location_id,
+                location_id_b=party_b.location_id,
+                department_id_a=party_a.department_id,
+                department_id_b=party_b.department_id,
+            )
+            if not match:
+                continue
+            reason, score = match
+            if type_a == "employee":
+                source, target, can_swap = party_b, party_a, False
+            elif party_b.requester_type == "employee":
+                source, target, can_swap = party_a, party_b, False
+            else:
+                can_swap = True
+                score_a = (len(party_a.full_name), party_a.ticket_count)
+                score_b = (len(party_b.full_name), party_b.ticket_count)
+                if score_a >= score_b:
+                    source, target = party_b, party_a
+                else:
+                    source, target = party_a, party_b
+
+            pairs.append(
+                DuplicatePairOut(
+                    source=source,
+                    target=target,
+                    reason=reason,
+                    score=score,
+                    can_swap=can_swap,
+                )
+            )
+
+    pairs.sort(
+        key=lambda p: (
+            -p.score,
+            -(p.source.ticket_count + p.target.ticket_count),
+            p.target.full_name.casefold(),
+        )
+    )
+    return pairs[:limit]
+
+
+_dup_pairs_adapter = TypeAdapter(list[DuplicatePairOut])
+
+
 async def _load_duplicate_pairs(db: DB, *, limit: int = 100) -> list[DuplicatePairOut]:
     active_reqs = list(
         (await db.scalars(select(Requester).where(Requester.is_active.is_(True)))).all()
@@ -2044,16 +2156,15 @@ async def _load_duplicate_pairs(db: DB, *, limit: int = 100) -> list[DuplicatePa
         {r.department_id for r in active_reqs},
     )
 
-    def _to_party(r: Requester) -> DuplicateCandidateParty:
-        ident = (
-            emp_code_map.get(r.employee_record_id)
-            if r.employee_record_id
-            else r.external_ref
-        )
-        return DuplicateCandidateParty(
+    parties = [
+        DuplicateCandidateParty(
             requester_id=r.id,
             requester_type=r.requester_type,  # type: ignore[arg-type]
-            identifier=ident,
+            identifier=(
+                emp_code_map.get(r.employee_record_id)
+                if r.employee_record_id
+                else r.external_ref
+            ),
             full_name=r.full_name,
             email=r.email,
             company_id=r.company_id,
@@ -2065,61 +2176,9 @@ async def _load_duplicate_pairs(db: DB, *, limit: int = 100) -> list[DuplicatePa
             is_id_pending=r.is_id_pending,
             ticket_count=ticket_counts.get(r.id, 0),
         )
-
-    pairs: list[DuplicatePairOut] = []
-    n = len(active_reqs)
-    for i in range(n):
-        a = active_reqs[i]
-        for j in range(i + 1, n):
-            b = active_reqs[j]
-            # Never suggest merging two distinct official numeric HR Employee IDs
-            if a.requester_type == "employee" and b.requester_type == "employee":
-                continue
-            match = classify_duplicate_candidate(
-                a.full_name,
-                b.full_name,
-                location_id_a=a.location_id,
-                location_id_b=b.location_id,
-                department_id_a=a.department_id,
-                department_id_b=b.department_id,
-            )
-            if not match:
-                continue
-            reason, score = match
-            party_a = _to_party(a)
-            party_b = _to_party(b)
-
-            if party_a.requester_type == "employee":
-                source, target, can_swap = party_b, party_a, False
-            elif party_b.requester_type == "employee":
-                source, target, can_swap = party_a, party_b, False
-            else:
-                can_swap = True
-                score_a = (len(party_a.full_name), party_a.ticket_count)
-                score_b = (len(party_b.full_name), party_b.ticket_count)
-                if score_a >= score_b:
-                    source, target = party_b, party_a
-                else:
-                    source, target = party_a, party_b
-
-            pairs.append(
-                DuplicatePairOut(
-                    source=source,
-                    target=target,
-                    reason=reason,
-                    score=score,
-                    can_swap=can_swap,
-                )
-            )
-
-    pairs.sort(
-        key=lambda p: (
-            -p.score,
-            -(p.source.ticket_count + p.target.ticket_count),
-            p.target.full_name.casefold(),
-        )
-    )
-    return pairs[:limit]
+        for r in active_reqs
+    ]
+    return await run_in_threadpool(_compute_duplicate_pairs_sync, parties, limit=limit)
 
 
 @router.get("/directory/duplicate-check", response_model=list[DuplicateMatchItem])
@@ -2341,6 +2400,7 @@ async def auto_create_from_unlinked_logs(
     if linked_tickets > 0:
         await invalidate_queue_version()
     await db.commit()
+    await invalidate_duplicates_version()
 
     duplicate_pairs = await _load_duplicate_pairs(db, limit=200)
     return AutoCreateUnlinkedOut(
@@ -2359,7 +2419,30 @@ async def list_duplicate_candidates(
     user: SupervisorOrAdmin,
     limit: int = Query(100, ge=1, le=200),
 ):
-    return await _load_duplicate_pairs(db, limit=limit)
+    cache_key: str | None = None
+    try:
+        version = await cache.get("dup:version") or "0"
+        cache_key = f"dup:{version}:{limit}"
+        cached = await cache.get(cache_key)
+        if cached:
+            return Response(decrypt(cached), media_type="application/json")
+    except RedisError as exc:
+        logging.getLogger(__name__).warning(
+            "Redis read failed in duplicate candidates cache; falling back to DB: %s",
+            exc,
+        )
+        cache_key = None
+
+    pairs = await _load_duplicate_pairs(db, limit=limit)
+    payload = _dup_pairs_adapter.dump_json(pairs).decode()
+    if cache_key is not None:
+        try:
+            await cache.set(cache_key, encrypt(payload), ex=300)
+        except RedisError as exc:
+            logging.getLogger(__name__).warning(
+                "Redis write failed in duplicate candidates cache: %s", exc
+            )
+    return Response(payload, media_type="application/json")
 
 
 @router.post("/directory/merge-requesters", response_model=MergeRequestersOut)
@@ -2512,6 +2595,7 @@ async def merge_requesters(
     source.is_active = False
     await invalidate_queue_version()
     await db.commit()
+    await invalidate_duplicates_version()
     await db.refresh(target)
 
     return MergeRequestersOut(

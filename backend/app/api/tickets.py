@@ -1034,7 +1034,7 @@ async def queue(
 
     if key is not None:
         try:
-            await cache.set(key, encrypt(payload), ex=5)
+            await cache.set(key, encrypt(payload), ex=60)
         except RedisError as exc:
             logger.warning("Redis write failed in queue cache: %s", exc)
 
@@ -1087,6 +1087,31 @@ async def ticket_history(
 
     if date_from and date_to and date_from > date_to:
         raise HTTPException(422, "Start date must not be after end date")
+
+    clean_search = q.strip().lower() if q and q.strip() else None
+    cache_key: str | None = None
+    if not clean_search:
+        try:
+            version = await cache.get("queue:version") or "0"
+            tech_key = str(effective_tech_id) if effective_tech_id else "ALL"
+            loc_key = str(location_id) if location_id else "NONE"
+            task_key = task_code.strip().upper() if task_code else "NONE"
+            risk_key = risk or "NONE"
+            unlinked_key = "1" if unlinked_only else "0"
+            from_key = date_from.isoformat() if date_from else "NONE"
+            to_key = date_to.isoformat() if date_to else "NONE"
+            cache_key = (
+                f"history:{version}:{tech_key}:{status}:{order}:{offset}:{limit}:"
+                f"{loc_key}:{task_key}:{risk_key}:{unlinked_key}:{from_key}:{to_key}"
+            )
+            cached = await cache.get(cache_key)
+            if cached:
+                return Response(decrypt(cached), media_type="application/json")
+        except RedisError as exc:
+            logger.warning(
+                "Redis read failed in history cache; falling back to DB: %s", exc
+            )
+            cache_key = None
 
     query = select(Ticket)
 
@@ -1181,7 +1206,14 @@ async def ticket_history(
 
         rows.append(v)
 
-    return await enrich_ticket_views(db, rows)
+    await enrich_ticket_views(db, rows)
+    payload = queue_adapter.dump_json(queue_adapter.validate_python(rows)).decode()
+    if cache_key is not None:
+        try:
+            await cache.set(cache_key, encrypt(payload), ex=60)
+        except RedisError as exc:
+            logger.warning("Redis write failed in history cache: %s", exc)
+    return Response(payload, media_type="application/json")
 
 
 @router.get("/job-logs/export")

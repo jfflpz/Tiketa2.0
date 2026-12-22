@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import func, select
 
 from app.api.deps import DB, CurrentUser, SupervisorOrAdmin, client_ip
-from app.core.cache import rate_limit
+from app.core.cache import invalidate_dictionaries_version, rate_limit
 from app.core.config import settings
 from app.core.security import digest
 from app.models import (
@@ -297,6 +297,7 @@ async def create_location(body: LocationCreate, db: DB, admin: SupervisorOrAdmin
         )
     await db.commit()
     await db.refresh(loc)
+    await invalidate_dictionaries_version()
     return loc
 
 
@@ -366,4 +367,5 @@ async def update_location(
 
     await db.commit()
     await db.refresh(loc)
+    await invalidate_dictionaries_version()
     return loc
