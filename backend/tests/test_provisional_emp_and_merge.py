@@ -329,3 +329,23 @@ def test_duplicate_candidate_same_surname_and_initial_fuzzy_spelling():
     # Dissimilar first names with the same surname/initial stay unmatched
     assert classify_duplicate_candidate("Santos, Juan", "Santos, Jose") is None
     assert classify_duplicate_candidate("Dela Cruz, Ana", "Dela Cruz, Albert") is None
+
+
+def test_duplicate_candidate_reordered_and_fuzzy_tokens():
+    from app.core.names import classify_duplicate_candidate
+
+    exact_swap = classify_duplicate_candidate("Ipsioco, Olga", "Olga, Ipsioco")
+    assert exact_swap == ("Reversed / reordered name match", 84)
+
+    fuzzy_swap = classify_duplicate_candidate("Ipsioco, Olga", "Olga, Ipsico")
+    assert fuzzy_swap is not None
+    assert fuzzy_swap[0] == "Similar spelling"
+    assert fuzzy_swap[1] >= 69
+
+    compound_swap = classify_duplicate_candidate(
+        "De Los Santos, Maria", "Maria, De Los Santos"
+    )
+    assert compound_swap == ("Reversed / reordered name match", 84)
+
+    middle_initial_swap = classify_duplicate_candidate("Cruz, Juan A.", "Juan A., Cruz")
+    assert middle_initial_swap == ("Reversed / reordered name match", 84)

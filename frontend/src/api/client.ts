@@ -618,6 +618,7 @@ export const directoryApi = {
     offset?: number;
     limit?: number;
     missing_email?: boolean;
+    is_active?: boolean;
     q?: string;
     }): Promise<EmployeeLookupResult[]> => {
     const res = await apiClient.get<EmployeeLookupResult[]>('/employees', { params });

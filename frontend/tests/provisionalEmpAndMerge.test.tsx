@@ -17,6 +17,16 @@ vi.mock('../src/api/client', async () => {
       getDictionaries: vi.fn(),
       getUsers: vi.fn().mockResolvedValue([]),
       getEmployees: vi.fn().mockResolvedValue([]),
+      createEmployee: vi.fn().mockResolvedValue({
+        id: 'emp-new-1',
+        employee_id: '1042',
+        full_name: 'Bautista, Elena R.',
+        email: null,
+        company_id: 'comp-1',
+        location_id: 'loc-1',
+        department_id: 'dept-1',
+        is_active: true,
+      }),
       promoteRequester: vi.fn(),
     },
     directoryApi: {
@@ -480,5 +490,31 @@ describe('Provisional Employees, Legacy Scan & Duplicate Merge', () => {
     expect(optionTexts.some((t) => t.includes('Carlos Tech'))).toBe(true);
     expect(optionTexts.some((t) => t.includes('Pat Intern'))).toBe(true);
     expect(optionTexts.some((t) => t.includes('Alex Admin'))).toBe(true);
+  });
+
+  it('strips is_id_pending when directly registering a verified employee profile', async () => {
+    render(<TeamAdministrationView />);
+
+    const addBtn = await screen.findByRole('button', { name: /Add Employee/i });
+    fireEvent.click(addBtn);
+
+    fireEvent.change(screen.getByPlaceholderText('e.g. 1042'), { target: { value: '1042' } });
+    fireEvent.change(screen.getByPlaceholderText(/Bautista, Elena R\./i), {
+      target: { value: 'Elena R. Bautista' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save Profile/i }));
+
+    await waitFor(() => {
+      expect(adminApi.createEmployee).toHaveBeenCalledTimes(1);
+    });
+    const calledPayload = vi.mocked(adminApi.createEmployee).mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
+    expect(calledPayload).not.toHaveProperty('is_id_pending');
+    expect(calledPayload).toMatchObject({
+      employee_id: '1042',
+      full_name: 'Bautista, Elena R.',
+    });
   });
 });

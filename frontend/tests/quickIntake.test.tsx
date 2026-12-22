@@ -186,4 +186,54 @@ describe('staff quick intake', () => {
     });
     await screen.findByText('NE-0001');
   });
+
+  it('searches active employees and non-employees by name across tabs', async () => {
+    const empSpy = vi.spyOn(directoryApi, 'getStaffEmployees').mockResolvedValue([profile]);
+    const neSpy = vi.spyOn(directoryApi, 'listRequesters').mockResolvedValue([
+      {
+        id: 'req-ne-olga',
+        requester_type: 'nonemployee',
+        external_ref: 'NE-0004',
+        full_name: 'Ipsioco, Olga',
+        email: null,
+        company_id: profile.company_id,
+        location_id: profile.location_id,
+        department_id: profile.department_id,
+        is_active: true,
+      },
+    ]);
+
+    openModal();
+    fireEvent.change(screen.getByLabelText('Employee ID'), { target: { value: 'olg' } });
+
+    await waitFor(() => {
+      expect(empSpy).toHaveBeenCalledWith({ q: 'olg', is_active: true, limit: 8 });
+      expect(neSpy).toHaveBeenCalledWith({ requester_type: 'nonemployee', q: 'olg', limit: 8 });
+    });
+
+    const listbox = await screen.findByRole('listbox', { name: /Matching requesters/i });
+    expect(listbox.textContent).toContain('Directory Employee');
+    expect(listbox.textContent).toContain('Ipsioco, Olga');
+
+    // Picking a Non-Employee switches cleanly to the Non-Employee tab with that record selected
+    fireEvent.click(screen.getByRole('button', { name: /Ipsioco, Olga/i }));
+    await screen.findByText('NE-0004');
+  });
+
+  it('fills Registered Employee profile directly when picked from name search', async () => {
+    vi.spyOn(directoryApi, 'getStaffEmployees').mockResolvedValue([profile]);
+    vi.spyOn(directoryApi, 'listRequesters').mockResolvedValue([]);
+    const lookupSpy = vi.mocked(directoryApi.lookupEmployee);
+
+    openModal();
+    fireEvent.change(screen.getByLabelText('Employee ID'), { target: { value: 'Directory' } });
+    const empBtn = await screen.findByRole('button', { name: /Directory Employee/i });
+    fireEvent.click(empBtn);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Requestor')).toHaveProperty('value', profile.full_name);
+      expect(screen.getByRole('button', { name: 'Add Ticket to Queue' })).toHaveProperty('disabled', false);
+    });
+    expect(lookupSpy).not.toHaveBeenCalled();
+  });
 });

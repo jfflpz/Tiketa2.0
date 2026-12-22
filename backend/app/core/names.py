@@ -206,6 +206,12 @@ def classify_duplicate_candidate(
     if not tokens_a or not tokens_b:
         return None
 
+    sorted_a = sorted(tokens_a)
+    sorted_b = sorted(tokens_b)
+    # Reordered exact token match ("Ipsioco, Olga" vs "Olga, Ipsioco")
+    if sorted_a == sorted_b:
+        return _with_scope("Reversed / reordered name match", 84)
+
     set_a = {t for t in tokens_a if len(t) >= 2}
     set_b = {t for t in tokens_b if len(t) >= 2}
 
@@ -242,5 +248,10 @@ def classify_duplicate_candidate(
     threshold = 0.80 if same_surname_and_initial else 0.86
     if ratio >= threshold:
         return _with_scope("Similar spelling", int(round(ratio * 80)))
+
+    # Order-insensitive fuzzy spelling similarity ("Olga, Ipsico" vs "Ipsioco, Olga")
+    sorted_ratio = SequenceMatcher(None, " ".join(sorted_a), " ".join(sorted_b)).ratio()
+    if sorted_ratio >= 0.86:
+        return _with_scope("Similar spelling", int(round(sorted_ratio * 80)))
 
     return None

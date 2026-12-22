@@ -700,7 +700,15 @@ export const TeamAdministrationView: React.FC = () => {
             }
             return false;
           }
-          const ok = await createEmployeeApi(data as EmployeeCreateInput);
+          const payload: EmployeeCreateInput = {
+            employee_id: (data.employee_id ?? '').trim(),
+            full_name: data.full_name,
+            email: data.email ?? null,
+            company_id: data.company_id,
+            location_id: data.location_id,
+            department_id: data.department_id,
+          };
+          const ok = await createEmployeeApi(payload);
           if (ok) {
             void loadDuplicateCount();
           }
