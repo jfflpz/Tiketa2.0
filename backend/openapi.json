@@ -6418,6 +6418,40 @@
         "title": "QuickIntakeInput",
         "type": "object"
       },
+      "ReassignTicketRequesterInput": {
+        "additionalProperties": false,
+        "properties": {
+          "grant_reporter_confirm": {
+            "default": false,
+            "title": "Grant Reporter Confirm",
+            "type": "boolean"
+          },
+          "replace_reporter": {
+            "default": false,
+            "title": "Replace Reporter",
+            "type": "boolean"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_kind": {
+            "enum": [
+              "employee",
+              "requester"
+            ],
+            "title": "Target Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_kind",
+          "target_id"
+        ],
+        "title": "ReassignTicketRequesterInput",
+        "type": "object"
+      },
       "ReopenInput": {
         "additionalProperties": false,
         "properties": {
@@ -17780,6 +17814,64 @@
           }
         },
         "summary": "Reopen",
+        "tags": [
+          "Tickets"
+        ]
+      }
+    },
+    "/api/v1/tickets/{ticket_id}/requester": {
+      "patch": {
+        "operationId": "reassign_ticket_requester_api_v1_tickets__ticket_id__requester_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReassignTicketRequesterInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reassign Ticket Requester",
         "tags": [
           "Tickets"
         ]

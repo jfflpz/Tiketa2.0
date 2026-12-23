@@ -146,7 +146,7 @@ async def test_e2_scoped_tracking_delegation_revocation_expiry_and_guards(
         headers={"X-Match-Token": del_match, "X-Kiosk-Session-ID": del_session},
     )
     assert my_del.status_code == 200
-    assert all(t["id"] != ticket_id for t in my_del.json())
+    assert any(t["id"] == ticket_id for t in my_del.json())
 
     verify1 = await client.post(
         f"/api/v1/tickets/{ticket_code}/verify-access",
@@ -196,6 +196,12 @@ async def test_e2_scoped_tracking_delegation_revocation_expiry_and_guards(
             headers={"X-Kiosk-Session-ID": del_session},
         )
     ).status_code == 403
+    my_del_revoked = await client.get(
+        "/api/v1/tickets/my-tickets",
+        headers={"X-Match-Token": del_match, "X-Kiosk-Session-ID": del_session},
+    )
+    assert my_del_revoked.status_code == 200
+    assert all(t["id"] != ticket_id for t in my_del_revoked.json())
 
     # 5. Expired delegation is rejected -> 403
     grant2 = await client.post(
@@ -371,3 +377,189 @@ async def test_e2_confirmation_race_and_auto_closure(client, accounts):
     ).json()
     assert detail_b["closure_reason"] == "auto_closed_1h"
     assert detail_b["confirmed_by_employee_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_reassign_requester_moves_reporter_rotates_resl_and_updates_my_tickets(
+    client, accounts
+):
+    from app.models import Ticket, TicketEvent
+
+    owner, target_emp, third_emp = await _seed_employees()
+
+    # Clear target_emp email briefly via separate check? No, just verify overwrite using third_emp without email
+    async with AsyncSessionLocal() as db:
+        t3 = await db.get(Employee, third_emp.id)
+        t3.email = None
+        await db.commit()
+
+    # Ticket starts under owner (e.g. supervisor filed under own name)
+    created = await client.post(
+        "/api/v1/tickets/quick-intake",
+        json={
+            "employee_id": owner.employee_id,
+            "task_code": "PRN-TS",
+            "description": "Monitor request initially under supervisor",
+        },
+        headers=accounts["tech"],
+    )
+    assert created.status_code == 201
+    ticket_id = created.json()["id"]
+
+    # Intern cannot reassign
+    assert (
+        await client.patch(
+            f"/api/v1/tickets/{ticket_id}/requester",
+            json={"target_kind": "employee", "target_id": str(target_emp.id)},
+            headers=accounts["intern"],
+        )
+    ).status_code == 403
+
+    # Tech reassigns to target_emp and opts to grant original reporter confirm rights
+    res = await client.patch(
+        f"/api/v1/tickets/{ticket_id}/requester",
+        json={
+            "target_kind": "employee",
+            "target_id": str(target_emp.id),
+            "grant_reporter_confirm": True,
+        },
+        headers=accounts["tech"],
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["employee_id"] == str(target_emp.id)
+    assert body["reporter_employee_id"] == str(owner.id)
+    assert body["reporter_name"] == owner.full_name
+
+    # Verify delegation created for original reporter
+    dels = (
+        await client.get(
+            f"/api/v1/tickets/{ticket_id}/delegations",
+            headers=accounts["tech"],
+        )
+    ).json()
+    assert any(
+        d["delegate_employee_id"] == str(owner.id)
+        and d["can_track"] is True
+        and d["can_confirm"] is True
+        for d in dels
+    )
+
+    # Verify my-tickets returns ticket for BOTH affected requester and reporter
+    owner_match = issue_match_token(owner.employee_id, "reassign-owner")
+    target_match = issue_match_token(target_emp.employee_id, "reassign-target")
+    third_match = issue_match_token(third_emp.employee_id, "reassign-third")
+
+    owner_list = (
+        await client.get(
+            "/api/v1/tickets/my-tickets",
+            headers={
+                "X-Match-Token": owner_match,
+                "X-Kiosk-Session-ID": "reassign-owner",
+            },
+        )
+    ).json()
+    target_list = (
+        await client.get(
+            "/api/v1/tickets/my-tickets",
+            headers={
+                "X-Match-Token": target_match,
+                "X-Kiosk-Session-ID": "reassign-target",
+            },
+        )
+    ).json()
+    assert any(t["id"] == ticket_id for t in owner_list)
+    assert any(t["id"] == ticket_id for t in target_list)
+
+    # Revoke delegation: owner still sees it because owner is reporter_employee_id
+    del_id = next(d["id"] for d in dels if d["delegate_employee_id"] == str(owner.id))
+    assert (
+        await client.delete(
+            f"/api/v1/tickets/{ticket_id}/delegations/{del_id}",
+            headers=accounts["tech"],
+        )
+    ).status_code == 200
+
+    # Claim and resolve ticket, then capture old closure token hash
+    await client.patch(f"/api/v1/tickets/{ticket_id}/claim", headers=accounts["tech"])
+    await client.patch(
+        f"/api/v1/tickets/{ticket_id}/status",
+        json={"status": "RESL", "mode": "REM"},
+        headers=accounts["tech"],
+    )
+    async with AsyncSessionLocal() as db:
+        old_hash = (await db.get(Ticket, ticket_id)).closure_token_hash
+        assert old_hash is not None
+
+    # Reassign RESL ticket to third_emp (no email), keeping existing original reporter (owner)
+    res_resl = await client.patch(
+        f"/api/v1/tickets/{ticket_id}/requester",
+        json={
+            "target_kind": "employee",
+            "target_id": str(third_emp.id),
+            "replace_reporter": False,
+            "grant_reporter_confirm": False,
+        },
+        headers=accounts["tech"],
+    )
+    assert res_resl.status_code == 200, res_resl.text
+    assert res_resl.json()["reporter_employee_id"] == str(owner.id)
+
+    async with AsyncSessionLocal() as db:
+        reloaded = await db.get(Ticket, ticket_id)
+        assert reloaded.closure_token_hash != old_hash
+        assert reloaded.requester_contact_enc is None
+        ev = await db.scalar(
+            select(TicketEvent).where(
+                TicketEvent.ticket_id == ticket_id,
+                TicketEvent.event_type == "requester_reassigned",
+            )
+        )
+        assert ev is not None
+
+    # Third employee sees ticket now; target_emp no longer owns/reports/delegates it
+    third_list = (
+        await client.get(
+            "/api/v1/tickets/my-tickets",
+            headers={
+                "X-Match-Token": third_match,
+                "X-Kiosk-Session-ID": "reassign-third",
+            },
+        )
+    ).json()
+    target_list_after = (
+        await client.get(
+            "/api/v1/tickets/my-tickets",
+            headers={
+                "X-Match-Token": target_match,
+                "X-Kiosk-Session-ID": "reassign-target",
+            },
+        )
+    ).json()
+    assert any(t["id"] == ticket_id for t in third_list)
+    assert not any(t["id"] == ticket_id for t in target_list_after)
+
+    # Close ticket via auto-closure after 1h window, then enforce CLSD role gate
+    async with AsyncSessionLocal() as db:
+        closed_count = await close_expired_resolved_tickets(
+            db, now() + timedelta(hours=1, minutes=1)
+        )
+        assert closed_count >= 1
+    assert (
+        await client.patch(
+            f"/api/v1/tickets/{ticket_id}/requester",
+            json={"target_kind": "employee", "target_id": str(owner.id)},
+            headers=accounts["tech"],
+        )
+    ).status_code == 403
+
+    # Supervisor can reassign CLSD ticket back to owner (clears self-reporter)
+    res_clsd = await client.patch(
+        f"/api/v1/tickets/{ticket_id}/requester",
+        json={"target_kind": "employee", "target_id": str(owner.id)},
+        headers=accounts["supervisor"],
+    )
+    assert res_clsd.status_code == 200, res_clsd.text
+    assert res_clsd.json()["employee_id"] == str(owner.id)
+    assert res_clsd.json()["reporter_employee_id"] is None
+    assert res_clsd.json()["reporter_name"] is None

@@ -16,6 +16,7 @@ import { JobLogDrawerChat } from './drawer/JobLogDrawerChat';
 import { JobLogDrawerRecordForm } from './drawer/JobLogDrawerRecordForm';
 import { JobLogDrawerTimeline } from './drawer/JobLogDrawerTimeline';
 import { TicketDelegationsPanel } from './TicketDelegationsPanel';
+import { ReassignRequesterPanel } from './ReassignRequesterPanel';
 
 export const JobLogDrawer: React.FC = () => {
   const tickets = useAppStore((state) => state.tickets);
@@ -467,6 +468,16 @@ export const JobLogDrawer: React.FC = () => {
                 onSaveJobLog={handleSaveJobLog}
                 onUpdateMode={(mode) => updateTicketMode(ticket.id, mode)}
                 onDirtyChange={setHasUnsavedEdits}
+              />
+              <ReassignRequesterPanel
+                ticket={ticket}
+                canReassign={
+                  ticket.status === 'CLSD'
+                    ? currentUser?.role === 'supervisor' || currentUser?.role === 'admin'
+                    : currentUser?.role === 'it' ||
+                      currentUser?.role === 'supervisor' ||
+                      currentUser?.role === 'admin'
+                }
               />
               <TicketDelegationsPanel
                 ticketId={ticket.id}

@@ -104,13 +104,13 @@ async def test_e1_same_name_nonemployees_focal_reporting_and_legacy_history(
     assert focal_sub.status_code == 201, focal_sub.text
     fs_json = focal_sub.json()
 
-    # Pilot #19: Reporter does NOT see another coworker's ticket in my-tickets, but still verifies read-only track access via /verify-access
+    # Reporter sees tickets reported on behalf of a coworker in my-tickets and verifies read-only track access via /verify-access
     reporter_tickets = await client.get(
         "/api/v1/tickets/my-tickets",
         headers={"X-Match-Token": match_token, "X-Kiosk-Session-ID": session_id},
     )
     assert reporter_tickets.status_code == 200
-    assert all(t["id"] != fs_json["id"] for t in reporter_tickets.json())
+    assert any(t["id"] == fs_json["id"] for t in reporter_tickets.json())
 
     reporter_verify = await client.post(
         f"/api/v1/tickets/{fs_json['ticket_code']}/verify-access",

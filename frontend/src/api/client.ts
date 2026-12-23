@@ -772,6 +772,13 @@ export interface LinkTicketRequesterOut {
     requester_name: string;
 }
 
+export interface ReassignTicketRequesterInput {
+    target_kind: 'employee' | 'requester';
+    target_id: string;
+    replace_reporter?: boolean;
+    grant_reporter_confirm?: boolean;
+}
+
 export interface LocationDepartmentSummary {
     id: string;
     code: string;
@@ -863,6 +870,16 @@ export const ticketsApi = {
     payload: LinkTicketRequesterInput
     ): Promise<LinkTicketRequesterOut> => {
     const res = await apiClient.post<LinkTicketRequesterOut>('/tickets/link-requester', payload);
+    return res.data;
+    },
+    reassignRequester: async (
+    ticketId: string,
+    payload: ReassignTicketRequesterInput
+    ): Promise<StaffTicketResponse> => {
+    const res = await apiClient.patch<StaffTicketResponse>(
+        `/tickets/${ticketId}/requester`,
+        payload
+    );
     return res.data;
     },
     getTicket: async (ticketId: string): Promise<StaffTicketResponse> => {

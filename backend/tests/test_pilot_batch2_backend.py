@@ -84,7 +84,7 @@ async def test_delegation_supports_recorded_nonemployee_by_external_ref(
         },
     )
     assert my_res.status_code == 200
-    assert all(t["id"] != ticket_id for t in my_res.json())
+    assert any(t["id"] == ticket_id for t in my_res.json())
 
     # Resolve ticket then confirm closure as non-employee delegate
     assert (

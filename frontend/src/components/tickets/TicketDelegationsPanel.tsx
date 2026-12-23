@@ -217,14 +217,19 @@ export const TicketDelegationsPanel: React.FC<TicketDelegationsPanelProps> = ({
       className={`border border-line rounded-2xl bg-surface ${compact ? 'p-3.5' : 'p-4'} space-y-3`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Users className="w-4 h-4 text-brand shrink-0" />
-          <h4 className="text-xs font-bold text-ink uppercase tracking-wider">
-            Ticket Delegations
-          </h4>
-          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-canvas border border-line text-ink-subtle">
-            {activeCount} active
-          </span>
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-brand shrink-0" />
+            <h4 className="text-xs font-bold text-ink uppercase tracking-wider">
+              Authorized Representatives
+            </h4>
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-canvas border border-line text-ink-subtle">
+              {activeCount} active
+            </span>
+          </div>
+          <p className="text-[10px] text-ink-subtle">
+            Grants Track / Confirm access on this ticket. Separate from &ldquo;Reported By&rdquo;.
+          </p>
         </div>
 
         {canManage && (
