@@ -976,6 +976,13 @@ class LinkTicketRequesterOut(BaseModel):
     requester_name: str
 
 
+class ReassignTicketRequesterInput(Input):
+    target_kind: Literal["employee", "requester"]
+    target_id: UUID
+    replace_reporter: bool = False
+    grant_reporter_confirm: bool = False
+
+
 class DelegationCreate(Input):
     delegate_employee_id: UUID | None = None
     delegate_employee_number: str | None = Field(default=None, max_length=50)

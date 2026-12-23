@@ -4,9 +4,15 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { TicketDelegationsPanel } from '../src/components/tickets/TicketDelegationsPanel';
 import { EmployeeTicketsPanel } from '../src/features/kiosk/components/EmployeeTicketsPanel';
 import { EmployeeTicketDetails } from '../src/features/kiosk/components/EmployeeTicketDetails';
+import { ReassignRequesterPanel } from '../src/components/tickets/ReassignRequesterPanel';
 import { mapStaffTicket } from '../src/utils/mapStaffTicket';
 import { useAppStore } from '../src/store/useAppStore';
-import { ticketsApi, type StaffTicketResponse, type TicketDelegationOut } from '../src/api/client';
+import {
+  directoryApi,
+  ticketsApi,
+  type StaffTicketResponse,
+  type TicketDelegationOut,
+} from '../src/api/client';
 import type { Ticket } from '../src/types/ticket';
 
 vi.mock('../src/api/client', async () => {
@@ -218,6 +224,216 @@ describe('Sub-sprint 4 F-E2: Scoped Requester Tracking & Delegated Confirmation'
     expect(screen.getByText(/Juan Dela Cruz/)).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByTestId('ticket-delegations-panel')).toBeTruthy();
+      expect(screen.getByText('Authorized Representatives')).toBeTruthy();
+    });
+  });
+
+  it('ReassignRequesterPanel hides when disabled and submits reassignment flags', async () => {
+    vi.spyOn(directoryApi, 'lookupEmployee').mockResolvedValue({
+      id: 'emp-uuid-2099',
+      employee_id: '2099',
+      full_name: 'Carlos Reyes',
+      email: 'carlos@example.com',
+      company_id: 'comp-1',
+      company_name: 'Five Star Bus',
+      location_id: 'loc-1',
+      location_name: 'Cubao Terminal',
+      department_id: 'dept-1',
+      department_name: 'Maintenance',
+      is_active: true,
+    });
+    const reassignSpy = vi.spyOn(ticketsApi, 'reassignRequester').mockResolvedValue({
+      id: 't-reassign-1',
+      ticket_code: 'FS-9001',
+      company_id: 'comp-1',
+      company: 'Five Star Bus',
+      location_id: 'loc-1',
+      location: 'Cubao Terminal',
+      department_id: 'dept-1',
+      department: 'Maintenance',
+      requester_name: 'Carlos Reyes',
+      employee_id: 'emp-uuid-2099',
+      reporter_employee_id: 'emp-uuid-1001',
+      reporter_name: 'Maria Santos',
+      task_code: 'PC-TS',
+      task: 'PC Troubleshooting',
+      description: 'Monitor request',
+      status: 'OPEN',
+      month: 'December',
+      date_started: '2026-12-23',
+      created_at: '2026-12-23T08:00:00Z',
+    } as never);
+
+    const ticket: Ticket = {
+      ...baseTicket,
+      id: 't-reassign-1',
+      status: 'OPEN',
+      reporterName: undefined,
+    };
+
+    const { rerender } = render(<ReassignRequesterPanel ticket={ticket} canReassign={false} />);
+    expect(screen.queryByTestId('reassign-requester-panel')).toBeNull();
+
+    rerender(<ReassignRequesterPanel ticket={ticket} canReassign={true} />);
+    fireEvent.click(screen.getByRole('button', { name: /Reassign Requester/i }));
+    fireEvent.change(screen.getByPlaceholderText(/2099, NE-0001/i), {
+      target: { value: '2099' },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('reassign-target-preview')).toBeTruthy();
+    });
+
+    fireEvent.click(
+      screen.getByLabelText(/Also grant original reporter permission to confirm\/reopen closure/i)
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Reassignment/i }));
+
+    await waitFor(() => {
+      expect(reassignSpy).toHaveBeenCalledWith('t-reassign-1', {
+        target_kind: 'employee',
+        target_id: 'emp-uuid-2099',
+        replace_reporter: false,
+        grant_reporter_confirm: true,
+      });
+    });
+  });
+
+  it('ReassignRequesterPanel searches employees & non-employees by name and creates non-employee profiles inline', async () => {
+    useAppStore.setState({
+      serverDictionaries: {
+        companies: [{ id: 'comp-1', code: 'FSB', name: 'Five Star Bus' }],
+        locations: [{ id: 'loc-1', code: 'CUB', name: 'Cubao Terminal' }],
+        departments: [{ id: 'dept-1', code: 'OPS', name: 'Operations' }],
+        tasks: [],
+        location_departments: [{ location_id: 'loc-1', department_id: 'dept-1' }],
+      } as never,
+    });
+
+    vi.spyOn(directoryApi, 'duplicateCheck').mockResolvedValue({ matches: [] } as never);
+    const staffSearchSpy = vi.spyOn(directoryApi, 'getStaffEmployees').mockResolvedValue([
+      {
+        id: 'emp-uuid-3001',
+        employee_id: '3001',
+        full_name: 'Reyes, Ana',
+        email: 'ana@example.com',
+        company_id: 'comp-1',
+        company_name: 'Five Star Bus',
+        location_id: 'loc-1',
+        location_name: 'Cubao Terminal',
+        department_id: 'dept-1',
+        department_name: 'Operations',
+        is_active: true,
+      },
+    ]);
+    const nonEmpSearchSpy = vi.spyOn(directoryApi, 'listRequesters').mockResolvedValue([
+      {
+        id: 'req-uuid-ne1',
+        requester_type: 'nonemployee',
+        full_name: 'Reyes, Alex',
+        external_ref: 'NE-0009',
+        company_id: 'comp-1',
+        location_id: 'loc-1',
+        department_id: 'dept-1',
+        is_active: true,
+      } as never,
+    ]);
+    const registerSpy = vi.spyOn(directoryApi, 'registerNonEmployeeRequester').mockResolvedValue({
+      id: 'req-uuid-new',
+      requester_type: 'nonemployee',
+      full_name: 'Cruz, Juan',
+      external_ref: 'NE-0010',
+      company_id: 'comp-1',
+      location_id: 'loc-1',
+      department_id: 'dept-1',
+      is_active: true,
+    } as never);
+    const reassignSpy = vi.spyOn(ticketsApi, 'reassignRequester').mockResolvedValue({
+      id: 't-reassign-2',
+      ticket_code: 'FS-9002',
+      company_id: 'comp-1',
+      location_id: 'loc-1',
+      department_id: 'dept-1',
+      requester_name: 'Cruz, Juan',
+      reporter_name: 'Maria Santos',
+      task_code: 'PC-TS',
+      task: 'PC Troubleshooting',
+      description: 'Monitor request',
+      status: 'OPEN',
+      month: 'December',
+      date_started: '2026-12-23',
+      created_at: '2026-12-23T08:00:00Z',
+    } as never);
+
+    const ticket: Ticket = {
+      ...baseTicket,
+      id: 't-reassign-2',
+      companyId: 'comp-1',
+      locationId: 'loc-1',
+      departmentId: 'dept-1',
+      status: 'OPEN',
+      reporterName: undefined,
+    };
+
+    render(<ReassignRequesterPanel ticket={ticket} canReassign={true} />);
+    fireEvent.click(screen.getByRole('button', { name: /Reassign Requester/i }));
+
+    // 1. Unified name search returns both employee and non-employee matches
+    const searchInput = screen.getByPlaceholderText(/2099, NE-0001/i);
+    fireEvent.change(searchInput, { target: { value: 'Reyes' } });
+
+    await waitFor(() => {
+      expect(staffSearchSpy).toHaveBeenCalledWith({ q: 'Reyes', is_active: true, limit: 8 });
+      expect(nonEmpSearchSpy).toHaveBeenCalledWith({
+        requester_type: 'nonemployee',
+        q: 'Reyes',
+        limit: 8,
+      });
+      expect(screen.getByTestId('reassign-search-matches')).toBeTruthy();
+      expect(screen.getByText('Reyes, Ana (FS-3001)')).toBeTruthy();
+      expect(screen.getByText('Reyes, Alex (NE-0009)')).toBeTruthy();
+    });
+
+    // 2. Selecting a match sets target preview
+    fireEvent.click(screen.getByText('Reyes, Ana (FS-3001)'));
+    expect(screen.getByTestId('reassign-target-preview').textContent).toContain('Reyes, Ana');
+
+    // 3. Inline non-employee creation pre-fills name and ticket org scope, then auto-selects (two-step)
+    fireEvent.change(searchInput, { target: { value: 'Juan Cruz' } });
+    fireEvent.click(screen.getByRole('button', { name: /\+ Create Non-Employee Profile/i }));
+
+    expect(screen.getByTestId('reassign-create-nonemp-form')).toBeTruthy();
+    const nameInput = screen.getByPlaceholderText(/Reyes, Alex/i) as HTMLInputElement;
+    expect(nameInput.value).toBe('Cruz, Juan');
+    expect((screen.getByLabelText('Non-employee company') as HTMLSelectElement).value).toBe('comp-1');
+    expect((screen.getByLabelText('Non-employee location') as HTMLSelectElement).value).toBe('loc-1');
+    expect((screen.getByLabelText('Non-employee department') as HTMLSelectElement).value).toBe('dept-1');
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Non-Employee Profile/i }));
+
+    await waitFor(() => {
+      expect(registerSpy).toHaveBeenCalledWith({
+        full_name: 'Cruz, Juan',
+        email: null,
+        external_ref: null,
+        company_id: 'comp-1',
+        location_id: 'loc-1',
+        department_id: 'dept-1',
+      });
+      expect(screen.getByTestId('reassign-target-preview').textContent).toContain('Cruz, Juan (NE-0010)');
+    });
+
+    // Must not auto-reassign until Confirm Reassignment is clicked
+    expect(reassignSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Reassignment/i }));
+    await waitFor(() => {
+      expect(reassignSpy).toHaveBeenCalledWith('t-reassign-2', {
+        target_kind: 'requester',
+        target_id: 'req-uuid-new',
+        replace_reporter: false,
+        grant_reporter_confirm: false,
+      });
     });
   });
 });

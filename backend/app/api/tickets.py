@@ -78,6 +78,7 @@ from app.schemas import (
     PauseInput,
     PublicTicket,
     QuickIntakeInput,
+    ReassignTicketRequesterInput,
     ReopenInput,
     ServiceRecordUpdate,
     StatusInput,
@@ -583,6 +584,7 @@ async def my_tickets(request: Request, db: DB):
         )
 
     clean_ident = target_emp_id.strip()
+    check_time = now()
     if clean_ident.isdigit():
         emp = await db.scalar(
             select(Employee).where(
@@ -595,7 +597,27 @@ async def my_tickets(request: Request, db: DB):
         linked_req = await db.scalar(
             select(Requester).where(Requester.employee_record_id == emp.id)
         )
-        owner_filters = [Ticket.employee_id == emp.id]
+        delegation_target = (
+            or_(
+                TicketDelegation.delegate_employee_id == emp.id,
+                TicketDelegation.delegate_requester_id == linked_req.id,
+            )
+            if linked_req
+            else TicketDelegation.delegate_employee_id == emp.id
+        )
+        delegated_ticket_ids = select(TicketDelegation.ticket_id).where(
+            delegation_target,
+            TicketDelegation.revoked_at.is_(None),
+            or_(
+                TicketDelegation.expires_at.is_(None),
+                TicketDelegation.expires_at > check_time,
+            ),
+        )
+        owner_filters = [
+            Ticket.employee_id == emp.id,
+            Ticket.reporter_employee_id == emp.id,
+            Ticket.id.in_(delegated_ticket_ids),
+        ]
         if linked_req:
             owner_filters.append(Ticket.requester_id == linked_req.id)
         where_clause = or_(*owner_filters)
@@ -610,7 +632,18 @@ async def my_tickets(request: Request, db: DB):
         )
         if not nonemp_req:
             return []
-        where_clause = Ticket.requester_id == nonemp_req.id
+        delegated_ticket_ids = select(TicketDelegation.ticket_id).where(
+            TicketDelegation.delegate_requester_id == nonemp_req.id,
+            TicketDelegation.revoked_at.is_(None),
+            or_(
+                TicketDelegation.expires_at.is_(None),
+                TicketDelegation.expires_at > check_time,
+            ),
+        )
+        where_clause = or_(
+            Ticket.requester_id == nonemp_req.id,
+            Ticket.id.in_(delegated_ticket_ids),
+        )
 
     ticket_rows = (
         await db.scalars(
@@ -3317,3 +3350,210 @@ async def link_ticket_requester(
         employee_id=target_emp.id if target_emp else None,
         requester_name=target_req.full_name,
     )
+
+
+@router.patch("/{ticket_id}/requester", response_model=TicketOut)
+async def reassign_ticket_requester(
+    ticket_id: UUID,
+    body: ReassignTicketRequesterInput,
+    db: DB,
+    user: Annotated[User, Depends(require_roles("it", "supervisor", "admin"))],
+):
+    row = await get_ticket(db, ticket_id, lock=True)
+    if row.status == "CLSD" and user.role not in ("supervisor", "admin"):
+        raise HTTPException(
+            403, "Only supervisors or administrators may reassign closed tickets"
+        )
+    enforce_ticket_mutation_scope(row, user)
+
+    target_emp: Employee | None = None
+    target_req: Requester | None = None
+    if body.target_kind == "employee":
+        target_emp = await db.get(Employee, body.target_id)
+        if not target_emp:
+            raise HTTPException(404, "Employee not found")
+        if not target_emp.is_active:
+            raise HTTPException(409, "Cannot reassign ticket to an inactive employee")
+        target_req = await ensure_employee_requester(db, target_emp)
+    else:
+        target_req = await db.get(Requester, body.target_id)
+        if not target_req:
+            raise HTTPException(404, "Requester not found")
+        if not target_req.is_active:
+            raise HTTPException(409, "Cannot reassign ticket to an inactive requester")
+        if target_req.employee_record_id:
+            target_emp = await db.get(Employee, target_req.employee_record_id)
+
+    if row.requester_id == target_req.id:
+        raise HTTPException(409, "Ticket is already assigned to this requester")
+
+    new_company_id = target_emp.company_id if target_emp else target_req.company_id
+    new_location_id = target_emp.location_id if target_emp else target_req.location_id
+    new_department_id = (
+        target_emp.department_id if target_emp else target_req.department_id
+    )
+    loc_dept_ok = await db.scalar(
+        select(LocationDepartment).where(
+            LocationDepartment.location_id == new_location_id,
+            LocationDepartment.department_id == new_department_id,
+        )
+    )
+    if not loc_dept_ok:
+        raise HTTPException(
+            422,
+            "Target requester's location and department pair is not configured",
+        )
+
+    prev_emp_id = row.employee_id
+    prev_req_id = row.requester_id
+    prev_req_name = row.requester_name
+    prev_reporter_emp_id = row.reporter_employee_id
+    prev_reporter_name = row.reporter_name
+    prev_company_id = row.company_id
+    prev_location_id = row.location_id
+    prev_department_id = row.department_id
+    prev_had_contact = bool(row.requester_contact_enc)
+
+    event_time = now()
+
+    # Keep existing Reported By unless empty or explicitly replaced.
+    if (
+        row.reporter_employee_id is None and not row.reporter_name
+    ) or body.replace_reporter:
+        row.reporter_employee_id = prev_emp_id
+        row.reporter_name = prev_req_name
+
+    # Avoid listing the newly assigned requester as reporting on behalf of themselves.
+    if target_emp and row.reporter_employee_id == target_emp.id:
+        row.reporter_employee_id = None
+        row.reporter_name = None
+
+    new_email = (
+        target_emp.email
+        if target_emp and target_emp.email
+        else (target_req.email if target_req.email else None)
+    )
+
+    row.requester_id = target_req.id
+    row.employee_id = target_emp.id if target_emp else None
+    row.requester_name = target_req.full_name
+    row.company_id = new_company_id
+    row.location_id = new_location_id
+    row.department_id = new_department_id
+    row.requester_contact_enc = encrypt(new_email) if new_email else None
+    row.updated_at = event_time
+
+    closure_token_rotated = False
+    if row.status == "RESL":
+        new_token = secrets.token_urlsafe(32)
+        row.closure_token_hash = digest(new_token)
+        row.closure_token_expires_at = event_time + timedelta(hours=1)
+        closure_token_rotated = True
+
+    created_delegation_id: str | None = None
+    if body.grant_reporter_confirm and (prev_emp_id or prev_req_id):
+        del_emp: Employee | None = None
+        del_req: Requester | None = None
+        if prev_emp_id and prev_emp_id != row.employee_id:
+            cand = await db.get(Employee, prev_emp_id)
+            if cand and cand.is_active:
+                del_emp = cand
+        elif prev_req_id and prev_req_id != row.requester_id:
+            cand_req = await db.get(Requester, prev_req_id)
+            if cand_req and cand_req.is_active:
+                if cand_req.employee_record_id:
+                    cand_emp = await db.get(Employee, cand_req.employee_record_id)
+                    if (
+                        cand_emp
+                        and cand_emp.is_active
+                        and cand_emp.id != row.employee_id
+                    ):
+                        del_emp = cand_emp
+                else:
+                    del_req = cand_req
+
+        if del_emp or del_req:
+            target_filter = (
+                TicketDelegation.delegate_employee_id == del_emp.id
+                if del_emp
+                else TicketDelegation.delegate_requester_id == del_req.id
+            )
+            existing = (
+                await db.scalars(
+                    select(TicketDelegation).where(
+                        TicketDelegation.ticket_id == row.id,
+                        target_filter,
+                        TicketDelegation.revoked_at.is_(None),
+                    )
+                )
+            ).all()
+            active_existing = next(
+                (d for d in existing if delegation_is_active(d, event_time)), None
+            )
+            if active_existing:
+                if not active_existing.can_confirm:
+                    active_existing.can_track = True
+                    active_existing.can_confirm = True
+                created_delegation_id = str(active_existing.id)
+            else:
+                new_del = TicketDelegation(
+                    ticket_id=row.id,
+                    requester_id=row.requester_id,
+                    delegate_employee_id=del_emp.id if del_emp else None,
+                    delegate_requester_id=del_req.id if del_req else None,
+                    can_track=True,
+                    can_confirm=True,
+                    granted_by_user_id=user.id,
+                    created_at=event_time,
+                )
+                db.add(new_del)
+                await db.flush()
+                created_delegation_id = str(new_del.id)
+
+    changes: dict = {
+        "requester_id": {
+            "from": str(prev_req_id) if prev_req_id else None,
+            "to": str(target_req.id),
+        },
+        "requester_name": {"from": prev_req_name, "to": target_req.full_name},
+        "reporter_name": {"from": prev_reporter_name, "to": row.reporter_name},
+        "company_id": {"from": str(prev_company_id), "to": str(new_company_id)},
+        "location_id": {"from": str(prev_location_id), "to": str(new_location_id)},
+        "department_id": {
+            "from": str(prev_department_id),
+            "to": str(new_department_id),
+        },
+        "has_contact_email": {"from": prev_had_contact, "to": bool(new_email)},
+        "closure_token_rotated": closure_token_rotated,
+    }
+    if created_delegation_id:
+        changes["confirm_delegation_id"] = created_delegation_id
+    if prev_reporter_emp_id != row.reporter_employee_id:
+        changes["reporter_employee_id"] = {
+            "from": str(prev_reporter_emp_id) if prev_reporter_emp_id else None,
+            "to": str(row.reporter_employee_id) if row.reporter_employee_id else None,
+        }
+
+    record_ticket_event(
+        db,
+        ticket_id=row.id,
+        event_type="requester_reassigned",
+        actor_id=user.id,
+        actor_name=user.full_name,
+        actor_role=user.role,
+        changes=changes,
+        at=event_time,
+    )
+
+    await db.commit()
+    await invalidate_queue_version()
+    await db.refresh(row)
+
+    emp_num = target_emp.employee_id if target_emp else None
+    v = ticket_view(row, employee_id_number=emp_num)
+    if row.assigned_tech_id:
+        tech = await db.get(User, row.assigned_tech_id)
+        if tech:
+            v["technician_name"] = tech.full_name
+    await enrich_ticket_views(db, [v])
+    return TicketOut.model_validate(v)
