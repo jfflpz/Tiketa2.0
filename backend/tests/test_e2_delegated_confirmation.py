@@ -146,7 +146,7 @@ async def test_e2_scoped_tracking_delegation_revocation_expiry_and_guards(
         headers={"X-Match-Token": del_match, "X-Kiosk-Session-ID": del_session},
     )
     assert my_del.status_code == 200
-    assert all(t["id"] != ticket_id for t in my_del.json())
+    assert any(t["id"] == ticket_id for t in my_del.json())
 
     verify1 = await client.post(
         f"/api/v1/tickets/{ticket_code}/verify-access",
@@ -196,6 +196,12 @@ async def test_e2_scoped_tracking_delegation_revocation_expiry_and_guards(
             headers={"X-Kiosk-Session-ID": del_session},
         )
     ).status_code == 403
+    my_del_revoked = await client.get(
+        "/api/v1/tickets/my-tickets",
+        headers={"X-Match-Token": del_match, "X-Kiosk-Session-ID": del_session},
+    )
+    assert my_del_revoked.status_code == 200
+    assert all(t["id"] != ticket_id for t in my_del_revoked.json())
 
     # 5. Expired delegation is rejected -> 403
     grant2 = await client.post(
@@ -533,12 +539,12 @@ async def test_reassign_requester_moves_reporter_rotates_resl_and_updates_my_tic
     assert any(t["id"] == ticket_id for t in third_list)
     assert not any(t["id"] == ticket_id for t in target_list_after)
 
-    # Close ticket via admin override, then enforce CLSD role gate
-    await client.patch(
-        f"/api/v1/tickets/{ticket_id}/status",
-        json={"status": "CLSD"},
-        headers=accounts["admin"],
-    )
+    # Close ticket via auto-closure after 1h window, then enforce CLSD role gate
+    async with AsyncSessionLocal() as db:
+        closed_count = await close_expired_resolved_tickets(
+            db, now() + timedelta(hours=1, minutes=1)
+        )
+        assert closed_count >= 1
     assert (
         await client.patch(
             f"/api/v1/tickets/{ticket_id}/requester",

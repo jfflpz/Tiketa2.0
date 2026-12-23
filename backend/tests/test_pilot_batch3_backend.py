@@ -134,7 +134,7 @@ async def test_my_tickets_strictly_lists_own_tickets_and_track_is_minimal(
     assert pub.status_code == 200
     assert set(pub.json().keys()) == {"id", "ticket_code", "status", "created_at"}
 
-    # emp_a /my-tickets only contains t_a, NOT t_b
+    # emp_a /my-tickets includes owned ticket t_a AND reported-on-behalf ticket t_b
     sess = "batch3-my-tickets-sess"
     tok = issue_match_token(emp_a.employee_id, sess)
     mine = await client.get(
@@ -144,7 +144,7 @@ async def test_my_tickets_strictly_lists_own_tickets_and_track_is_minimal(
     assert mine.status_code == 200
     my_ids = {row["id"] for row in mine.json()}
     assert t_a_json["id"] in my_ids
-    assert t_b_json["id"] not in my_ids
+    assert t_b_json["id"] in my_ids
 
 
 @pytest.mark.asyncio
